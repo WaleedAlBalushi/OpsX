@@ -1,3 +1,5 @@
+import { useBlock } from "./report/source";
+import type { Cell } from "./report/model";
 import { useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { cn } from "@/lib/utils";
@@ -79,7 +81,7 @@ function Flow({ s, vertical }: { s: Hop; vertical?: boolean }) {
 /** One key for every diagram that draws hops, so the states read the same everywhere. */
 export function HopLegend({ show = ["ok", "degraded", "suspect", "down", "unknown"] }: { show?: Hop[] }) {
   return (
-    <ul className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[11.5px] text-muted-foreground" aria-label="What the lines mean">
+    <ul data-no-report className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[11.5px] text-muted-foreground" aria-label="What the lines mean">
       {show.map((h) => (
         <li key={h} className="flex items-center gap-1.5">
           <span className={cn("relative block h-[3px] w-6 overflow-hidden rounded-full", SEG[h])}><Flow s={h} /></span>
@@ -108,12 +110,23 @@ function Stop({ s, size = "md" }: { s: Station; size?: "md" | "sm" }) {
 /** The full line: stations with their readings under them (horizontal from md, vertical below). */
 export function DeliveryLine({ stations, hops, label }: { stations: Station[]; hops: Array<{ s: Hop; label?: string }>; label: string }) {
   const n = stations.length;
+  const data = useBlock(() => ({
+    k: "table",
+    head: ["Path", ...stations.map((s, i) => (i === 2 && n === 4 ? "Splunk" : s.label))],
+    rows: [[label.split(":")[0]!, ...stations.map((s, i): Cell => {
+      const said = (v: unknown) => (typeof v === "string" || typeof v === "number" ? String(v) : "");
+      const hop = i > 0 ? hops[i - 1] : undefined;
+      const sub = [i === 2 && n === 4 ? s.label : "", said(s.note), hop && hop.s !== "none" ? `data in: ${(hop.label ?? HOP_MEANING[hop.s]).toLowerCase()}` : ""].filter(Boolean).join(" · ");
+      const tone = s.state ? ({ broken: "bad", degraded: "warn", healthy: "ok", recovering: "ok", unknown: "unk" } as const)[s.state as "broken"] : undefined;
+      return { t: said(s.value) || "—", ...(sub ? { sub } : {}), ...(tone ? { s: tone } : {}) };
+    })]],
+  }));
   // Pointing at a station or its reading picks it out: its stop grows a little and its reading comes forward, the
   // others step back. Colour and transform only, so the line never moves under the pointer.
   const [hot, setHot] = useState<number | null>(null);
   const on = (i: number) => ({ onPointerEnter: () => setHot(i), onPointerLeave: () => setHot(null) });
   return (
-    <div role="group" aria-label={label}>
+    <div ref={data} role="group" aria-label={label}>
       {/* Wide: one horizontal line, stations evenly spaced, readings centred under each. */}
       <div className="hidden md:block">
         <div className="relative h-[34px]">

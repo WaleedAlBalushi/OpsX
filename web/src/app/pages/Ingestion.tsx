@@ -1,3 +1,4 @@
+import { capAll, useBlock } from "../report/source";
 import { useEffect, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../../api";
@@ -130,6 +131,14 @@ export function IngestionPage() {
           : data && rows.length
             ? "Ingestion within limits"
             : "Ingestion & licence";
+  const fleet = useBlock(() => ({
+    k: "table",
+    head: ["Customer", "State", "Used today", "Allowance", "Share", "Estimate to midnight", "Passes at"],
+    rows: list.map((r) => {
+      const st = ingestionStatus(r);
+      return [{ t: r.customer, ...(r.scope === "index" ? { sub: `index ${r.index}` } : {}) }, { t: st.word, s: st.tone }, size(r.usedMib), size(r.allowedMib), r.percent === null ? "Not read" : `${Math.round(r.percent)}%`, r.projection ? size(r.projection.value) : "Too early", crossingTime(r.usedMib, r.projection?.value ?? null, r.allowedMib, r.hoursElapsed) ?? ""];
+    }),
+  }));
   return (
     <IngestionFrame
       title={title}
@@ -165,8 +174,8 @@ export function IngestionPage() {
       )}
       {data && rows.length > 0 && (
         <Section title="Today across customers" description="Closest to its allowance first · solid = measured, light = estimate to midnight. Open a customer for its analysis." flush>
-          <ul className="divide-y">
-            {list.slice(0, limit).map((r) => {
+          <ul ref={fleet} className="divide-y">
+            {list.slice(0, capAll(limit)).map((r) => {
               const st = ingestionStatus(r);
               const tone = st.tone;
               const cross = crossingTime(r.usedMib, r.projection?.value ?? null, r.allowedMib, r.hoursElapsed);
@@ -201,7 +210,7 @@ export function IngestionPage() {
       {data && unset.length > 0 && (
         <Section title={`${unset.length} customer${unset.length === 1 ? "" : "s"} without an approved allowance`} description="Usage can't be compared until an allowance is approved. Each opens its own Ingestion & licence, with its usage history.">
           <p className="text-sm text-muted-foreground">
-            {unset.slice(0, 24).map((c, i) => (
+            {unset.slice(0, capAll(24)).map((c, i) => (
               <span key={c.id}>{i ? ", " : ""}<Link to={customerIngestion(c.id)} state={{ from: FROM_INGESTION }} className="text-foreground hover:underline">{c.name}</Link></span>
             ))}{unset.length > 24 ? ` and ${unset.length - 24} more` : ""}
           </p>
@@ -236,7 +245,7 @@ function AllowancePicker({ rows, value, onChange }: { rows: Allowance[]; value: 
           type="button"
           aria-pressed={x.id === value}
           onClick={() => onChange(x.id)}
-          className={cn("h-8 rounded-md border px-3 font-mono text-xs text-muted-foreground hover:text-foreground", x.id === value && "border-primary/60 bg-primary/10 text-foreground")}
+          className="ox-chip font-mono text-xs"
         >
           {x.index}
         </button>
@@ -281,7 +290,7 @@ export function AllowanceFocus({ r, licenceMib, compact }: { r: Allowance; licen
       title="Top contributors today"
       description="Same time yesterday, from Splunk's licence usage log. Nothing here is projected."
       action={
-        <div role="group" aria-label="Group by" className="flex h-8 rounded-md border p-0.5">
+        <div role="group" aria-label="Group by" className="ox-segs h-8">
           {(["sourcetypes", "hosts"] as const).map((k) => (
             <button key={k} type="button" aria-pressed={by === k} onClick={() => setBy(k)} className="ox-seg h-full px-2.5 text-xs">
               {k === "sourcetypes" ? "Sourcetype" : "Host"}

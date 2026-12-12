@@ -1,3 +1,4 @@
+import { capAll } from "../report/source";
 import { useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { ArrowRight, ChevronRight } from "lucide-react";
@@ -85,7 +86,7 @@ export function ActivityV3({ x }: { x: R360 }) {
         <p className="text-sm text-muted-foreground">No configuration change observed and no CloudTrail write event naming this resource in the kept history (90 days).</p>
       ) : (
         <ol className="relative space-y-3 border-l pl-4">
-          {items.slice(0, 30).map((i) => {
+          {items.slice(0, capAll(30)).map((i) => {
             const tone: Tone = i.kind === "change" ? (i.c.kind === "deleted" ? "bad" : i.c.kind === "created" ? "ok" : "info") : i.e.outcome === "failed" ? "warn" : "unk";
             return (
               <li key={i.key} className="relative text-sm">
@@ -269,7 +270,7 @@ export function RelationsV3({ x }: { x: R360 }) {
                 </tr>
               </thead>
               <tbody className="divide-y">
-                {rel.direct.slice(0, 60).map((l) => (
+                {rel.direct.slice(0, capAll(60)).map((l) => (
                   <tr key={`${l.direction}${l.relation}${l.other.type}${l.other.id}`}>
                     <td className="py-1.5 pl-3 text-muted-foreground">{l.direction === "out" ? `this ${l.relation.replace(/_/g, " ")}` : `${l.relation.replace(/_/g, " ")} this`}</td>
                     <td className="py-1.5"><span className="text-xs text-muted-foreground">{typeLabel(l.other.type)} </span><RefLink r={l.other} /></td>

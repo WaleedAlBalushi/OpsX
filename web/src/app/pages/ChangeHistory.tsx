@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { Link, useLocation, useSearchParams } from "react-router-dom";
 import { ChevronDown, CircleCheck, CircleX, Download, Inbox, Send, ShieldCheck, TriangleAlert } from "lucide-react";
 import { api, when } from "../../api";
 import { useAuth } from "../../auth";
@@ -9,7 +9,7 @@ import type { Ev } from "../../pages/Activity";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
-import { EmptyNote, ErrorBlock, LoadingBlock, PageHeader, Section, V3Page } from "../page";
+import { EmptyNote, ErrorBlock, InWorkspace, LinkTabs, LoadingBlock, PageHeader, Section, V3Page } from "../page";
 import { StatusBadge } from "../status";
 import { localZone } from "../table";
 import { EvidenceView, human, RESULT_TONE, SendToManagerButton, Values } from "../send-to-manager";
@@ -87,15 +87,17 @@ function params(sp: URLSearchParams): URLSearchParams {
 }
 
 export function ChangeHistoryPage() {
-  const [sp, setSp] = useSearchParams();
+  const [sp] = useSearchParams();
   const tab = sp.get("tab") === "shared" || sp.get("shared") ? "shared" : sp.get("tab") === "sent" ? "sent" : "all";
   const summary = useLoad(() => api.get<Summary>("/change-history/summary").catch(() => null), []);
-  const setTab = (t: string) => {
+  const inner = useContext(InWorkspace);
+  const { pathname } = useLocation();
+  const tabTo = (t: string) => {
     const n = new URLSearchParams(sp);
     n.delete("shared");
     if (t === "all") n.delete("tab");
     else n.set("tab", t);
-    setSp(n, { replace: true });
+    return `${pathname}${n.size ? `?${n}` : ""}`;
   };
   const s = summary.data;
   return (
@@ -113,17 +115,15 @@ export function ChangeHistoryPage() {
           <Tile to="/changes?tab=shared" n={s.inbox} label="Shared with me, not opened" note="sent by engineers" icon={<Inbox />} tone={s.inbox ? "info" : undefined} />
         </div>
       )}
-      <div role="tablist" aria-label="Change history views" className="flex w-fit items-center gap-1 rounded-lg border bg-card p-1">
-        {[
-          ["all", "All changes"],
-          ["shared", `Shared with me${s?.inbox ? ` · ${s.inbox}` : ""}`],
-          ["sent", "Sent by me"],
-        ].map(([k, l]) => (
-          <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => setTab(k!)} className="ox-seg">
-            {l}
-          </button>
-        ))}
-      </div>
+      <LinkTabs
+        label="Change history views"
+        variant={inner ? "pills" : "tabs"}
+        tabs={[
+          { label: "All changes", to: tabTo("all"), active: tab === "all" },
+          { label: "Shared with me", to: tabTo("shared"), active: tab === "shared", extra: s?.inbox ? <span className="ml-1.5 font-mono text-xs text-muted-foreground tabular-nums">{s.inbox}</span> : undefined },
+          { label: "Sent by me", to: tabTo("sent"), active: tab === "sent" },
+        ]}
+      />
       {tab === "all" ? <Changes /> : <Shared box={tab === "sent" ? "sent" : "inbox"} openId={sp.get("shared")} onSeen={summary.reload} />}
     </V3Page>
   );

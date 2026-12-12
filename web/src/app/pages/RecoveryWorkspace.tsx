@@ -1,3 +1,4 @@
+import { capAll, useReportFacts } from "../report/source";
 import { Fragment, useEffect, useMemo, useState, type ReactNode } from "react";
 import { useSearchParams } from "react-router-dom";
 import { ArrowLeft, Boxes, Building2, ChevronDown, ChevronRight, Cloud, DatabaseBackup, Network, Plus, Server as ServerIcon, ShieldCheck, X } from "lucide-react";
@@ -7,7 +8,7 @@ import { useLoad } from "../../ui";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
-import { EmptyNote, ErrorBlock, Kpi, KpiStrip, LoadingBlock } from "../page";
+import { EmptyNote, ErrorBlock, Kpi, KpiStrip, LinkTabs, LoadingBlock } from "../page";
 import { agoText, StatusIcon, type Tone } from "../status";
 import { Disclose } from "../aws/kit";
 import { fieldCls } from "./SplunkConfig";
@@ -147,6 +148,46 @@ export function RecoveryWorkspace() {
     setSp(n);
   };
 
+  useReportFacts({ title: { environment: "Backup coverage", storage: "Backup storage", schedules: "Backup schedules", activity: "Backup activity and history", settings: "Recovery settings" }[view] ?? "Recovery", kind: "Recovery & Portability",
+    summary: w
+      ? {
+          text: `${w.items.filter((i) => good(i.status.state)).length} of ${w.items.length} discovered items have a usable backup`,
+          s: w.items.some((i) => i.status.state === "failed") ? "bad" : !w.items.length ? "unk" : w.items.every((i) => good(i.status.state)) ? "ok" : "warn",
+          sub: w.notConnected.length ? `${w.notConnected.length} servers have no recovery agent, so what they hold is unknown.` : undefined,
+        }
+      : undefined,
+    // The cards fold each server's items away; the report lists every one, what isn't protected first.
+    after: () => {
+      if (view !== "environment" || !w) return [];
+      const rank = (i: Item) => (attention(i.status.state) ? 0 : good(i.status.state) ? 2 : 1);
+      return [
+        {
+          title: "Every item",
+          note: `${w.items.length} discovered on ${w.servers.length} server${w.servers.length === 1 ? "" : "s"}, what needs attention first.`,
+          blocks: [
+            {
+              k: "table",
+              head: ["Item", "Server", "Owner", "Backup", "Last good backup", "In S3"],
+              rows: [...w.items].sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name)).map((i) => {
+                const sv = w.servers.find((x) => x.id === i.serverId);
+                return [i.name, i.serverId === OPSX ? "OpsX" : (sv?.name ?? "Unknown"), w.groups.find((g) => g.id === (i.serverId === OPSX ? "internal" : sv?.group))?.label ?? "Unassigned", { t: WORD[i.status.state], s: TONE[i.status.state], ...(i.status.why ? { sub: i.status.why } : {}) }, i.lastGoodAt ? when(i.lastGoodAt) : "None", i.storedBytes === null ? "Not measured" : bytes(i.storedBytes)];
+              }),
+            },
+          ],
+        },
+      ];
+    },
+  });
+  const viewTo = (v: string) => {
+    const n = new URLSearchParams(sp);
+    n.delete("group");
+    if (v === "environment") {
+      n.delete("view");
+      if (openGroup) n.set("group", openGroup);
+    } else n.set("view", v);
+    return `/recovery${n.size ? `?${n}` : ""}`;
+  };
+
   const groupOfServer = useMemo(() => new Map((w?.servers ?? []).map((s) => [s.id, s.group])), [w]);
   const grp = (it: Item) => (it.serverId === OPSX ? "internal" : groupOfServer.get(it.serverId) ?? "unassigned");
   const picked = (w?.items ?? []).filter((i) => sel.checked(i, grp(i)));
@@ -191,19 +232,21 @@ export function RecoveryWorkspace() {
       </KpiStrip>
       {!w.setup.ready && <SetupNote w={w} reload={d.reload} />}
 
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div role="tablist" aria-label="Recovery views" className="flex flex-wrap items-center gap-1 rounded-lg border bg-card p-1">
-          {VIEWS.map(([v, label]) => (
-            <button key={v} type="button" role="tab" aria-selected={view === v} onClick={() => go({ view: v === "environment" ? null : v, group: v === "environment" ? openGroup : null })}
-              className="ox-seg">
-              {label}
-              {v === "schedules" && w.schedules.length > 0 && <span className="ml-1.5 font-mono text-xs text-muted-foreground tabular-nums">{w.schedules.length}</span>}
-              {v === "activity" && live && <span className="ml-1.5 inline-block size-1.5 rounded-full bg-status-info align-middle" aria-label="running" />}
-            </button>
-          ))}
-        </div>
+      <div className="flex flex-col gap-3">
+        <LinkTabs
+          label="Recovery views"
+          tabs={VIEWS.map(([v, label]) => ({
+            label,
+            to: viewTo(v),
+            active: view === v,
+            extra:
+              v === "schedules" && w.schedules.length > 0 ? <span className="ml-1.5 font-mono text-xs text-muted-foreground tabular-nums">{w.schedules.length}</span>
+              : v === "activity" && live ? <span className="ml-1.5 inline-block size-1.5 rounded-full bg-status-info align-middle" aria-label="running" />
+              : undefined,
+          }))}
+        />
         {view === "environment" && (
-          <Button size="sm" variant="outline" disabled={busy || !w.setup.ready || !w.items.length} onClick={() => void backUp({ all: true })} title="Every discovered item, now">
+          <Button size="sm" variant="outline" className="self-end" disabled={busy || !w.setup.ready || !w.items.length} onClick={() => void backUp({ all: true })} title="Every discovered item, now">
             <DatabaseBackup /> Back up everything now
           </Button>
         )}
@@ -361,7 +404,7 @@ function GroupDetail({ w, id, store, sel, setSel, grp, reload, onBack }: { w: Wo
         <section className="rounded-[14px] border border-status-warn/30 bg-status-warn/[0.04] p-4" aria-label="Not protected">
           <p className="mb-2 flex items-center gap-2 text-sm font-medium text-foreground"><StatusIcon tone="warn" className="size-4" /> Not protected yet ({missing.length})</p>
           <ul className="grid gap-x-6 gap-y-1 text-[13px] md:grid-cols-2">
-            {missing.slice(0, 12).map((i) => (
+            {missing.slice(0, capAll(12)).map((i) => (
               <li key={`${i.serverId}|${i.key}`} className="flex min-w-0 gap-2">
                 <span className="truncate font-medium text-foreground">{i.name}</span>
                 <span className="truncate text-muted-foreground">{servers.find((s) => s.id === i.serverId)?.name} · {i.status.label}</span>

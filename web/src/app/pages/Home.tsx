@@ -1,3 +1,4 @@
+import { capAll, useBlock, useReportFacts } from "../report/source";
 import { useMemo, useState, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { ArrowRight, ChevronRight, Waves } from "lucide-react";
@@ -17,7 +18,7 @@ import { cn } from "@/lib/utils";
 import { EmptyNote, ErrorBlock, LoadingBlock, V3Page } from "../page";
 import { AddConnection } from "../add-connection";
 import { ago, agoText, pipOf, StatusPip, type PipState } from "../status";
-import { areaWord, Panel, plural, Posture, ProblemRow, Tag, TEXT, WORD } from "../ds";
+import { fmtDay, areaWord, Panel, plural, Posture, ProblemRow, Tag, TEXT, WORD } from "../ds";
 import { DeliveryLine, HopLegend } from "../delivery-line";
 
 // Home · Command Center, in the OpsX design language (docs/design/DESIGN_LANGUAGE.md). Approved prototype:
@@ -106,6 +107,17 @@ export function HomePage() {
   const allowances = fleet.data?.allowances ?? [];
   // No open problem means "clear" only when something was measured and found healthy. No data is not Healthy.
   const blind = !portfolio ? "Customers not read yet" : !customers.length ? (account ? "No customer yet" : "Nothing is connected yet") : !customers.some((c) => c.checks.healthy > 0) ? "No check has a healthy result yet" : null;
+  useReportFacts({
+    title: "Operations summary",
+    kind: "Shift board",
+    customerId: scope,
+    customer: scope ? (customer?.name ?? null) : null,
+    summary: {
+      text: counted.length ? `${counted.length} open problem${counted.length === 1 ? "" : "s"}` : (blind ?? "No open problem"),
+      s: counted.some((p) => p.condition === "broken") ? "bad" : counted.length ? "warn" : blind ? "unk" : "ok",
+      sub: awsQueue.length ? `${awsQueue.length} AWS condition${awsQueue.length === 1 ? "" : "s"}, counted apart.` : undefined,
+    },
+  });
 
   return (
     <V3Page className="gap-6">
@@ -139,7 +151,7 @@ export function HomePage() {
             <div className="flex flex-col gap-2.5">
               {[...customers]
                 .sort((a, b) => (prob.byCustomer.get(b.id)?.open ?? 0) - (prob.byCustomer.get(a.id)?.open ?? 0) || (b.checks.total - b.checks.healthy) - (a.checks.total - a.checks.healthy) || a.name.localeCompare(b.name))
-                .slice(0, allCust ? undefined : 6)
+                .slice(0, capAll(allCust ? undefined : 6))
                 .map((c) => (
                   <Posture key={c.id} c={c} env={envOf(c.id)} problems={prob.byCustomer.get(c.id)?.open ?? 0} selected={scope === c.id} onPick={() => setScope(scope === c.id ? null : c.id, "push")} />
                 ))}
@@ -155,7 +167,7 @@ export function HomePage() {
         <Panel className="col-span-12 xl:col-span-7" title="Where the data stops" sub="source → collection → Splunk → OpsX" delay={0.15}>
           {ov.error ? <ErrorBlock error={ov.error} what="the data path" /> : !ov.data || !portfolio ? <LoadingBlock rows={4} /> : (
             <>
-              <PathView rows={ov.data.matrix.filter((m) => !scope || m.id === scope).slice(0, allPaths ? undefined : 6)} envOf={envOf} portfolio={portfolio} problems={split.own} />
+              <PathView rows={ov.data.matrix.filter((m) => !scope || m.id === scope).slice(0, capAll(allPaths ? undefined : 6))} envOf={envOf} portfolio={portfolio} problems={split.own} />
               {!scope && ov.data.matrix.length > 6 && (
                 <button type="button" className="mt-3 text-sm text-primary hover:underline" onClick={() => setAllPaths(!allPaths)}>{allPaths ? "Show the first six" : `Show all ${ov.data.matrix.length} customers`}</button>
               )}
@@ -226,17 +238,17 @@ function PlatformRow({ envs, envError, aws, awsState, scope }: { envs: Env[] | n
 
 function Tile({ to, label, state, value, unit, note }: { to: string; label: string; state: PipState | null; value: string | null; unit?: string; note: string }) {
   return (
-    <Link to={to} className="group/tile ox-rise flex min-w-0 flex-col gap-1.5 rounded-[14px] border bg-sidebar px-5 py-4 transition-colors duration-(--dur-1) hover:border-primary/40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
+    <Link to={to} data-r="stat" className="group/tile ox-rise flex min-w-0 flex-col gap-1.5 rounded-[14px] border bg-sidebar px-5 py-4 transition-colors duration-(--dur-1) hover:border-primary/40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
       <span className="flex items-center justify-between gap-2 text-[13px] text-muted-foreground">
-        <span className="flex items-center gap-2">{state && <StatusPip state={state} />}{label}</span>
+        <span data-r="label" className="flex items-center gap-2">{state && state !== "none" && <span data-r="tone" className="contents"><StatusPip state={state} /></span>}{state === "none" && <StatusPip state={state} />}{label}</span>
         <ArrowRight className="size-3.5 opacity-0 transition-[opacity,transform] duration-(--dur-1) group-hover/tile:translate-x-0.5 group-hover/tile:opacity-100" aria-hidden />
       </span>
       {value === null ? (
         <span className="mt-1 h-7 w-24 animate-pulse rounded-md bg-card" aria-label={`Reading ${label}`} />
       ) : (
-        <span className="flex items-baseline gap-1.5"><b className="font-heading text-[26px] leading-tight font-medium tabular-nums">{value}</b>{unit && <span className="text-sm text-muted-foreground">{unit}</span>}</span>
+        <span className="flex items-baseline gap-1.5"><b data-r="value" className="font-heading text-[26px] leading-tight font-medium tabular-nums">{value}</b>{unit && <span data-r="unit" className="text-sm text-muted-foreground">{unit}</span>}</span>
       )}
-      <span className="truncate text-xs text-muted-foreground" title={note}>{note || " "}</span>
+      <span data-r="note" className="truncate text-xs text-muted-foreground" title={note}>{note || " "}</span>
     </Link>
   );
 }
@@ -270,6 +282,15 @@ function Brief({ loading, error, list, counted, scopeName, portfolio, awsCount, 
   loading: boolean; error: unknown; list: Problem[]; counted: Problem[]; scopeName: string | null; portfolio: PortfolioRow[]; awsCount: number | null; unknownChecks: number; blind: string | null; onOpen: (k: string) => void;
 }) {
   if (error) return <ErrorBlock error={error} what="open problems" />;
+  // The ring and the lead problem are the report's own summary line; the counts go in as figures.
+  const data = useBlock(() => ({
+    k: "stats",
+    items: [
+      { label: "Open problems", value: String(counted.length), note: list[0] ? `first: ${list[0].title}` : undefined, ...(counted.length ? { s: counted.some((p) => p.condition === "broken") ? ("bad" as const) : ("warn" as const) } : {}) },
+      ...(awsCount === null ? [] : [{ label: "AWS conditions", value: String(awsCount), note: "counted apart", ...(awsCount ? { s: "warn" as const } : {}) }]),
+      { label: "Checks that can't be evaluated", value: String(unknownChecks), note: "unknown, not healthy", ...(unknownChecks ? { s: "unk" as const } : {}) },
+    ],
+  }));
   if (loading) return <div className="h-[178px] animate-pulse rounded-[14px] border bg-sidebar" aria-label="Reading open problems" />;
   const lead = list[0] ?? null;
   const broken = counted.filter((p) => p.condition === "broken").length;
@@ -287,7 +308,7 @@ function Brief({ loading, error, list, counted, scopeName, portfolio, awsCount, 
   const mode = lead?.customerId ? portfolio.find((c) => c.id === lead.customerId)?.status : null;
   return (
     // Phase 7: a quiet panel; the ring and the state word carry the colour, not a tinted wash.
-    <section aria-label="What matters now" className="ox-rise relative grid grid-cols-1 items-center gap-x-7 gap-y-4 overflow-hidden rounded-[14px] border bg-sidebar p-5 md:p-6 xl:grid-cols-[minmax(0,1fr)_auto]">
+    <section ref={data} aria-label="What matters now" className="ox-rise relative grid grid-cols-1 items-center gap-x-7 gap-y-4 overflow-hidden rounded-[14px] border bg-sidebar p-5 md:p-6 xl:grid-cols-[minmax(0,1fr)_auto]">
       <div className="flex min-w-0 items-center gap-5">
         {/* 88 px so the word under the number fits inside the ring (it was clipped at 76 px). */}
         <div className="relative grid size-[88px] flex-none place-items-center" aria-hidden>
@@ -344,7 +365,7 @@ function Brief({ loading, error, list, counted, scopeName, portfolio, awsCount, 
 function Queue({ list, loading, selected, onOpen, scoped }: { list: Problem[]; loading: boolean; selected: string | null; onOpen: (k: string) => void; scoped: boolean }) {
   if (loading) return <LoadingBlock rows={5} />;
   if (!list.length) return <EmptyNote title="Nothing open">No open problem in this scope. Missing evidence is shown as Unknown, never as clear.</EmptyNote>;
-  const shown = list.slice(0, 8);
+  const shown = list.slice(0, capAll(8));
   return (
     <>
       <div className="flex flex-col gap-1.5">
@@ -376,7 +397,7 @@ export function PathView({ rows, envOf, portfolio, problems }: { rows: Overview[
           const res = env?.resources;
           return (
             <div key={m.id} className="ox-rise flex flex-col gap-1">
-              <span className="flex items-center gap-2 text-sm font-medium text-foreground"><StatusPip state={pipOf(m.telemetry.condition)} />{m.name}</span>
+              <span data-no-report className="flex items-center gap-2 text-sm font-medium text-foreground"><StatusPip state={pipOf(m.telemetry.condition)} />{m.name}</span>
               <DeliveryLine
                 label={`${m.name}: delivery from sources to OpsX`}
                 stations={[
@@ -438,7 +459,7 @@ export function IngestChart({ a }: { a: Allowance }) {
   const top = Math.max(a.allowedMib, a.projection?.value ?? 0, ...days.map((d) => d.mib ?? 0)) * 1.12 || 1;
   const measured = days.filter((d) => !d.today && d.mib !== null);
   const over = measured.filter((d) => (d.mib ?? 0) > a.allowedMib).length;
-  const fmt = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
+  const fmt = fmtDay;
   const h = hover !== null ? days[hover] : null;
   const todayNote = a.usedMib === null ? "Today not known yet: no licence-log entry" : `${size(a.usedMib)} so far today (${Math.round(a.percent ?? 0)}%)`;
   return (
@@ -583,7 +604,7 @@ function Stat({ label, value, of, tone, title }: { label: string; value: string;
 // An AWS condition in the side preview: why, how sure, from where, what it touches, what to do (each step needs an approval).
 function AwsDetail({ item, onClose }: { item: QueueItem | null; onClose: () => void }) {
   return (
-    <SidePanel open={!!item} onClose={onClose} title={item?.title ?? ""} description={item ? `AWS condition · ${item.kind} · ${item.certainty}` : undefined}>
+    <SidePanel open={!!item} onClose={onClose} title={item?.title ?? ""} report={item ? { title: item.title, kind: "AWS condition", customer: null, customerId: null, filters: [], summary: { text: item.title, s: "warn" } } : undefined} description={item ? `AWS condition · ${item.kind} · ${item.certainty}` : undefined}>
       {item && (
         <div className="flex flex-col gap-5 text-sm">
           <div className="rounded-xl border bg-card p-3.5"><p>{item.why}</p><p className="mt-2 text-xs text-muted-foreground">Source: {item.source}</p></div>

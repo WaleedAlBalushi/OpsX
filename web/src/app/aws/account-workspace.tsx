@@ -301,7 +301,7 @@ function Checks({ svc, initial, regions, global }: { svc: Service[]; initial: { 
           .filter(([k, , n]) => k === "" || Number(n) > 0)
           .map(([k, l, n]) => (
             <button key={String(k)} type="button" aria-pressed={kind === k} onClick={() => setKind(String(k))}
-              className={cn("inline-flex h-7 items-center gap-1.5 rounded-full border px-2.5 text-xs text-muted-foreground transition-colors hover:text-foreground", kind === k && "border-primary/60 bg-primary/10 text-foreground")}>
+              className="ox-chip h-7 text-xs">
               {l}<span className="font-medium text-foreground tabular-nums">{n}</span>
             </button>
           ))}

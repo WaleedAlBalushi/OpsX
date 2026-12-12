@@ -4,7 +4,7 @@ import { APP_GUARD, APP_INTERCEPTOR, NestFactory } from "@nestjs/core";
 import { ChangeRecorder } from "./change-recorder";
 import { ChangeHistoryController } from "./activity/change-history.controller";
 import type { NextFunction, Request, Response } from "express";
-import { raw } from "express";
+import { json, raw, urlencoded } from "express";
 import { AuditController, UsersController } from "./admin/users.controller";
 import { AuthController } from "./auth/auth.controller";
 import { AuthGuard } from "./auth/guard";
@@ -24,6 +24,7 @@ import { ChangeEvidenceController } from "./assurance/change-evidence.controller
 import { ChangeChannelsController } from "./assurance/change-channels.controller";
 import { MailAccountsController } from "./account/mail-accounts.controller";
 import { ReportsController } from "./assurance/reports.controller";
+import { ReportDocumentsController } from "./assurance/report-documents.controller";
 import { SearchController } from "./assurance/search.controller";
 import { LogsController } from "./assurance/logs.controller";
 import { DeliveryController } from "./assurance/delivery.controller";
@@ -125,6 +126,8 @@ import { CustomerIngestionController } from "./assurance/customer-ingestion.cont
     TopologyController,
     WorkspacesController,
     CustomerIngestionController,
+    // Before ReportsController: both live under /api/reports.
+    ReportDocumentsController,
     ReportsController,
     SearchController,
     LogsController,
@@ -163,6 +166,11 @@ async function bootstrap(): Promise<void> {
     /^\/api\/changes\/[0-9a-f-]{36}\/evidence\/file$/,
     raw({ type: "application/octet-stream", limit: "10mb" }),
   );
+  // A generated report is a whole document (tables, chart data, a diagram): nginx allows 1 MB, the handler 900 kB.
+  app.use(/^\/api\/reports\/documents(\/preview)?$/, json({ limit: "1mb" }));
+  // Nest leaves out its own parsers as soon as it finds one here, so every other route gets them explicitly (100 kB).
+  app.use(json());
+  app.use(urlencoded({ extended: true }));
   app.setGlobalPrefix("api");
   app.enableShutdownHooks();
   await app.listen(config.port, "0.0.0.0");

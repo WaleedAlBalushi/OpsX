@@ -1,3 +1,4 @@
+import { capAll } from "../report/source";
 import { useMemo, useState } from "react";
 import { Activity as ActivityIcon, History, Search } from "lucide-react";
 import { api, when } from "../../api";
@@ -52,7 +53,7 @@ export function ActivityView({ w, reload }: { w: Workspace; reload: () => void }
   const qq = q.trim().toLowerCase();
   const shown = entries.filter((e) => (!cust || customerOf(e.serverId) === cust) && (!result || e.res === result) && (!qq || `${e.server} ${e.what}`.toLowerCase().includes(qq)));
   const days: Array<[string, Entry[]]> = [];
-  for (const e of shown.slice(0, limit)) {
+  for (const e of shown.slice(0, capAll(limit))) {
     const d = new Date(e.at).toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" });
     const last = days.at(-1);
     if (last && last[0] === d) last[1].push(e);
@@ -85,7 +86,7 @@ export function ActivityView({ w, reload }: { w: Workspace; reload: () => void }
               return (
                 <li key={j.id} className="rounded-xl border bg-card p-3">
                   <p className="flex flex-wrap items-center gap-x-2 text-sm"><span className="font-medium">{j.server_name}</span><span className="text-muted-foreground">· {j.target?.name ?? j.reason.replace(/^Back up now: /, "")}</span><span className="ml-auto text-xs text-muted-foreground">{customerOf(j.server_id)}</span></p>
-                  <div className="mt-2 h-2 overflow-hidden rounded-full bg-muted">{pct == null ? <div className="h-full w-1/3 animate-pulse rounded-full bg-status-info/60" /> : <div className="h-full rounded-full bg-status-info" style={{ width: `${Math.max(2, pct)}%` }} />}</div>
+                  <div className="mt-2 h-2 overflow-hidden rounded-full bg-muted">{/* No total from the agent: a moving stripe says "working", never how far. */}{pct == null ? <div className="ox-working h-full w-full" /> : <div className="ox-progress h-full w-full bg-status-info" style={{ transform: `scaleX(${Math.max(2, pct) / 100})` }} />}</div>
                   <p className="mt-1.5 text-xs text-muted-foreground tabular-nums">{String(p.stage ?? j.state)}{p.bytesIn != null ? ` · ${bytes(Number(p.bytesIn))}${p.bytesTotal ? ` of ${bytes(Number(p.bytesTotal))}` : ""}` : ""}{p.rate ? ` · ${bytes(Number(p.rate))}/s` : ""}{pct != null ? ` · ${Math.round(pct)}%` : ""}</p>
                 </li>
               );

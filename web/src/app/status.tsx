@@ -63,6 +63,7 @@ export function StatusBadge({
   const word = label ?? (condition ? (STATE_WORD[condition] ?? condition) : "Not checked");
   return (
     <span
+      data-badge
       className={cn(
         "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium whitespace-nowrap ring-1 ring-inset",
         SOFT[t],

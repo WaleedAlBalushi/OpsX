@@ -9,6 +9,7 @@ import { useInScope } from "../../scope";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useCrumb } from "../crumbs";
+import { capAll, useReportFacts } from "../report/source";
 import { EmptyNote, ErrorBlock, FilterChips, InWorkspace, LinkTabs, LoadingBlock, PageHeader, Section, StatStrip, V3Page, ViewTabs } from "../page";
 import { ActivityPage } from "./Operations";
 import { StatusBadge, StatusIcon, type Tone } from "../status";
@@ -109,7 +110,7 @@ function ServerCards({ rows, splunkOf, filesOf, showCustomer, title, from }: { r
     return true;
   });
   const count = (f: (s: ServerRow) => boolean) => rows.filter(f).length;
-  const shown = list.slice(0, limit);
+  const shown = list.slice(0, capAll(limit));
   return (
     <div className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center gap-2">
@@ -342,6 +343,7 @@ export function ServerWorkspace({ id, view, hrefFor, inCustomer }: { id: string;
   useCrumb(
     !v.s ? null : inCustomer ? [{ label: inCustomer.name, to: `/customers/${inCustomer.id}` }, { label: "Environment", to: `/customers/${inCustomer.id}/environment` }, { label: v.s.name }] : v.s.name,
   );
+  useReportFacts(v.s ? { title: view ? `${v.s.name}: ${(SERVER_SECTIONS.find(([k]) => k === view)?.[1] ?? "").toLowerCase()}` : v.s.name, kind: "Server report", resource: v.s.name, summary: null, customerId: v.s.customer_id, customer: v.s.customer_id ? v.s.customer_name : null } : null);
   const Wrap = inCustomer ? InCustomerFrame : WidePage;
   if (v.error)
     return (

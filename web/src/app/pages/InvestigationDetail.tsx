@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Link, useLocation, useParams, useSearchParams } from "react-router-dom";
-import { ChevronRight, Download, Network, Printer, RefreshCw, Wrench } from "lucide-react";
+import { ChevronRight, Download, Network, FileText, RefreshCw, Wrench } from "lucide-react";
 import { RelatedPanel, SavedEvidence, type Evidence } from "./ConfigLinks";
 import { api } from "../../api";
 import { useAuth } from "../../auth";
@@ -22,6 +22,9 @@ import { cn } from "@/lib/utils";
 import { EmptyNote, ErrorBlock, LinkTabs, LoadingBlock, Meter, PageHeader, Section, V3Page, MoreLink } from "../page";
 import { ago, agoText, StatusBadge, StatusIcon, toneOf, type Tone } from "../status";
 import { useCrumb } from "../crumbs";
+import { openReport } from "../report/generate";
+import type { Block } from "../report/model";
+import { useAllTabs, useReportFacts, type ReportFacts } from "../report/source";
 
 // Investigation detail pages (V3).
 // Alarm (/issues/:id): "Why is this not Healthy, what did OpsX already check, and what next?" GET /api/issues/:id.
@@ -90,6 +93,42 @@ function Finding({ name, state, word, short, more, query }: { name: string; stat
   );
 }
 
+/**
+ * The first page of a problem's report: what is confirmed, what is only suspected, what nobody knows, the impact and
+ * what to check next. Each line says which of the three it is, and nothing is worked out here that OpsX didn't record.
+ */
+function problemFacts(s: Detail, r: RootIssue | null): ReportFacts {
+  const a = s.analysis;
+  const tz = r?.issue.timezone ?? undefined;
+  const inv = r?.issue.investigation ?? null;
+  const failed = (inv?.steps ?? []).filter((x) => x.state === "fail" && !x.offPath);
+  const blind = (inv?.steps ?? []).filter((x) => x.state === "skip");
+  const findings: Block[] = [
+    { k: "finding", status: "confirmed", text: r?.issue.explanation ?? s.title, basis: `First failed check ${at(r?.firstFailed ?? s.opened_at, tz)}${r?.lastEvent ? ` · last event received ${at(r.lastEvent, tz)}` : ""}` },
+    ...failed.map((x): Block => ({ k: "finding", status: "confirmed", text: `${x.name}: ${firstSentence(x.detail)}`, basis: `Read-only check, ran ${at(inv!.ranAt, tz)}` })),
+    s.cause
+      ? { k: "finding", status: "confirmed", text: `Cause: ${s.cause}`, basis: "Confirmed by an engineer" }
+      : { k: "finding", status: "suspected", text: `Cause: ${a.cause ? cap(a.cause) : "not worked out yet"}`, basis: a.cause ? "From explicit rules on the evidence below, not proven" : undefined },
+    ...(a.unknown ?? []).map((u): Block => ({ k: "finding", status: "unknown", text: u })),
+    ...blind.map((x): Block => ({ k: "finding", status: "unknown", text: `${x.name}: couldn't be checked`, basis: firstSentence(x.detail) })),
+  ];
+  return {
+    title: s.title,
+    kind: "Problem report",
+    customerId: s.customer_id,
+    customer: s.customer_name ?? null,
+    resource: r?.issue.subject?.replace("|", " · ") ?? s.connection_name ?? null,
+    timeZone: tz,
+    period: `${at(s.opened_at, tz)} to ${s.closed_at ? `${at(s.closed_at, tz)} (recovery verified)` : "now, still open"}`,
+    filters: [],
+    summary: { text: s.closed_at ? "Recovered, verified by healthy checks" : `Open for ${ago(s.opened_at)}: ${s.members.length} alarm${s.members.length === 1 ? "" : "s"}`, s: s.closed_at ? "ok" : toneOf(s.condition), sub: ref(s.id) },
+    before: () => [
+      { title: "Findings", blocks: findings },
+      ...(inv?.next?.length && !s.closed_at ? [{ title: "Recommended next checks", note: "Suggested by the playbook that ran. Not done yet.", blocks: [{ k: "list" as const, items: inv.next }] }] : []),
+    ],
+  };
+}
+
 // ---------------------------------------------------------------------------------------------------------------
 // One alarm
 
@@ -99,6 +138,30 @@ export function AlarmPage() {
   const canAct = role === "admin" || role === "soc_lead" || role === "engineer";
   const { data, error, reload } = useLoad(() => api.get<IssueData>(`/issues/${id}`), [id]);
   useCrumb(data?.label);
+  useReportFacts(
+    data
+      ? {
+          title: data.issue.title,
+          kind: "Alarm report",
+          customerId: data.issue.customer_id,
+          customer: data.issue.customer_name ?? null,
+          resource: data.issue.subject?.replace("|", " · ") ?? null,
+          timeZone: data.issue.timezone ?? undefined,
+          period: `${at(data.issue.opened_at, data.issue.timezone ?? undefined)} to ${data.issue.closed_at ? `${at(data.issue.closed_at, data.issue.timezone ?? undefined)} (recovery verified)` : "now, still open"}`,
+          filters: [],
+          before: () => [
+            {
+              title: "Findings",
+              blocks: [
+                { k: "finding", status: "confirmed", text: data.issue.explanation, basis: `First failed check ${at(data.firstFailed ?? data.issue.opened_at, data.issue.timezone ?? undefined)}` },
+                ...(data.issue.investigation?.conclusion ? [{ k: "finding" as const, status: "suspected" as const, text: data.issue.investigation.conclusion, basis: `Automatic read-only investigation, ran ${at(data.issue.investigation.ranAt, data.issue.timezone ?? undefined)}` }] : []),
+                ...(data.issue.evidence !== "fresh" ? [{ k: "finding" as const, status: "unknown" as const, text: `The latest evidence is not fresh (${data.issue.evidence.replace(/_/g, " ")}), so the current state may differ.` }] : []),
+              ],
+            },
+          ],
+        }
+      : null,
+  );
   const [busy, setBusy] = useState(false);
   const [actError, setActError] = useState<unknown>(null);
   if (error) return <V3Page><ErrorBlock error={error} what="this alarm" /></V3Page>;
@@ -343,6 +406,7 @@ interface RootIssue {
     unit: string | null;
     kind: string | null;
     subject: string | null;
+    timezone?: string | null;
     healthy_streak: number;
     recovery_needed: number;
     notified_at: string | null;
@@ -388,17 +452,14 @@ export function SituationPage() {
   const [splitError, setSplitError] = useState<unknown>(null);
   const asked = params.get("tab") ?? params.get("view");
   const view = VIEWS.some((v) => v.key === asked) ? asked! : "understand";
-  // Printing shows every view, so a printout loses nothing. ?print=1 opens the page ready to print.
-  const [printing, setPrinting] = useState(() => params.get("print") === "1");
+  // A report holds every view, so it loses nothing. ?print=1 opens it as soon as the problem is read.
+  const all = useAllTabs();
   const ready = !!s && !!root.data;
+  const asked1 = params.get("print") === "1";
   useEffect(() => {
-    if (!printing || !ready) return;
-    const t = setTimeout(() => {
-      window.print();
-      setPrinting(false);
-    }, 600);
-    return () => clearTimeout(t);
-  }, [printing, ready]);
+    if (asked1 && ready) openReport();
+  }, [asked1, ready]);
+  useReportFacts(s ? problemFacts(s, root.data ?? null) : null);
   if (!s)
     return (
       <V3Page>
@@ -413,7 +474,7 @@ export function SituationPage() {
   const needed = r?.issue.recovery_needed ?? 3;
   const streak = r?.issue.healthy_streak ?? 0;
   const stage = s.closed_at ? 3 : streak > 0 ? 2 : inv ? 1 : 0;
-  const show = (k: string) => printing || view === k;
+  const show = (k: string) => all || view === k;
   const split = async () => {
     setSplitError(null);
     try {
@@ -466,7 +527,7 @@ export function SituationPage() {
             {!s.closed_at && rootId && canAct && <Button variant="outline" size="sm" asChild><Link to={changeLink}><Wrench /> Request a change</Link></Button>}
             <Button variant="outline" size="sm" asChild><Link to={topologyLink}><Network /> Topology</Link></Button>
             <Button variant="outline" size="sm" onClick={exportCsv}><Download /> CSV</Button>
-            <Button variant="outline" size="sm" onClick={() => setPrinting(true)}><Printer /> Print</Button>
+            <Button variant="outline" size="sm" onClick={() => openReport()}><FileText /> Report</Button>
           </>
         }
       />
@@ -479,13 +540,13 @@ export function SituationPage() {
           <span>Closed, <strong>not a verified recovery</strong>: {a.closedBy === "removed" ? "its alarms were removed with their connection." : "its checks are no longer watched."}</span>
         </div>
       )}
-      <div className="print:hidden">
+      <div data-no-report>
         <LinkTabs label="Investigation views" tabs={VIEWS.map((v) => ({ label: v.key === "recovery" ? `Recovery · ${s.closed_at ? "verified" : `${streak} of ${needed}`}` : v.label, to: tabTo(v.key), active: v.key === view }))} />
         <p className="mt-2 text-sm text-muted-foreground">{VIEWS.find((v) => v.key === view)?.q} These are views of one problem; open them in any order.</p>
       </div>
 
       {show("understand") && (
-        <div className="grid grid-cols-1 gap-5 xl:grid-cols-3">
+        <div data-no-report className="grid grid-cols-1 gap-5 xl:grid-cols-3">
           <div className="grid min-w-0 grid-cols-1 gap-5 md:grid-cols-2 xl:col-span-2">
             <Section title="What happened?">
               <div className="space-y-3 text-sm">
@@ -534,7 +595,7 @@ export function SituationPage() {
               </div>
             </Section>
           </div>
-          <div className="print:hidden"><WorkOnIt s={s} reload={reload} /></div>
+          <div><WorkOnIt s={s} reload={reload} /></div>
         </div>
       )}
 

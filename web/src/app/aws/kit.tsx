@@ -1,4 +1,6 @@
-import { useState, type ReactNode } from "react";
+import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { rememberRow } from "../motion";
+import { useBlock } from "../report/source";
 import { Link } from "react-router-dom";
 import { ChevronDown, Info } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -44,11 +46,11 @@ export function Tile({
   className?: string;
 }) {
   const body = (
-    <div className={cn("flex h-full min-w-0 flex-col gap-2 rounded-xl border bg-card p-3 sm:p-4", to && "transition-colors hover:border-primary/50", className)}>
-      <p className="text-sm text-muted-foreground">{label}</p>
-      <p className={cn("font-heading text-[22px] leading-none font-medium tabular-nums sm:text-[26px]", tone ? TEXT[tone] : "text-foreground")}>{value}</p>
+    <div data-r="stat" className={cn("flex h-full min-w-0 flex-col gap-2 rounded-xl border bg-card p-3 sm:p-4", to && "transition-colors hover:border-primary/50", className)}>
+      <p data-r="label" className="text-sm text-muted-foreground">{label}</p>
+      <p data-r="value" className={cn("font-heading text-[22px] leading-none font-medium tabular-nums sm:text-[26px]", tone ? TEXT[tone] : "text-foreground")}>{value}</p>
       {children && <div className="mt-1">{children}</div>}
-      {foot && <p className="mt-auto pt-1 text-xs text-muted-foreground sm:text-sm"><Explain>{foot}</Explain></p>}
+      {foot && <p data-r="note" className="mt-auto pt-1 text-xs text-muted-foreground sm:text-sm"><Explain>{foot}</Explain></p>}
     </div>
   );
   return to ? (
@@ -99,8 +101,9 @@ export function Gauge({ value, max, marker, tone, label }: { value: number | nul
 /** One stacked bar for parts of a whole; a part with `hatched` is drawn as unknown (dashed). */
 export function Stack({ parts, label }: { parts: Array<{ name: string; value: number; tone: Tone; hatched?: boolean }>; label: string }) {
   const total = parts.reduce((m, p) => m + Math.max(0, p.value), 0);
+  const data = useBlock(() => ({ k: "share", label, items: parts.map((p) => ({ name: p.name, value: Math.max(0, p.value), s: p.hatched ? "unk" : p.tone })) }));
   return (
-    <div className="space-y-1.5">
+    <div ref={data} className="space-y-1.5">
       <div role="img" aria-label={`${label}: ${parts.map((p) => `${p.name} ${p.value}`).join(", ")}`} className="flex h-2.5 overflow-hidden rounded-full bg-muted">
         {total > 0 &&
           parts.map((p) =>
@@ -167,11 +170,12 @@ export function BarList({
   label: string;
   empty?: string;
 }) {
+  const data = useBlock(() => ({ k: "table", head: [label, "Value"], rows: items.map((i) => [i.sub ? { t: i.label, sub: i.sub } : i.label, i.text]) }));
   if (!items.length) return <p className="text-sm text-muted-foreground">{empty}</p>;
   const diverging = items.some((i) => i.value < 0);
   const max = Math.max(0.0001, ...items.map((i) => Math.abs(i.value)));
   return (
-    <ul aria-label={label} className="space-y-1">
+    <ul ref={data} aria-label={label} className="space-y-1">
       {items.map((i) => {
         const w = (Math.abs(i.value) / max) * (diverging ? 50 : 100);
         const active = selected === i.key;
@@ -232,8 +236,15 @@ export function Columns({
   const max = Math.max(0.0001, ...points.map((p) => p.value ?? 0)) * 1.08;
   const w = 100 / Math.max(1, points.length);
   const h = hot === null ? null : points[hot];
+  const data = useBlock(() => ({
+    k: "bars",
+    label,
+    points: points.map((p) => ({ l: `${p.label}: ${p.value === null ? "not read" : format(p.value)}${p.estimated ? " (AWS estimate)" : ""}`, v: p.value, s: p.value === null ? "unk" : p.estimated ? "warn" : "info" })),
+    axis: points.length ? [points[0]!.tick ?? points[0]!.label, points[points.length - 1]!.tick ?? points[points.length - 1]!.label] : undefined,
+    legend: [{ name: "As AWS reported it", s: "info" }, ...(points.some((p) => p.estimated) ? [{ name: "AWS's own estimate, not final", s: "warn" as const }] : []), ...(points.some((p) => p.value === null) ? [{ name: "Not read (not zero)", s: "unk" as const }] : [])],
+  }));
   return (
-    <div className="space-y-1.5">
+    <div ref={data} className="space-y-1.5">
       <div className="relative" role="group" aria-label={label}>
         {h && (
           <ChartTip at={(hot! + 0.5) * w}>
@@ -323,8 +334,13 @@ export function Sev({ level }: { level: "high" | "medium" | "low" | "info" | str
 
 /** A segmented switch whose options are links (the choice lives in the address). */
 export function Switch({ options, label }: { options: Array<{ label: string; to: string; active: boolean; count?: number | string }>; label: string }) {
+  const row = useRef<HTMLElement>(null);
+  const on = options.find((o) => o.active)?.to;
+  useLayoutEffect(() => {
+    if (row.current) rememberRow(row.current, label);
+  }, [on, label]);
   return (
-    <nav aria-label={label} className="v3-noscrollbar flex max-w-full gap-1 overflow-x-auto rounded-lg border bg-card p-1 sm:w-fit">
+    <nav ref={row} aria-label={label} data-tabs={label} className="ox-segs v3-noscrollbar">
       {options.map((o) => (
         <Link key={o.to} to={o.to} aria-current={o.active ? "page" : undefined} className="ox-seg">
           {o.label}

@@ -9,6 +9,8 @@ import { ChartTip, useSlots } from "./charts";
 import { locate, viewAt } from "./nav";
 import { StatusIcon, StatusPip, toneText, type Tone } from "./status";
 import { Explain } from "./explain";
+import { useBlock } from "./report/source";
+import { rememberRow, useLive } from "./motion";
 
 // V3 page building blocks. Every rebuilt page uses these, so pages look and behave alike: one header that answers
 // the page's question, sections as cards, figures with a unit and a source, and the four non-happy states
@@ -51,12 +53,12 @@ export function PageHeader({
   const inner = useContext(InWorkspace);
   if (inner)
     return (
-      <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
+      <div data-r="head" className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
         <div className="min-w-[min(100%,20rem)] flex-1 space-y-0.5">
-          {identity && <p className="text-[13px] text-muted-foreground">{identity}</p>}
-          <h2 className={cn("flex items-center gap-2 font-heading text-lg leading-tight font-medium", tone && tone !== "info" ? toneText(tone) : "text-foreground")}>
+          {identity && <p data-r="identity" className="text-[13px] text-muted-foreground">{identity}</p>}
+          <h2 data-r="tone" className={cn("flex items-center gap-2 font-heading text-lg leading-tight font-medium", tone && tone !== "info" ? toneText(tone) : "text-foreground")}>
             {tone && tone !== "info" && <StatusPip state={tone === "ok" ? "healthy" : tone === "warn" ? "degraded" : tone === "bad" ? "broken" : "unknown"} />}
-            <span className="text-foreground">{title}</span>
+            <span data-r="title" className="text-foreground">{title}</span>
           </h2>
           {sub && <OneLine><Explain>{sub}</Explain></OneLine>}
         </div>
@@ -66,23 +68,23 @@ export function PageHeader({
   // Phase 7: the page's answer as a quiet heading on the page itself (no tinted band, no shouting label): the state as
   // a sentence-case word with its shape, the title, one line of scope and freshness, actions on the right.
   return (
-    <div className="ox-rise flex flex-wrap items-end justify-between gap-x-6 gap-y-3 pt-1 pb-1">
+    <div data-r="head" className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3 pt-1 pb-1">
       {/* The title keeps at least 20rem (or the full width on a phone); the actions wrap below it instead of
           squeezing it into a narrow column. */}
       <div className="min-w-[min(100%,20rem)] flex-1 space-y-1">
         {((tone && tone !== "info") || identity) && (
           <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px]">
-            {identity && <span className="text-muted-foreground">{identity}</span>}
+            {identity && <span data-r="identity" className="text-muted-foreground">{identity}</span>}
             {identity && tone && tone !== "info" && <span aria-hidden className="text-muted-foreground">·</span>}
             {tone && tone !== "info" && (
-              <span className={cn("inline-flex items-center gap-2 font-medium", toneText(tone))}>
+              <span data-r="tone" className={cn("inline-flex items-center gap-2 font-medium", toneText(tone))}>
                 <StatusPip state={tone === "ok" ? "healthy" : tone === "warn" ? "degraded" : tone === "bad" ? "broken" : "unknown"} />
                 {tone === "ok" ? "Healthy" : tone === "warn" ? "Needs attention" : tone === "bad" ? "Broken" : "Unknown"}
               </span>
             )}
           </p>
         )}
-        <h1 className="font-heading text-[22px] leading-tight font-medium text-foreground md:text-[26px]">{title}</h1>
+        <h1 data-r="title" className="font-heading text-[22px] leading-tight font-medium text-foreground md:text-[26px]">{title}</h1>
         {sub && <OneLine><Explain>{sub}</Explain></OneLine>}
       </div>
       {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
@@ -106,7 +108,7 @@ function OneLine({ children }: { children: ReactNode }) {
   }, [children]);
   return (
     <div className="flex min-w-0 items-start gap-2 text-sm text-muted-foreground">
-      <p ref={ref} className={cn("min-w-0", open ? "whitespace-normal" : "truncate")}>{children}</p>
+      <p ref={ref} data-r="sub" className={cn("min-w-0", open ? "whitespace-normal" : "truncate")}>{children}</p>
       {(cut || open) && (
         <button type="button" aria-expanded={open} onClick={() => setOpen((o) => !o)} className="shrink-0 text-primary underline-offset-2 hover:underline focus-visible:underline focus-visible:outline-none">
           {open ? "Less" : "More"}
@@ -126,6 +128,7 @@ export function MoreLink({ to, children, state }: { to: string; children: ReactN
     <Link
       to={to}
       state={state}
+      data-no-report
       className="group/more -my-1 -mr-1.5 inline-flex h-7 items-center gap-1.5 rounded-full py-0.5 pr-0.5 pl-2.5 text-[13px] font-medium whitespace-nowrap text-muted-foreground transition-[color,background-color] duration-(--dur-1) ease-(--ease-out) hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring active:scale-[0.97]"
     >
       {children}
@@ -143,6 +146,7 @@ export function Section({
   children,
   className,
   flush,
+  screenOnly,
 }: {
   title: ReactNode;
   description?: ReactNode;
@@ -151,10 +155,12 @@ export function Section({
   className?: string;
   /** No inner padding: for tables that run edge to edge. */
   flush?: boolean;
+  /** A help or choice that means nothing in a report. */
+  screenOnly?: boolean;
 }) {
   return (
     // A panel (design language §6): the panel colour, a hairline, generous radius; rows and tiles inside sit on bg-card.
-    <Card className={cn("gap-4 rounded-[14px] bg-sidebar py-[18px] shadow-none", className)}>
+    <Card data-no-report={screenOnly ? "" : undefined} className={cn("gap-4 rounded-[14px] bg-sidebar py-[18px] shadow-none", className)}>
       <CardHeader className="px-5">
         <CardTitle className="font-heading text-base font-medium">{title}</CardTitle>
         {description && <CardDescription><Explain>{description}</Explain></CardDescription>}
@@ -189,10 +195,12 @@ export function Kpi({
   children?: ReactNode;
 }) {
   const strip = useContext(InStrip);
+  const live = useLive<HTMLSpanElement>();
   const body = (
     // Compact (redesign, 25 Nov): a figure is read, not admired. Smaller value, sentence-case label, tight padding, no
     // lift; a linked figure shows its link on hover with the border only. Inside a KpiStrip it is one cell of the strip.
     <Card
+      data-r="stat"
       title={to ? undefined : title}
       className={cn(
         "h-full gap-1.5 shadow-none transition-colors duration-(--dur-1)",
@@ -200,18 +208,18 @@ export function Kpi({
       )}
     >
       <CardHeader className="px-4">
-        <CardDescription className="text-xs">{label}</CardDescription>
-        {state && <CardAction>{state}</CardAction>}
+        <CardDescription data-r="label" className="text-xs">{label}</CardDescription>
+        {state && <CardAction data-r="state">{state}</CardAction>}
       </CardHeader>
       <CardContent className="space-y-1.5 px-4">
         <div className="flex flex-wrap items-baseline gap-x-1.5">
-          <span className={cn("font-heading font-medium whitespace-nowrap tabular-nums", strip ? "text-xl" : "text-2xl", tone ? toneText(tone) : "text-foreground")}>
+          <span ref={live} data-r="value" className={cn("inline-block font-heading font-medium whitespace-nowrap tabular-nums", strip ? "text-xl" : "text-2xl", tone ? toneText(tone) : "text-foreground")}>
             {value}
           </span>
-          {unit && <span className="text-sm text-muted-foreground">{unit}</span>}
+          {unit && <span data-r="unit" className="text-sm text-muted-foreground">{unit}</span>}
         </div>
         {children}
-        {note && <p className="text-xs leading-snug text-muted-foreground"><Explain>{note}</Explain></p>}
+        {note && <p data-r="note" className="text-xs leading-snug text-muted-foreground"><Explain>{note}</Explain></p>}
       </CardContent>
     </Card>
   );
@@ -247,6 +255,11 @@ export function KpiStrip({ children, className }: { children: ReactNode; classNa
   );
 }
 
+function LiveValue({ children, className }: { children: ReactNode; className: string }) {
+  const live = useLive<HTMLSpanElement>();
+  return <span ref={live} data-r="value" className={className}>{children}</span>;
+}
+
 /**
  * Several figures in one quiet strip instead of a grid of big identical cards: label, value, one short note each,
  * separated by thin rules. Wraps to two columns on a narrow screen. A figure with `to` is a link.
@@ -270,21 +283,21 @@ export function StatStrip({
       {items.map((s) => {
         const body = (
           <>
-            <dt className="text-xs text-muted-foreground">{s.label}</dt>
+            <dt data-r="label" className="text-xs text-muted-foreground">{s.label}</dt>
             <dd className="flex items-baseline gap-1.5">
-              <span className={cn("font-heading text-xl font-medium tabular-nums", s.tone ? toneText(s.tone) : "text-foreground")}>{s.value}</span>
-              {s.unit && <span className="text-xs text-muted-foreground">{s.unit}</span>}
+              <LiveValue className={cn("inline-block font-heading text-xl font-medium tabular-nums", s.tone ? toneText(s.tone) : "text-foreground")}>{s.value}</LiveValue>
+              {s.unit && <span data-r="unit" className="text-xs text-muted-foreground">{s.unit}</span>}
             </dd>
-            {s.note && <dd className="truncate text-xs text-muted-foreground" title={typeof s.note === "string" ? s.note : undefined}>{s.note}</dd>}
+            {s.note && <dd data-r="note" className="truncate text-xs text-muted-foreground" title={typeof s.note === "string" ? s.note : undefined}>{s.note}</dd>}
           </>
         );
         const cls = "min-w-0 bg-card px-4 py-2.5 shadow-[1px_0_0_var(--border),0_1px_0_var(--border)]";
         return s.to ? (
-          <Link key={s.label} to={s.to} title={s.title} className={cn(cls, "block transition-colors hover:bg-accent/60 focus-visible:bg-accent focus-visible:outline-none")}>
+          <Link key={s.label} data-r="stat" to={s.to} title={s.title} className={cn(cls, "block transition-colors hover:bg-accent/60 focus-visible:bg-accent focus-visible:outline-none")}>
             {body}
           </Link>
         ) : (
-          <div key={s.label} title={s.title} className={cls}>
+          <div key={s.label} data-r="stat" title={s.title} className={cls}>
             {body}
           </div>
         );
@@ -314,8 +327,7 @@ export function FilterChips({
           aria-pressed={value === o.key}
           onClick={() => onChange(value === o.key && o.key ? "" : o.key)}
           className={cn(
-            "inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-sm text-muted-foreground transition-colors duration-(--dur-1) hover:border-primary/50 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
-            value === o.key && "border-primary/60 bg-primary/10 text-foreground",
+            "ox-chip",
           )}
         >
           {o.label}
@@ -355,6 +367,7 @@ export function Meter({ percent, tone, label }: { percent: number | null; tone: 
   return (
     <div
       role="meter"
+      data-no-report
       aria-label={label}
       aria-valuemin={0}
       aria-valuemax={100}
@@ -369,8 +382,9 @@ export function Meter({ percent, tone, label }: { percent: number | null; tone: 
 /** Parts of a whole as one stacked bar, with a legend. */
 export function SegmentBar({ parts, label }: { parts: Array<{ value: number; tone: Tone; name: string }>; label: string }) {
   const total = parts.reduce((n, p) => n + p.value, 0);
+  const data = useBlock(() => ({ k: "share", label, items: parts.map((p) => ({ name: p.name, value: p.value, s: p.tone })) }));
   return (
-    <div className="space-y-1.5">
+    <div ref={data} className="space-y-1.5">
       <div role="img" aria-label={`${label}: ${parts.map((p) => `${p.value} ${p.name}`).join(", ")}`} className="v3-grow-x flex h-1.5 w-full overflow-hidden rounded-full bg-muted">
         {total > 0 &&
           parts.map((p) =>
@@ -426,7 +440,7 @@ export function ViewTabs() {
 }
 
 /** Tabs that are links (the tab lives in the URL, so it can be shared and survives a reload). */
-export function LinkTabs({ tabs, label, variant = "tabs" }: { tabs: Array<{ label: string; to: string; active: boolean }>; label: string; variant?: "tabs" | "pills" }) {
+export function LinkTabs({ tabs, label, variant = "tabs" }: { tabs: Array<{ label: string; to: string; active: boolean; extra?: ReactNode }>; label: string; variant?: "tabs" | "pills" }) {
   // On a narrow window the row scrolls: the tab you are on is brought into view, sideways only.
   const row = useRef<HTMLElement>(null);
   const on = tabs.find((t) => t.active)?.to;
@@ -434,26 +448,27 @@ export function LinkTabs({ tabs, label, variant = "tabs" }: { tabs: Array<{ labe
     const el = row.current;
     const a = el?.querySelector<HTMLElement>("[aria-current]");
     if (!el || !a) return;
+    rememberRow(el, label);
     const left = a.offsetLeft - el.offsetLeft;
     if (left < el.scrollLeft || left + a.offsetWidth > el.scrollLeft + el.clientWidth) el.scrollLeft = left - (el.clientWidth - a.offsetWidth) / 2;
-  }, [on]);
+  }, [on, label]);
   // A view inside a tab is a small pill group, never a second underlined tab row (one tab row per page).
   if (variant === "pills")
     return (
-      <nav ref={row} aria-label={label} className="v3-noscrollbar flex max-w-full gap-1 overflow-x-auto rounded-lg border bg-card p-1 sm:w-fit">
+      <nav ref={row} aria-label={label} data-tabs={label} className="ox-segs v3-noscrollbar">
         {tabs.map((t) => (
           <Link key={t.to} to={t.to} aria-current={t.active ? "page" : undefined} className="ox-seg">
-            {t.label}
+            {t.label}{t.extra}
           </Link>
         ))}
       </nav>
     );
-  // Part 5: "you are here" is drawn by .ox-tab / .ox-seg (app.css), the same as the sidebar's.
+  // "You are here" is drawn by app.css, the same for this row, the rows inside it, switches, filters and the sidebar.
   return (
-    <nav ref={row} aria-label={label} className="v3-noscrollbar -mx-1 flex gap-1 overflow-x-auto overflow-y-hidden border-b px-1">
+    <nav ref={row} aria-label={label} data-tabs={label} className="ox-tabs v3-noscrollbar">
       {tabs.map((t) => (
         <Link key={t.to} to={t.to} aria-current={t.active ? "page" : undefined} className="ox-tab">
-          {t.label}
+          {t.label}{t.extra}
         </Link>
       ))}
     </nav>
@@ -462,8 +477,9 @@ export function LinkTabs({ tabs, label, variant = "tabs" }: { tabs: Array<{ labe
 
 /** Share of healthy checks per day: green 100%, amber some failed, red under 90%, hatched no checks. */
 export function HealthStrip({ days, label }: { days: Array<{ day: string; value: number | null }>; label: string }) {
+  const data = useBlock(() => ({ k: "bars", label: `${label}: healthy checks per day`, unit: "%", points: days.map((d) => ({ l: d.day, v: d.value, s: d.value === null ? "unk" : d.value >= 100 ? "ok" : d.value >= 90 ? "warn" : "bad" })), axis: days.length ? [days[0]!.day, days[days.length - 1]!.day] : undefined, legend: [{ name: "All healthy", s: "ok" }, { name: "Some failed", s: "warn" }, { name: "Under 90%", s: "bad" }, { name: "No checks", s: "unk" }] }));
   return (
-    <div role="img" aria-label={`${label}: share of healthy checks per day`} className="flex h-5 w-full gap-px">
+    <div ref={data} role="img" aria-label={`${label}: share of healthy checks per day`} className="flex h-5 w-full gap-px">
       {days.map((d) => (
         <span
           key={d.day}
@@ -562,8 +578,16 @@ export function DayBars({
   const { i: hot, handlers } = useSlots(days.length);
   const hd = hot === null ? null : days[hot];
   const isToday = hot === days.length - 1 && !!today;
+  const data = useBlock(() => ({
+    k: "bars",
+    label: "Daily volume against the allowance",
+    points: days.map((d, n) => { const v = n === days.length - 1 && today ? today.used : d.value; return { l: n === days.length - 1 && today ? `${d.day} (so far${today.estimate !== null ? `, about ${format(today.estimate)} by midnight` : ""})` : `${d.day}: ${format(d.value)}`, v, s: v === null ? "unk" : limit !== null && v > limit ? "warn" : "info" }; }),
+    lines: limit === null ? [] : [{ v: limit, label: `Allowance ${format(limit)}`, s: "bad" }],
+    axis: days.length ? [days[0]!.day, days[days.length - 1]!.day] : undefined,
+    legend: [{ name: "Within the allowance", s: "info" }, { name: "Over the allowance", s: "warn" }, { name: "No data that day (not zero)", s: "unk" }],
+  }));
   return (
-    <div role="group" className="relative rounded-sm outline-offset-2" aria-label="Daily volume against the allowance. Use the arrow keys to read each day." {...handlers}>
+    <div ref={data} role="group" className="relative rounded-sm outline-offset-2" aria-label="Daily volume against the allowance. Use the arrow keys to read each day." {...handlers}>
     {hd && (
       <ChartTip at={(hot! + 0.5) * w}>
         <div className="font-medium text-foreground">{isToday ? `Today (${hd.day})` : hd.day}</div>

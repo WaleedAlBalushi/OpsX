@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { ChevronDown, Download, FileSpreadsheet, ImageDown, Printer } from "lucide-react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Link, useLocation, useNavigate } from "react-router-dom";
@@ -19,7 +19,9 @@ import { BandBars, Legend, LineChart } from "../charts";
 import { EmptyNote, ErrorBlock, LoadingBlock, MoreLink, PageHeader, Section, StatStrip, V3Page, FilterChips, ViewTabs } from "../page";
 import { agoText, StatusBadge, StatusIcon, type Tone } from "../status";
 import { Explain } from "../explain";
-import { downloadCanvas, downloadCsv, printPart } from "../export";
+import { downloadCanvas, downloadCsv } from "../export";
+import { openReport } from "../report/generate";
+import { capAll, useBlock, useReportFacts } from "../report/source";
 import { drawMatrix, MatrixLegend, StateMatrix, type MatrixState } from "../matrix";
 
 // Telemetry workspace (V3): one frame (header + tabs) for every telemetry view. Rebuilt here: Matrix, History,
@@ -142,7 +144,6 @@ export function MatrixPage() {
   const [term, setTerm] = useState("");
   const [group, setGroup] = useState<"" | "os" | "state">("");
   const [order, setOrder] = useState<"attention" | "name" | "types">("attention");
-  const box = useRef<HTMLDivElement>(null);
   const cells = useMemo(() => (data?.cells ?? []).filter((c) => (!role || c.role === role) && (!index || c.index === index)), [data, role, index]);
   const byKey = useMemo(() => {
     const m = new Map<string, Cell>();
@@ -231,6 +232,7 @@ export function MatrixPage() {
         : unknownHosts.size
           ? `${unknownHosts.size} host${unknownHosts.size > 1 ? "s" : ""} can't be evaluated right now`
           : `No host lost an expected log type (${mon?.approved ?? ""} watched)`;
+  useReportFacts(data ? { title: "Host and log type matrix", kind: "Telemetry", filters: filters ? [filters] : [], summary: { text: title, s: lostHosts.size ? "bad" : notSetUp || unknownHosts.size ? "unk" : "ok", sub: `${hosts.length} hosts by ${types.length} log types` } } : null);
   // No fresh evidence is Unknown, never "nothing lost" in green (core rule).
   return (
     <TelemetryFrame
@@ -265,7 +267,7 @@ export function MatrixPage() {
       {data && data.cells.length === 0 && <EmptyNote title="No log types learned yet">They appear after discovery has run on this customer's Splunk.</EmptyNote>}
       {data && data.cells.length > 0 && (
         <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-[minmax(0,1fr)_320px]">
-          <div ref={box} className="flex min-w-0 flex-col gap-3">
+          <div className="flex min-w-0 flex-col gap-3">
             <FilterChips
               label="Show hosts"
               value={focus}
@@ -336,7 +338,7 @@ export function MatrixPage() {
                     <option value="name">Name A–Z</option>
                     <option value="types">Most log types</option>
                   </select>
-                  <ExportMenu onCsv={csv} onPng={png} onPrint={() => printPart(box.current, meta)} />
+                  <ExportMenu onCsv={csv} onPng={png} onPrint={() => openReport({ own: { title: meta.title, filters: meta.filters ? [meta.filters] : [] } })} />
                 </>
               }
             />
@@ -368,7 +370,7 @@ export function ExportMenu({ onCsv, onPng, onPrint }: { onCsv?: () => void; onPn
       <DropdownMenuContent align="end" className="v3 w-52">
         {onCsv && <DropdownMenuItem onSelect={onCsv}><FileSpreadsheet /> CSV (filters kept)</DropdownMenuItem>}
         {onPng && <DropdownMenuItem onSelect={onPng}><ImageDown /> PNG image</DropdownMenuItem>}
-        {onPrint && <DropdownMenuItem onSelect={onPrint}><Printer /> Print or save as PDF</DropdownMenuItem>}
+        {onPrint && <DropdownMenuItem onSelect={onPrint}><Printer /> PDF report</DropdownMenuItem>}
       </DropdownMenuContent>
     </DropdownMenu>
   );
@@ -377,7 +379,7 @@ export function ExportMenu({ onCsv, onPng, onPrint }: { onCsv?: () => void; onPn
 function MissingHosts({ hosts, id }: { hosts: string[]; id: string }) {
   const [all, setAll] = useState(false);
   if (!hosts.length) return null;
-  const shown = all ? hosts : hosts.slice(0, 8);
+  const shown = all ? hosts : hosts.slice(0, capAll(8));
   return (
     <Section
       title={`${hosts.length} host${hosts.length > 1 ? "s" : ""} missing`}
@@ -483,7 +485,7 @@ function Inspector({ sel, cell, cells, id, profiles, onPick }: { sel: { row: str
   }
   const worst = cells.filter((c) => c.state === "lost").slice(0, 5);
   return (
-    <Section title="Inspector" description="Select a square, a log type or a host">
+    <Section screenOnly title="Inspector" description="Select a square, a log type or a host">
       {worst.length ? (
         <>
           <p className="mb-2 text-sm text-muted-foreground">Start here: log types that stopped.</p>
@@ -602,7 +604,6 @@ export function HistoryPage() {
   const [limit, setLimit] = useState(PAGE);
   const [open, setOpen] = useState<string | null>(null);
   const [allRows, setAllRows] = useState(false);
-  const box = useRef<HTMLDivElement>(null);
   const span = hours === 168 ? "7 days" : `${hours} hours`;
   const customer = portfolio?.find((r) => r.id === id)?.name ?? "this customer";
   const q = term.trim().toLowerCase();
@@ -634,10 +635,18 @@ export function HistoryPage() {
   });
   const failed = data?.episodes.filter((e) => e.state === "failed") ?? [];
   const unknown = data?.episodes.filter((e) => e.state === "unknown") ?? [];
+  const lanes = useBlock(() => ({
+    k: "lanes",
+    label: `Worst result per ${data && data.minutes >= 60 ? `${data.minutes / 60 === 1 ? "hour" : `${data.minutes / 60} hours`}` : `${data?.minutes ?? 0} minutes`}`,
+    times: data?.buckets ?? [],
+    rows: rows.map((r) => ({ label: nameOf(r.kind, r.subject), cells: (data?.buckets ?? []).map((b) => ({ healthy: "ok", degraded: "warn", broken: "bad", unknown: "unk" } as Record<string, Tone>)[r.cells[b] ?? ""] ?? null) })),
+    legend: [{ name: HEAT_WORD.healthy ?? "Reporting", s: "ok" }, { name: HEAT_WORD.degraded ?? "Late", s: "warn" }, { name: HEAT_WORD.broken ?? "Not reporting", s: "bad" }, { name: HEAT_WORD.unknown ?? "Couldn't evaluate", s: "unk" }],
+    na: "No check result",
+  }));
   const longest = failed.length ? failed.reduce((x, e) => (e.minutes > x.minutes ? e : x)) : null;
   const ticks = data && data.buckets.length ? [0, 0.25, 0.5, 0.75, 1].map((f) => data.buckets[Math.min(data.buckets.length - 1, Math.round(f * (data.buckets.length - 1)))]!) : [];
   // The timeline follows the list: the sources in view (and every source only on request).
-  const inView = new Set(shownStories.slice(0, limit).map((s) => s.id));
+  const inView = new Set(shownStories.slice(0, capAll(limit)).map((s) => s.id));
   const rows = (data?.rows ?? []).filter((r) => (allRows ? !q || nameOf(r.kind, r.subject).toLowerCase().includes(q) : inView.has(r.id)));
   const filters = [q && `Search: "${term.trim()}"`, what && `Kind: ${what === "host" ? "hosts" : "log types"}`, sev && `Severity: ${sev}`, status && `Status: ${status}`].filter(Boolean).join(" · ");
   const meta = { title: `Reporting history, last ${span}`, scope: customer, filters, legend: ["Interruption: no logs reached Splunk (Broken) or they arrived late (Degraded).", "Can't evaluate: no usable evidence; whether logs arrived is not known."] };
@@ -659,7 +668,7 @@ export function HistoryPage() {
             <option value={24}>Last 24 hours</option>
             <option value={168}>Last 7 days</option>
           </select>
-          {data && data.total > 0 && <ExportMenu onCsv={csv} onPrint={() => printPart(box.current, meta)} />}
+          {data && data.total > 0 && <ExportMenu onCsv={csv} onPrint={() => openReport({ own: { title: meta.title, filters: meta.filters ? [meta.filters] : [] } })} />}
         </div>
       }
     >
@@ -670,7 +679,7 @@ export function HistoryPage() {
         <EmptyNote title="No approved host or log type checks yet" action={<Button asChild size="sm" variant="outline"><Link to={`/customers/${id}/telemetry?mode=baselines`}>Review what discovery found</Link></Button>} />
       )}
       {data && data.total > 0 && (
-        <div ref={box} className="flex flex-col gap-5">
+        <div className="flex flex-col gap-5">
           <StatStrip
             className="lg:grid-cols-5"
             items={[
@@ -715,7 +724,7 @@ export function HistoryPage() {
               <p className="px-5 pb-2 text-sm text-muted-foreground">Nothing matches these filters.</p>
             ) : (
               <ul className="divide-y border-t">
-                {shownStories.slice(0, limit).map((s) => {
+                {shownStories.slice(0, capAll(limit)).map((s) => {
                   const src = sourceOf(s);
                   const isOpen = open === s.id;
                   const tone: Tone = s.worst === "unknown" ? "unk" : s.ongoing ? "bad" : "ok";
@@ -768,7 +777,7 @@ export function HistoryPage() {
             {rows.length === 0 ? (
               <p className="text-sm text-muted-foreground">No source in view had a problem. Tick "Every source" to see them all.</p>
             ) : (
-              <div className={cn("space-y-0.5", allRows && "max-h-[50vh] overflow-auto pr-1")}>
+              <div ref={lanes} className={cn("space-y-0.5", allRows && "max-h-[50vh] overflow-auto pr-1")}>
                 {rows.map((r) => {
                   const name = nameOf(r.kind, r.subject);
                   return (
@@ -801,7 +810,7 @@ export function HistoryPage() {
                 </div>
               </div>
             )}
-            <div className="mt-3 flex flex-wrap gap-3 text-xs text-muted-foreground">
+            <div data-no-report className="mt-3 flex flex-wrap gap-3 text-xs text-muted-foreground">
               {Object.entries(HEAT_COLOR).map(([k]) => (
                 <span key={k} className="inline-flex items-center gap-1.5"><span className={cn("h-3 w-3.5 rounded-[2px]", HEAT[k])} />{HEAT_WORD[k]}</span>
               ))}
@@ -1037,7 +1046,7 @@ function Category({ title, count, why, fix, to, counted = true, children }: { ti
 }
 const items = (list: BlindItem[], n = 6) => (
   <ul className="space-y-1 text-sm">
-    {list.slice(0, n).map((i) => (
+    {list.slice(0, capAll(n)).map((i) => (
       <li key={i.id} className="truncate">
         <span className="font-mono text-xs text-foreground">{i.subject}</span>
         <span className="text-muted-foreground"> · <CustomerName id={i.customerId} name={i.customer} section="telemetry?mode=blindspots" className="hover:underline" />{i.evidence ? ` · ${i.evidence.replace("_", " ")}` : ""}{i.evaluatedAt ? ` · last check ${agoText(i.evaluatedAt)}` : ""}</span>
@@ -1085,7 +1094,7 @@ function BlindByCustomer({ data }: { data: Blind }) {
           </TableRow>
         </TableHeader>
         <TableBody>
-          {rows.slice(0, all ? undefined : 10).map((r) => (
+          {rows.slice(0, capAll(all ? undefined : 10)).map((r) => (
             <TableRow key={r.id}>
               <TableCell className="pl-5"><CustomerName id={r.id} name={r.name} section="telemetry?mode=blindspots" className="font-medium text-foreground hover:underline" /></TableCell>
               {n(r.noCheck)}
@@ -1126,7 +1135,7 @@ export function BlindSpotsPage() {
             </Category>
             <Category title="Measurements Splunk doesn't give OpsX" count={data.metrics.length} why="A permission, a failed read, or a feature this Splunk doesn't expose." fix="Give the OpsX role in Splunk the capability named below, then run the Connection Doctor." to="/connections/manage">
               <ul className="space-y-1 text-sm">
-                {data.metrics.slice(0, 8).map((m, i) => (
+                {data.metrics.slice(0, capAll(8)).map((m, i) => (
                   <li key={i}><span className="font-medium text-foreground">{m.what}</span> on {m.connection}: <span className="text-muted-foreground">{m.why}</span></li>
                 ))}
                 {data.metrics.length > 8 && <li className="text-muted-foreground">{data.metrics.length - 8} more{scope ? "" : "; open a customer for its own"}</li>}
@@ -1134,8 +1143,8 @@ export function BlindSpotsPage() {
             </Category>
             <Category title="Periods OpsX wasn't checking" count={data.workerGaps.length + data.integrationFailed.length} why="Last 7 days. Whatever happened then isn't in OpsX's evidence." fix="Check the OpsX worker and connections in Platform health." to="/admin/platform">
               <ul className="space-y-1 text-sm">
-                {data.workerGaps.slice(0, 6).map((g) => <li key={g.from}>Worker stopped {clock(g.from)} to {clock(g.to)} <span className="text-muted-foreground">· {g.minutes} min</span></li>)}
-                {data.integrationFailed.slice(0, 6).map((f) => <li key={f.customer + f.at}>Couldn't read {f.customer}'s Splunk around {clock(f.at)} <span className="text-muted-foreground">· {f.items} checks</span></li>)}
+                {data.workerGaps.slice(0, capAll(6)).map((g) => <li key={g.from}>Worker stopped {clock(g.from)} to {clock(g.to)} <span className="text-muted-foreground">· {g.minutes} min</span></li>)}
+                {data.integrationFailed.slice(0, capAll(6)).map((f) => <li key={f.customer + f.at}>Couldn't read {f.customer}'s Splunk around {clock(f.at)} <span className="text-muted-foreground">· {f.items} checks</span></li>)}
               </ul>
             </Category>
           </div>
@@ -1149,7 +1158,7 @@ export function BlindSpotsPage() {
             </Category>
             <Category title="Recorded components" counted={false} count={data.recorded.length} why={TERMS.configured} fix="No integration exists for these yet. They're shown for context on the topology." to="/topology/architecture">
               <ul className="space-y-1 text-sm">
-                {data.recorded.slice(0, 6).map((r) => <li key={r.id}>{r.name} <span className="text-muted-foreground">· {r.kind.replace("_", " ")} · {r.customer ?? "shared"}</span></li>)}
+                {data.recorded.slice(0, capAll(6)).map((r) => <li key={r.id}>{r.name} <span className="text-muted-foreground">· {r.kind.replace("_", " ")} · {r.customer ?? "shared"}</span></li>)}
               </ul>
             </Category>
           </div>
@@ -1205,7 +1214,6 @@ export function TelemetryFleetPage({ mode }: { mode?: "matrix" | "history" | "de
   const { data, error } = useLoad(() => api.get<FleetRow[]>("/telemetry/fleet"), []);
   const [term, setTerm] = useState("");
   const [focus, setFocus] = useState("");
-  const box = useRef<HTMLDivElement>(null);
   const rows = (data ?? []).filter((r) => !scope || r.id === scope);
   const from = { label: "Telemetry · all customers", to: "/telemetry" };
   const q = term.trim().toLowerCase();
@@ -1226,13 +1234,13 @@ export function TelemetryFleetPage({ mode }: { mode?: "matrix" | "history" | "de
       title={!data ? "Telemetry across customers" : attention ? `${attention} customer${attention > 1 ? "s" : ""} missing data` : blind ? `No missing data · ${blind} customer${blind > 1 ? "s" : ""} not fully evaluated` : "Every customer is reporting"}
       tone={data ? (attention ? "bad" : blind ? "unk" : "ok") : undefined}
       sub={mode ? `The ${word} is per customer: choose one below, or pick a customer in the header.` : "One row per customer, from recorded check results. Open a customer for its sources, matrix, history and delivery check."}
-      actions={data && rows.length > 0 ? <ExportMenu onCsv={() => downloadCsv(meta, ["Customer", "State", "Hosts", "Hosts reporting", "Hosts missing", "Hosts can't evaluate", "Log types", "Log types reporting", "Log types lost", "Log types can't evaluate", "Waiting for approval", "Last result (UTC)", "Missing hosts (first 5)", "Lost log types (first 5)"], t.sorted.map((r) => [r.name, fleetState(r).word, r.hosts, r.hosts_ok, r.hosts_bad, r.hosts_blind, r.types, r.types_ok, r.types_bad, r.types_blind, r.proposed, r.last_at ?? "", r.missing_hosts.join("; "), r.missing_types.join("; ")]))} onPrint={() => printPart(box.current, meta)} /> : undefined}
+      actions={data && rows.length > 0 ? <ExportMenu onCsv={() => downloadCsv(meta, ["Customer", "State", "Hosts", "Hosts reporting", "Hosts missing", "Hosts can't evaluate", "Log types", "Log types reporting", "Log types lost", "Log types can't evaluate", "Waiting for approval", "Last result (UTC)", "Missing hosts (first 5)", "Lost log types (first 5)"], t.sorted.map((r) => [r.name, fleetState(r).word, r.hosts, r.hosts_ok, r.hosts_bad, r.hosts_blind, r.types, r.types_ok, r.types_bad, r.types_blind, r.proposed, r.last_at ?? "", r.missing_hosts.join("; "), r.missing_types.join("; ")]))} onPrint={() => openReport({ own: { title: meta.title, filters: meta.filters ? [meta.filters] : [] } })} /> : undefined}
     >
       <ErrorBlock error={error} what="telemetry across customers" />
       {!data && !error && <LoadingBlock rows={6} />}
       {data && rows.length === 0 && <NeedCustomer onPick={(cid) => navigate(`/customers/${cid}/telemetry`)} />}
       {data && rows.length > 0 && (
-        <div ref={box} className="flex flex-col gap-4">
+        <div className="flex flex-col gap-4">
           <StatStrip
             className="lg:grid-cols-5"
             items={[

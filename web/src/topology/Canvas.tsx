@@ -1,3 +1,5 @@
+import { useBlock } from "../app/report/source";
+import { diagram } from "../app/report/snapshot";
 import {
   useCallback,
   useEffect,
@@ -368,7 +370,33 @@ export function Canvas({
     return { x: flip ? Math.max(8, left - 260) : right, y: Math.max(top, Math.min(view.y + hp.y * view.k, bottom - 330)) };
   })();
 
+  // A report gets the whole diagram, not the part on the screen, and what it says as tables.
+  const svg = useRef<SVGSVGElement>(null);
+  const report = useBlock(() => {
+    const g = svg.current?.querySelector<SVGGElement>(".tp-view");
+    const pics = svg.current && g ? diagram(svg.current, g) : [];
+    const shown = nodes.filter((n) => positions.has(n.key));
+    const known = (e: string) => ({ monitored: "Monitored by a check", observed: "Seen, no check", configured: "Recorded by a person" })[e] ?? e;
+    return [
+      ...pics.map((p, i) => ({ k: "image" as const, alt: `${label}${pics.length > 1 ? `, part ${i + 1} of ${pics.length}` : ""}`, ...p })),
+      {
+        k: "table" as const,
+        head: ["Resource", "Kind", "State", "How OpsX knows it", "Open alarms"],
+        rows: shown.map((n) => {
+          const s = n.evidence === "configured" || !n.state ? NOT_CHECKED : (STATE[n.state] ?? NOT_CHECKED);
+          return [{ t: n.name, ...(n.sub ? { sub: n.sub } : {}) }, KIND_LABEL[n.kind] ?? n.kind, { t: n.evidence === "configured" ? "Health unknown" : s.word, s: ({ ok: "ok", warn: "warn", bad: "bad" } as Record<string, "ok" | "warn" | "bad">)[s.tone] ?? ("unk" as const) }, known(n.evidence), n.issues ? String(n.issues) : "0"];
+        }),
+      },
+      {
+        k: "table" as const,
+        head: ["From", "Relationship", "To", "Evidence", "Data"],
+        rows: links.filter((l) => positions.has(l.from) && positions.has(l.to)).map((l) => [byKey.get(l.from)?.name ?? l.from, l.label, byKey.get(l.to)?.name ?? l.to, `${LINK_EVIDENCE[l.evidence]}${l.logical ? ", not a recorded network path" : ""}`, l.state ? (HOP_WORD[l.state] ?? "") : "Not judged"]),
+      },
+    ];
+  });
+
   return (
+    <div ref={report} className="contents">
     <div
       ref={box}
       className="tp-canvas"
@@ -381,7 +409,7 @@ export function Canvas({
       onPointerCancel={() => (drag.current = null)}
       onKeyDown={zoomKeys}
     >
-      <svg width="100%" height="100%" role="group" aria-label={`${label}. Plus and minus zoom, 0 fits; Enter selects a box, Shift+Enter opens it.`}>
+      <svg ref={svg} width="100%" height="100%" role="group" aria-label={`${label}. Plus and minus zoom, 0 fits; Enter selects a box, Shift+Enter opens it.`}>
         <defs>
           <marker id="tp-arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
             <path d="M0,0 L8,4 L0,8 z" className="tp-arrow" />
@@ -555,6 +583,7 @@ export function Canvas({
         </button>
         <span className="tp-zoom-k" aria-live="polite">{Math.round(view.k * 100)}%</span>
       </div>
+    </div>
     </div>
   );
 }

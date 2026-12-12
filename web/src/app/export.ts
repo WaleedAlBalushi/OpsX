@@ -21,7 +21,7 @@ export const cell = (v: unknown) => {
 export const fileName = (title: string, ext: string) =>
   `opsx-${title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 60)}-${new Date().toISOString().slice(0, 10)}.${ext}`;
 
-function save(blob: Blob, name: string) {
+export function save(blob: Blob, name: string) {
   const a = document.createElement("a");
   a.href = URL.createObjectURL(blob);
   a.download = name;
@@ -41,39 +41,6 @@ export function downloadCsv(meta: ExportMeta, head: string[], rows: unknown[][])
     ...rows.map((r) => r.map(cell).join(",")),
   ];
   save(new Blob([lines.join("\r\n")], { type: "text/csv;charset=utf-8" }), fileName(`${meta.title} ${meta.scope}`, "csv"));
-}
-
-/**
- * Print (or save as PDF) one part of a page: everything else is hidden for the print, the part gets a header with the
- * same meta as the CSV. Uses the browser's own print dialog; nothing leaves the browser.
- */
-export function printPart(el: HTMLElement | null, meta: ExportMeta) {
-  if (!el) return;
-  const head = document.createElement("div");
-  head.className = "ox-print-head";
-  const h = document.createElement("h1");
-  h.textContent = meta.title;
-  const p = document.createElement("p");
-  p.textContent = `Scope: ${meta.scope} · Filters: ${meta.filters || "none"} · Printed ${stamp()} (UTC)`;
-  head.append(h, p);
-  for (const l of meta.legend ?? []) {
-    const q = document.createElement("p");
-    q.textContent = l;
-    head.append(q);
-  }
-  el.prepend(head);
-  el.setAttribute("data-print-target", "");
-  document.body.classList.add("ox-printing");
-  const done = () => {
-    head.remove();
-    el.removeAttribute("data-print-target");
-    document.body.classList.remove("ox-printing");
-    window.removeEventListener("afterprint", done);
-  };
-  window.addEventListener("afterprint", done);
-  window.print();
-  // Some browsers never fire afterprint when the dialog is cancelled quickly.
-  setTimeout(done, 60_000);
 }
 
 /** Save a canvas the caller drew as PNG. */

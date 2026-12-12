@@ -16,6 +16,7 @@ import { one, query } from "../db";
 import { uuid } from "../validate";
 import { redact } from "../change-recorder";
 import { resolveSender } from "../assurance/change-channels.controller";
+import { readableReport, reportRef } from "../assurance/report-documents.controller";
 
 // Change History and "Send to manager" (final improvements part 1, owner 11 Dec). The list itself is the activity log
 // filtered to changes (GET /activity?kind=changes); this controller adds what sits around it:
@@ -36,7 +37,9 @@ const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)
 
 interface Evidence {
   title: string;
-  kind: "done" | "proposed";
+  kind: "done" | "proposed" | "report";
+  /** A generated report: its reference and what it is. The document itself is opened from the Reports workspace. */
+  report?: { id: string; ref: string; audience: string };
   action: string | null;
   result: string | null;
   when: string | null;
@@ -136,6 +139,16 @@ async function recordedChange(req: AuthedRequest, auditId?: string, activityId?:
 // The evidence OpsX attaches: the recorded change (or the proposed action as described by the page), what is wrong
 // for that customer now, and the last changes on the same resources. Secrets are removed again on the way out.
 export async function collectEvidence(req: AuthedRequest, b: Body): Promise<Evidence> {
+  if (typeof b.reportId === "string") {
+    const r = await readableReport(req, b.reportId);
+    const customer = r.customer_id ? ((await one<{ name: string }>("SELECT name FROM customers WHERE id = $1", [r.customer_id]))?.name ?? null) : null;
+    return {
+      title: r.title, kind: "report", report: { id: r.id, ref: reportRef(r), audience: r.audience },
+      action: null, result: null, when: r.created_at.toISOString(), actor: r.created_label, customer_id: r.customer_id, customer,
+      resources: [], before: null, requested: null, after: null, detail: null, context: null, open_problems: [], recent_changes: [],
+      audit_id: null, activity_id: null,
+    };
+  }
   const auditId = typeof b.auditId === "string" && /^\d{1,18}$/.test(b.auditId) ? b.auditId : undefined;
   const activityId = typeof b.activityId === "string" && /^\d{1,18}$/.test(b.activityId) ? b.activityId : undefined;
   const ctx = (b.context && typeof b.context === "object" ? b.context : {}) as Record<string, unknown>;
@@ -199,11 +212,11 @@ export async function collectEvidence(req: AuthedRequest, b: Body): Promise<Evid
 
 function render(e: Evidence, from: string, reason: string, link: string | null) {
   const lines = [
-    e.kind === "proposed" ? `${from} proposes a change and asks for your view before doing it.` : `${from} shares a change and its result.`,
+    e.kind === "report" ? `${from} sends you a report from OpsX.` : e.kind === "proposed" ? `${from} proposes a change and asks for your view before doing it.` : `${from} shares a change and its result.`,
     "",
     `What: ${e.title}`,
     ...(e.action ? [`Action: ${e.action}`] : []),
-    `Result: ${e.result ?? "—"}`,
+    ...(e.report ? [`Report: ${e.report.ref} (${e.report.audience === "customer" ? "customer copy" : "internal"})`] : [`Result: ${e.result ?? "—"}`]),
     ...(e.when ? [`When: ${new Date(e.when).toUTCString()}`] : []),
     `Customer: ${e.customer ?? "shared / none"}`,
     ...(e.resources.length ? [`Resources: ${e.resources.map((r) => r.name ?? r.id).join(", ")}`] : []),
@@ -261,11 +274,19 @@ export class ChangeHistoryController {
     if (to.id === req.auth.user.id) throw new BadRequestException("Choose someone other than yourself.");
     const reason = text(b?.reason, 2000);
     const ev = await collectEvidence(req, b ?? {});
+    // The manager must be able to open it: a limited account only opens its own customers' reports.
+    if (ev.report) {
+      const sees = await one<{ ok: boolean }>(
+        `SELECT customer_scope <> 'list' OR EXISTS (SELECT 1 FROM user_customers c WHERE c.user_id = u.id AND c.customer_id = $2) AS ok FROM users u WHERE u.id = $1`,
+        [to.id, ev.customer_id],
+      );
+      if (!sees?.ok) throw new BadRequestException(`${to.name}'s account doesn't include this report's customer.`);
+    }
     if (ev.kind === "proposed" && !reason) throw new BadRequestException("Say why this change is needed.");
     const row = await one<{ id: string }>(
       `INSERT INTO change_shares (from_user_id, from_label, to_user_id, to_label, kind, title, reason, customer_id, customer, resource,
-         evidence, audit_id, activity_id, page)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) RETURNING id`,
+         evidence, audit_id, activity_id, page, report_id)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15) RETURNING id`,
       [
         req.auth.user.id,
         req.auth.user.name,
@@ -281,14 +302,15 @@ export class ChangeHistoryController {
         ev.audit_id,
         ev.activity_id,
         text(b?.page, 300) || null,
+        ev.report?.id ?? null,
       ],
     );
     const id = row!.id;
     const delivery: Array<{ channel: string; ok: boolean; detail: string }> = [{ channel: "opsx", ok: true, detail: `In ${to.name}'s Shared with me` }];
     const base = (await one<{ public_url: string | null }>("SELECT public_url FROM change_settings WHERE id = 1"))?.public_url?.replace(/\/+$/, "") ?? null;
-    const link = base ? `${base}/changes?shared=${id}` : null;
+    const link = base ? (ev.report ? `${base}/reports?doc=${ev.report.id}` : `${base}/changes?shared=${id}`) : null;
     const msg = render(ev, req.auth.user.name, reason, link);
-    const subject = `[OpsX] ${ev.kind === "proposed" ? "Proposed" : "Done"}: ${ev.title}`.slice(0, 200);
+    const subject = `[OpsX] ${ev.kind === "report" ? "Report" : ev.kind === "proposed" ? "Proposed" : "Done"}: ${ev.title}`.slice(0, 200);
     if (b?.email !== false) {
       if (!to.email) delivery.push({ channel: "email", ok: false, detail: `${to.name} has no email address in OpsX.` });
       else

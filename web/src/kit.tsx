@@ -1,3 +1,4 @@
+import { useBlock } from "./app/report/source";
 import {
   createContext,
   useContext,
@@ -272,11 +273,11 @@ export function FactStrip({
   return (
     <dl className="facts">
       {facts.map((f) => (
-        <div key={f.label}>
-          <dt>{f.label}</dt>
+        <div key={f.label} data-r="stat">
+          <dt data-r="label">{f.label}</dt>
           <dd>
-            <span className="v">{f.value}</span>
-            {f.note && <span className="note">{f.note}</span>}
+            <span className="v" data-r="value">{f.value}</span>
+            {f.note && <span className="note" data-r="note">{f.note}</span>}
           </dd>
         </div>
       ))}
@@ -547,8 +548,9 @@ export function Bars({
       band?.high ?? 0,
     ) * 1.15;
   const pct = (v: number) => `${Math.min(100, (v / top) * 100)}%`;
+  const data = useBlock(() => ({ k: "bars", label: ariaLabel, unit, points: points.map((p) => ({ l: String(p.label), v: p.value, s: p.value === null ? "unk" : ((p.tone as "info") ?? "info") })), lines: lines.map((l) => ({ v: l.value, label: l.label, s: l.tone as "bad" })), band, axis }));
   return (
-    <figure className="chart" style={{ margin: 0 }}>
+    <figure ref={data} className="chart" style={{ margin: 0 }}>
       <div
         className="bars"
         style={{ height }}

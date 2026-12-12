@@ -1,3 +1,5 @@
+import { useBlock } from "../report/source";
+import { ReportButton } from "../report/generate";
 import { useMemo, useState, type ReactNode } from "react";
 import { usePortfolio } from "../../portfolio";
 import { useProblems } from "../problems-context";
@@ -245,7 +247,7 @@ export function TelemetrySourcesPage() {
       )}
       {data && (sources.length > 0 || logTypes.length > 0) && (
         <>
-          <div role="tablist" aria-label="Source views" className="flex w-fit flex-wrap gap-1 rounded-lg border bg-card p-1">
+          <div role="tablist" aria-label="Source views" className="ox-segs">
             {(
               [
                 ["sources", "Sources", null],
@@ -282,11 +284,7 @@ export function TelemetrySourcesPage() {
                       aria-pressed={category === k}
                       onClick={() => setCategory(category === k ? "" : k)}
                       title={category === k ? "Showing only these · click to clear" : "Show only these"}
-                      className={cn(
-                        "inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-sm text-muted-foreground transition-colors duration-(--dur-1) hover:border-primary/50 hover:text-foreground",
-                        category === k && "border-primary/60 bg-primary/10 text-foreground",
-                        !count && "opacity-60",
-                      )}
+                      className={cn("ox-chip", !count && "opacity-60")}
                     >
                       <StatusIcon tone={t} className="size-3.5" />
                       {CATEGORY[k]}
@@ -296,7 +294,7 @@ export function TelemetrySourcesPage() {
                 })}
               </div>
               <div className="flex justify-end">
-                <div role="group" aria-label="Layout" className="flex h-8 rounded-md border p-0.5">
+                <div role="group" aria-label="Layout" className="ox-segs h-8">
                   {(["cards", "table"] as const).map((k) => (
                     <button key={k} type="button" aria-pressed={view2 === k} onClick={() => setLayout(k)} className="ox-seg h-full px-2.5 text-xs">
                       {k === "cards" ? "Cards" : "Table"}
@@ -598,9 +596,22 @@ function SourceCards({ rows }: { rows: SourceRow[] }) {
     const k = by === "condition" ? wordOf(g) : by === "customer" ? g.customerName : by === "index" ? g.indexes.join(", ") || "No index" : TYPE_WORD[g.type];
     sections.set(k, [...(sections.get(k) ?? []), g]);
   }
+  const data = useBlock(() =>
+    [...sections.entries()].map(([title, list]) => ({
+      k: "table" as const,
+      head: [`Source (${title.toLowerCase()}, ${list.length})`, "Kind", "Latest", "Checks passing", "Last check"],
+      rows: list.map((g) => [
+        { t: g.name, sub: [g.customerName, g.indexes.join(", ")].filter(Boolean).join(" · "), s: toneOf(g.state === "unknown" ? null : g.state) },
+        TYPE_WORD[g.type],
+        g.main?.actual ?? g.members.find((m) => m.actual)?.actual ?? "No result yet",
+        `${g.members.filter((m) => m.condition === "healthy" && !m.stale).length} of ${g.members.length}`,
+        g.main?.evaluated_at ? (agoText(g.main.evaluated_at) ?? "") : "Not checked",
+      ]),
+    })),
+  );
   if (!groups.length) return <EmptyNote title="No source in this category" />;
   return (
-    <div className="space-y-5">
+    <div ref={data} data-section="Sources" className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-muted-foreground">
         <span>{groups.length} sources · one card per host, index or sourcetype, with all its checks</span>
         <label className="flex items-center gap-2">
@@ -838,6 +849,7 @@ function SourcePanel({ row, rows, onClose, onEdit }: { row: Row | null; rows: Ro
             <div className="space-y-5 px-4 pb-6">
               <div className="flex flex-wrap gap-2">
                 {row.issue_id && <Button asChild size="sm"><Link to={`/issues/${row.issue_id}`}>Open the alarm</Link></Button>}
+                <ReportButton target="panel" own={{ title: `${TYPE[row.kind]} ${p.host || p.type || p.index}`, kind: "Source summary", customerId: row.customer_id, customer: row.customer_name, resource: row.subject.replace("|", " · "), timeZone: row.timezone, period: `Last ${hours === 168 ? "7 days" : `${hours} hours`}`, filters: [], summary: { text: `${SOURCE_WORD[stateOf(row)] ?? stateOf(row)}: ${row.actual ?? "no result yet"}`, s: toneOf(stateOf(row) === "unknown" ? null : stateOf(row)) } }} />
                 <Button size="sm" variant="outline" onClick={() => onEdit(row.id)}>Change limit</Button>
                 {src && <Button asChild size="sm" variant="outline"><Link to={sourcePath(row.customer_id, src.type, src.name)}>Source details <ArrowRight /></Link></Button>}
               </div>

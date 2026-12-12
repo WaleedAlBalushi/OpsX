@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { ReportButton } from "./report/generate";
+import type { ReportFacts } from "./report/source";
 
 // A side panel that keeps the page behind it usable (a list, a map): select something, read its detail, select the
 // next, without losing your place. Non-modal, because a modal sheet locks scrolling with an inline <style> that the
@@ -23,12 +25,15 @@ export function SidePanel({
   onClose,
   title,
   description,
+  report,
   children,
 }: {
   open: boolean;
   onClose: () => void;
   title: ReactNode;
   description?: ReactNode;
+  /** Makes a report of what the panel shows. */
+  report?: ReportFacts;
   children: ReactNode;
 }) {
   const [width, setWidth] = useState(readWidth);
@@ -106,6 +111,7 @@ export function SidePanel({
         <SheetHeader className="pr-12">
           <SheetTitle ref={heading} tabIndex={-1} className="font-heading text-lg leading-snug outline-none">{title}</SheetTitle>
           {description && <SheetDescription asChild><div>{description}</div></SheetDescription>}
+          {report && <ReportButton target="panel" own={report} className="mt-1 self-start" />}
         </SheetHeader>
         <div className="space-y-5 px-4 pb-8">{children}</div>
       </SheetContent>

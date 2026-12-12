@@ -1,3 +1,4 @@
+import { capAll } from "../report/source";
 import { useEffect, useState, type ReactNode } from "react";
 import { api, when } from "../../api";
 import { useAuth } from "../../auth";
@@ -250,7 +251,7 @@ export function PackagesPanel({ serverId, appKey: app, bare, openFirst, servers 
       )}
       {d.data && rows.length === 0 && <EmptyNote title={d.data.length ? "No backup matches" : "No backup yet"}>{d.data.length ? "Change the filter or the environment." : "Back up a resource (Resources) or run a policy (Policies) to create the first one."}</EmptyNote>}
       <ul className="divide-y">
-        {rows.slice(0, limit).map((p) => {
+        {rows.slice(0, capAll(limit)).map((p) => {
           const [word, tone] = evidence(p);
           return (
             <li key={p.id} className="py-3 text-sm">

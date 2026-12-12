@@ -94,7 +94,7 @@ export function MapLegend() {
             <Row mark={<i className={cn(badge, "border border-input text-muted-foreground")}>–</i>}>Not checked</Row>
           </ul>
         </section>
-        <p className="text-xs text-muted-foreground md:col-span-3"><Explain>{"Point at a box to light its path and see how OpsX knows each link. Click selects, double-click opens. A line shows a relationship, never health or traffic."}</Explain></p>
+        <p data-no-report className="text-xs text-muted-foreground md:col-span-3"><Explain>{"Point at a box to light its path and see how OpsX knows each link. Click selects, double-click opens. A line shows a relationship, never health or traffic."}</Explain></p>
       </div>
     </details>
   );

@@ -1,0 +1,101 @@
+/* The OpsX document (final improvements part 6): its own light page, whatever theme the app is in. Ink on white, one
+   accent (the brand teal) in the letterhead only; states carry a shape as well as a colour. Sizes are CSS pixels on an
+   A4 page at 96 dpi (12px = 9pt). Unlayered, so no app style reaches inside. */
+.ox-doc { --ink: #161e32; --ink-2: #4a556b; --rule: #c9d0dc; --rule-2: #e3e7ee; --tint: #f4f6f9; --brand: #00737a; color: var(--ink); font: 400 11.5px/1.45 Geist, "Segoe UI", system-ui, sans-serif; color-scheme: light; text-align: left; }
+.ox-doc *, .ox-doc *::before, .ox-doc *::after { box-sizing: border-box; animation: none !important; transition: none !important; print-color-adjust: exact; -webkit-print-color-adjust: exact; border-color: var(--rule); }
+.ox-doc :is(h1, h2, h3, p, dl, dd, dt, figure, figcaption, pre, table, th, td) { margin: 0; padding: 0; font: inherit; color: inherit; letter-spacing: normal; text-align: left; white-space: normal; text-transform: none; background: none; border: 0 solid var(--rule); }
+.ox-doc svg, .ox-doc img { display: block; }
+.ox-doc :is(p, dd, .rd-long) { overflow-wrap: anywhere; }
+.ox-doc :is(td, th) { overflow-wrap: break-word; }
+.rd-measure { position: absolute; visibility: hidden; pointer-events: none; left: 0; top: 0; }
+.rd-unit { display: flow-root; padding-bottom: 12px; }
+.ox-sheet { position: relative; background: #fff; overflow: hidden; }
+
+.rd-brand { display: flex; align-items: center; gap: 9px; padding-bottom: 12px; border-bottom: 1.5px solid var(--brand) !important; color: var(--ink-2); }
+.rd-brand b { color: var(--ink); font-weight: 600; font-size: 14px; margin-right: 4px; }
+.rd-aud { margin-left: auto; font-weight: 500; color: var(--ink); }
+.ox-doc .rd-kind { margin-top: 18px; color: var(--ink-2); font-size: 12px; }
+.ox-doc h1 { font-size: 24px; line-height: 1.2; font-weight: 600; letter-spacing: -0.01em; text-wrap: balance; }
+.rd-meta { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 9px 22px; margin-top: 14px !important; padding: 12px 0 !important; border-block: 1px solid var(--rule) !important; }
+.rd-meta .wide { grid-column: 1 / -1; }
+.ox-doc .rd-meta dt, .ox-doc .rd-stats dt { font-size: 10px; color: var(--ink-2); }
+.ox-doc .rd-meta dd { font-weight: 500; }
+.rd-summary { display: flex; gap: 10px; align-items: flex-start; margin-top: 14px; padding: 11px 13px; background: var(--tint); border: 1px solid var(--rule); border-radius: 5px; }
+.rd-summary svg { margin-top: 3px; flex: none; }
+.ox-doc .rd-summary p:first-child { font-size: 15px; font-weight: 600; line-height: 1.35; }
+
+.ox-doc .rd-h { padding-top: 6px; margin-bottom: -5px; }
+.ox-doc h2 { font-size: 14.5px; font-weight: 600; line-height: 1.3; }
+.ox-doc h3 { font-size: 12px; font-weight: 600; }
+.ox-doc .rd-sub { display: block; font-size: 10px; line-height: 1.4; color: var(--ink-2); font-weight: 400; }
+.ox-doc .rd-text { max-width: 74ch; white-space: pre-wrap; }
+.rd-mark { display: inline-block !important; flex: none; margin-right: 5px; vertical-align: 0; }
+.rd-cell { display: inline-flex; align-items: baseline; max-width: 100%; }
+.rd-cell > span { min-width: 0; }
+.rd-cell.mono, .rd-code, .rd-hash { font-family: "Geist Mono", Consolas, ui-monospace, monospace !important; font-size: 10px !important; }
+.ox-doc .rd-code { white-space: pre-wrap; overflow-wrap: anywhere; padding: 8px 10px; background: var(--tint); border: 1px solid var(--rule-2); border-radius: 4px; line-height: 1.5; }
+
+.rd-stats { display: grid; border: 1px solid var(--rule) !important; border-radius: 5px; overflow: hidden; }
+.rd-stats > div { padding: 8px 11px; box-shadow: 1px 0 0 var(--rule-2), 0 1px 0 var(--rule-2); min-width: 0; }
+.ox-doc .rd-stats dd:not(.rd-sub) { font-size: 17px; line-height: 1.35; font-weight: 600; font-variant-numeric: tabular-nums; }
+
+.ox-doc table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+.ox-doc .rd-table th { font-size: 10px; font-weight: 600; color: var(--ink); background: var(--tint); padding: 6px 8px; border-block: 1px solid var(--rule); vertical-align: bottom; }
+.ox-doc .rd-table td { padding: 5px 8px; border-bottom: 1px solid var(--rule-2); vertical-align: top; font-size: 11px; }
+.ox-doc .rd-table .num { text-align: right; }
+.ox-doc .rd-group td { font-weight: 600; background: var(--tint); }
+.ox-doc .rd-facts th { width: 30%; font-weight: 400; color: var(--ink-2); padding: 4px 10px 4px 0; border-bottom: 1px solid var(--rule-2); vertical-align: top; }
+.ox-doc .rd-facts td { padding: 4px 0; border-bottom: 1px solid var(--rule-2); }
+.ox-doc .rd-list td { padding: 5px 0; border-bottom: 1px solid var(--rule-2); }
+.ox-doc .rd-part { font-size: 10px; color: var(--ink-2); padding-bottom: 4px; }
+
+.ox-doc .rd-matrix { table-layout: fixed; }
+.ox-doc .rd-matrix thead th { vertical-align: bottom; border-bottom: 1px solid var(--rule); font-size: 10px; padding: 0 0 5px; }
+.ox-doc .rd-matrix thead th span { display: inline-block; writing-mode: vertical-rl; transform: rotate(180deg); line-height: 12px; margin-left: 6px; overflow: hidden; overflow-wrap: anywhere; }
+.ox-doc .rd-matrix tbody th { overflow: hidden; font-size: 10.5px; font-weight: 500; line-height: 1.25; padding: 3px 8px 3px 0; border-bottom: 1px solid var(--rule-2); }
+.ox-doc .rd-matrix td { border-bottom: 1px solid var(--rule-2); border-left: 1px solid var(--rule-2); padding: 0; vertical-align: middle; text-align: center; }
+.ox-doc .rd-matrix td svg { margin: auto; }
+.ox-doc .rd-matrix td i, .rd-mkey i { color: #9aa4b5; font-style: normal; width: 15px; text-align: center; display: inline-block; }
+.ox-doc .rd-mgroup { display: block; font-size: 9.5px; font-weight: 600; color: var(--ink-2); padding-top: 3px; }
+.rd-key { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 7px; font-size: 10px; color: var(--ink-2); }
+.rd-key > span { display: inline-flex; align-items: center; gap: 5px; }
+.rd-key b { color: var(--ink); font-weight: 600; }
+.rd-mkey { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); margin-top: 10px; }
+.rd-mkey > span { align-items: flex-start; }
+.rd-mkey svg { flex: none; }
+
+.ox-doc .rd-fig figcaption { font-size: 11px; font-weight: 600; margin-bottom: 5px; }
+.ox-doc .rd-fig svg text { font-family: Geist, "Segoe UI", system-ui, sans-serif; }
+.rd-axis { display: flex; justify-content: space-between; font-size: 9.5px; color: var(--ink-2); margin-top: 2px; }
+
+.rd-finding { display: grid; grid-template-columns: 148px minmax(0, 1fr); gap: 12px; padding: 8px 11px; border: 1px solid var(--rule); border-radius: 5px; }
+.rd-finding[data-status="suspected"] { border-style: dashed; }
+.rd-finding[data-status="unknown"] { border-style: dotted; background: var(--tint); }
+.rd-tag { font-size: 10px; font-weight: 600; padding-top: 1px; }
+
+.rd-closing { padding-top: 12px; border-top: 1px solid var(--rule); font-size: 10.5px; color: var(--ink-2); }
+.ox-doc .rd-closing h2 { font-size: 11.5px; color: var(--ink); }
+.rd-closing p { margin-top: 6px !important; max-width: 110ch; }
+.rd-run { display: flex; justify-content: space-between; gap: 20px; align-items: flex-start; padding-top: 34px; font-size: 10px; color: var(--ink-2); white-space: nowrap; }
+.rd-run b { font-weight: 600; color: var(--ink); overflow: hidden; text-overflow: ellipsis; }
+.rd-foot { position: absolute; bottom: 0; display: flex; justify-content: space-between; align-items: center; font-size: 9.5px; color: var(--ink-2); }
+
+/* Preview: sheets on a desk. */
+.ox-desk .ox-doc { display: flex; flex-direction: column; align-items: center; gap: 22px; width: max-content; margin-inline: auto; }
+.ox-desk .ox-sheet { box-shadow: 0 1px 2px rgb(10 15 28 / 18%), 0 10px 28px rgb(10 15 28 / 20%); border-radius: 2px; }
+
+@page { size: A4 portrait; margin: 0; }
+@page rd-l { size: A4 landscape; margin: 0; }
+@media print {
+  /* Only the document prints; the app behind it, menus and notes don't. */
+  body:has(> .ox-report) > *:not(.ox-report) { display: none !important; }
+  body:has(> .ox-report), html:has(body > .ox-report) { background: #fff !important; height: auto !important; min-height: 0 !important; overflow: visible !important; }
+  .ox-report, .ox-report .ox-desk { position: static !important; display: block !important; overflow: visible !important; height: auto !important; width: auto !important; padding: 0 !important; background: #fff !important; opacity: 1 !important; transform: none !important; animation: none !important; }
+  .ox-report > *:not(.ox-desk), .rd-measure { display: none !important; }
+  .ox-desk .ox-doc { display: block; width: auto; zoom: 1 !important; }
+  .ox-desk .ox-sheet { box-shadow: none; border-radius: 0; break-after: page; break-inside: avoid; }
+  .ox-desk .ox-sheet:last-child { break-after: auto; }
+  .ox-doc[data-o="l"] .ox-sheet { page: rd-l; }
+}
+/* While a page is read for a report (one task, never painted): no transition may hold back a colour. */
+.ox-still, .ox-still *, .ox-still *::before, .ox-still *::after { transition: none !important; }

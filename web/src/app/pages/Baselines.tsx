@@ -432,7 +432,7 @@ export function CustomerBaseline({ customerId, customerName, canEdit }: { custom
                   type="button"
                   aria-pressed={area === a}
                   onClick={() => { setArea(a); setPage(0); }}
-                  className={cn("h-7 rounded-md border px-2.5 text-xs text-muted-foreground hover:text-foreground", area === a && "border-primary/60 bg-primary/10 text-foreground")}
+                  className="ox-chip h-7 text-xs"
                 >
                   {a === "all" ? "All" : (AREA[a] ?? a)} · {a === "all" ? approved.length : approved.filter((i) => i.area === a).length}
                 </button>

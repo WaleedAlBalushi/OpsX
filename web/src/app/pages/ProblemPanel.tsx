@@ -1,3 +1,4 @@
+import { capAll } from "../report/source";
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { ArrowRight } from "lucide-react";
@@ -37,6 +38,21 @@ export function ProblemPanel({ problem, onClose }: { problem: Problem | null; on
       open={!!r}
       onClose={onClose}
       title={r?.title ?? ""}
+      report={
+        r
+          ? {
+              title: r.title,
+              kind: "Problem summary",
+              customerId: r.customerId ?? null,
+              customer: r.customerId ? r.customer : null,
+              resource: data?.issue.subject?.replace("|", " · ") ?? r.area,
+              timeZone: data?.issue.timezone ?? undefined,
+              period: data ? `${at(data.issue.opened_at, data.issue.timezone)} to now` : undefined,
+              filters: [],
+              summary: { text: data?.issue.explanation ?? r.title, s: tone === "info" ? "warn" : tone },
+            }
+          : undefined
+      }
       description={
         r && (
           <span className="flex flex-wrap items-center gap-1.5">
@@ -156,7 +172,7 @@ export function ProblemPanel({ problem, onClose }: { problem: Problem | null; on
           {data && data.impact.length > 0 && (
             <PanelBlock title={`May be affected (${data.impact.length})`}>
               <ul className="divide-y rounded-lg border text-sm">
-                {data.impact.slice(0, 6).map((x, i) => (
+                {data.impact.slice(0, capAll(6)).map((x, i) => (
                   <li key={i} className="flex items-center justify-between gap-3 px-3 py-1.5">
                     <span className="min-w-0 truncate">{x.who}</span>
                     <span className="shrink-0 text-xs text-muted-foreground">{x.effect} · {x.note}</span>
@@ -170,7 +186,7 @@ export function ProblemPanel({ problem, onClose }: { problem: Problem | null; on
             <PanelBlock title="Recent changes">
               {data.changes.length ? (
                 <ul className="space-y-1 text-sm">
-                  {data.changes.slice(0, 4).map((c) => (
+                  {data.changes.slice(0, capAll(4)).map((c) => (
                     <li key={c.id}>
                       <Link to={`/changes/${c.id}`} className="hover:underline">{c.title}</Link>
                       <span className="text-xs text-muted-foreground"> · {c.status.replace(/_/g, " ")} · {agoText(c.requested_at)}</span>
@@ -244,7 +260,7 @@ function ProblemMap({ customerId, issueId }: { customerId: string; issueId: stri
 
 function Alarms({ alarms }: { alarms: Problem["alarms"] }) {
   const [all, setAll] = useState(false);
-  const shown = all ? alarms : alarms.slice(0, 6);
+  const shown = all ? alarms : alarms.slice(0, capAll(6));
   return (
     <PanelBlock title={`Alarms in this problem (${alarms.length})`}>
       <ul className="space-y-1 text-sm">

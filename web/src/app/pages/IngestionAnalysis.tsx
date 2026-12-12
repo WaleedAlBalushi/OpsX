@@ -1,3 +1,4 @@
+import { capAll } from "../report/source";
 import { useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../../api";
@@ -7,7 +8,8 @@ import { useLoad } from "../../ui";
 import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { cn } from "@/lib/utils";
-import { downloadCsv, printPart } from "../export";
+import { downloadCsv } from "../export";
+import { openReport } from "../report/generate";
 import { ErrorBlock, LoadingBlock, Section, StatStrip } from "../page";
 import { StatusIcon, type Tone } from "../status";
 import { ExportMenu } from "./Telemetry";
@@ -80,7 +82,7 @@ export function IngestionAnalysis({ customerId }: { customerId: string }) {
   const monthEstimate = a7 !== null ? monthMeasured + a7 * leftDays : null;
   const shared = (u?.licences ?? []).filter((l) => l.shared && l.quotaBytes);
   const list = (b?.[by] ?? []).filter((c) => !term.trim() || c.name.toLowerCase().includes(term.trim().toLowerCase()));
-  const shown = all ? list : list.slice(0, 12);
+  const shown = all ? list : list.slice(0, capAll(12));
   const unattributed = by === "hosts" ? b?.unattributed.host : by === "sourcetypes" ? b?.unattributed.sourcetype : null;
   const todayTotal = b?.totals.today ?? 0;
   // Recommendations come only from measured evidence above; each names its evidence.
@@ -118,7 +120,7 @@ export function IngestionAnalysis({ customerId }: { customerId: string }) {
       <Section
         title="Analysis"
         description={`What drives ${name}'s volume and how it compares. Measured from Splunk's licence usage log; estimates say so.`}
-        action={<ExportMenu onCsv={b || u ? csv : undefined} onPrint={() => printPart(box.current, meta)} />}
+        action={<ExportMenu onCsv={b || u ? csv : undefined} onPrint={() => openReport({ root: box.current, own: { title: meta.title, filters: meta.filters ? [meta.filters] : [] } })} />}
       >
         <ErrorBlock error={err} what="the ingestion analysis" />
         {(!u || !b) && !err && <LoadingBlock rows={4} />}
@@ -216,7 +218,7 @@ export function IngestionAnalysis({ customerId }: { customerId: string }) {
                     <p className="flex items-center gap-2 text-sm text-muted-foreground"><StatusIcon tone="unk" /> Nothing can be judged until every part of the customer's data is read.</p>
                   ) : recs.length ? (
                     <ul className="space-y-2">
-                      {recs.slice(0, 6).map((r) => (
+                      {recs.slice(0, capAll(6)).map((r) => (
                         <li key={r.text} className="flex items-start gap-2 text-sm">
                           <StatusIcon tone={r.tone} className="mt-0.5" />
                           <span>{r.text} {r.to && <Link to={r.to} className="text-primary hover:underline">Open</Link>}</span>

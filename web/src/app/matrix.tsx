@@ -3,6 +3,8 @@ import { Link } from "react-router-dom";
 import { Maximize2, Minimize2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import type { Tone } from "./status";
+import { useBlock } from "./report/source";
 
 // One matrix for every "rows × columns of states" view (final improvements part 2): the telemetry host × log type
 // matrix, AWS coverage by Region × collector. Readable on purpose:
@@ -23,6 +25,12 @@ export interface MatrixState {
   cls: string;
   mark?: ReactNode;
 }
+/** A state's look on paper, from its classes: which tone, and whether it is a judged result (filled) or not. */
+const inkOf = (st: MatrixState): { s: Tone; soft: boolean } => {
+  const m = /status-(ok|warn|bad|unknown|info)/.exec(st.cls);
+  return { s: m ? (m[1] === "unknown" ? "unk" : (m[1] as Tone)) : "unk", soft: /bg-transparent|bg-muted/.test(st.cls) };
+};
+
 export interface MatrixRow {
   key: string;
   label: string;
@@ -73,19 +81,31 @@ export function StateMatrix({
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [full]);
+  const data = useBlock((el) => {
+    const subs = [...el.querySelectorAll("[data-sub]")].map((x) => x.textContent ?? "");
+    const has = rows.map((r) => !!r.sub);
+    return {
+      k: "matrix",
+      rowHead,
+      cols: cols.map((c) => c.label),
+      rows: rows.map((r, i) => ({ label: r.label, ...(has[i] ? { sub: subs[has.slice(0, i).filter(Boolean).length] } : {}), ...(r.group !== undefined ? { group: r.group } : {}), cells: cols.map((c) => cellAt(r.key, c.key)) })),
+      states: Object.fromEntries(Object.entries(states).map(([k, st]) => [k, { word: st.word, means: st.means, mark: typeof st.mark === "string" ? st.mark : "", ...inkOf(st) }])),
+      na: notApplicable,
+    };
+  });
   let lastGroup: string | undefined;
   const longest = Math.min(26, Math.max(8, ...cols.map((c) => c.label.length)));
   // Header height follows the longest (clipped) column name at 55°: about 0.82 × its width plus the base.
   const headH = Math.round(longest * 6.6 * 0.82 + 22);
   return (
-    <div className={cn("flex min-w-0 flex-col gap-2", full && "fixed inset-0 z-50 bg-background p-4 sm:p-6")} role={full ? "dialog" : undefined} aria-modal={full || undefined} aria-label={full ? label : undefined}>
+    <div ref={data} className={cn("flex min-w-0 flex-col gap-2", full && "fixed inset-0 z-50 bg-background p-4 sm:p-6")} role={full ? "dialog" : undefined} aria-modal={full || undefined} aria-label={full ? label : undefined}>
       <div className="flex flex-wrap items-center gap-2">
         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">{toolbar}</div>
         <Button size="sm" variant="ghost" onClick={() => setFull(!full)} aria-pressed={full} className="no-print">
           {full ? <Minimize2 /> : <Maximize2 />} {full ? "Exit full screen" : "Full screen"}
         </Button>
       </div>
-      <div className={cn("ox-matrix overflow-auto rounded-xl border bg-card", full ? "min-h-0 flex-1" : "max-h-[68vh]")}>
+      <div className={cn("ox-matrix isolate overflow-auto rounded-xl border bg-card", full ? "min-h-0 flex-1" : "max-h-[68vh]")}>
         <table className="border-separate border-spacing-0 text-xs" aria-label={label}>
           <thead>
             <tr>
@@ -137,7 +157,7 @@ export function StateMatrix({
                       ) : (
                         <span className="truncate text-[13px] text-foreground" title={r.label}>{r.label}</span>
                       )}
-                      {r.sub && <span className="truncate text-[11px] text-muted-foreground">{r.sub}</span>}
+                      {r.sub && <span data-sub className="truncate text-[11px] text-muted-foreground">{r.sub}</span>}
                     </span>
                   </th>
                   {cols.map((c) => {
@@ -181,7 +201,7 @@ export function StateMatrix({
 /** The legend under a matrix: every state with its mark, plus "doesn't apply". Hover a state for what it means. */
 export function MatrixLegend({ states, order, notApplicable = "Doesn't apply", extra }: { states: Record<string, MatrixState>; order: string[]; notApplicable?: string; extra?: ReactNode }) {
   return (
-    <ul aria-label="What each square means" className="flex flex-wrap gap-x-4 gap-y-1.5 text-xs text-muted-foreground">
+    <ul data-no-report aria-label="What each square means" className="flex flex-wrap gap-x-4 gap-y-1.5 text-xs text-muted-foreground">
       {order.map((k) => (
         <li key={k} className="inline-flex items-center gap-1.5" title={states[k]!.means}>
           <span aria-hidden className={cn("grid size-4 place-items-center rounded-[4px] text-[9px] font-semibold", states[k]!.cls)}>{states[k]!.mark}</span>

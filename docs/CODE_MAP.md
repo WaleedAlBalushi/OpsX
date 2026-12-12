@@ -259,6 +259,16 @@ cd "$(git rev-parse --show-toplevel)" && for f in $(git ls-files 'server/src/*.t
 | One workspace per Splunk and per server (no embedded copies in the customer), identity line, Back to | `app/pages/Splunk.tsx`, `app/pages/ServerWorkspace.tsx` (`ownerOf`, `CustomerServers`), `app/pages/Customers.tsx` (`CustomerEnvironment` forwards old `?splunk=`/`?server=`), `app/page.tsx` (`PageHeader identity`), `app/AppShell.tsx` (`ContextBar`) |
 | AWS ownership from evidence (dedicated / shared / internal account; tag rule, registered server, dedicated account; else unassigned) | migration `server/migrations/202612311400_aws_account_ownership.sql` (view `aws_account_owners`), `server/src/aws/tag-rules.ts` (`resourceOwner`, tested), `aws/intel.controller.ts`, `aws/aws.controller.ts` (`PATCH accounts/:id/ownership`), `web/src/app/aws/account-workspace.tsx` (`Ownership`) |
 
+### Part 6 additions (motion, one selected look, reports from any page, 12 Dec)
+| Area | Files |
+|---|---|
+| Reports and exports: use, coverage, how to add to a page | `docs/runbooks/reports.md`; `web/src/app/report/*`; `server/src/assurance/report-clean.ts` (+ test), `report-documents.controller.ts`; migration `202612311500_report_documents.sql` |
+| Report button, Ctrl+P, preview | `app/report/generate.tsx` (`PageReport`, `ReportHost`, `ReportButton`, `openReport`), mounted in `app/AppShell.tsx` |
+| Sending a report to a manager | `app/send-to-manager.tsx` (`reportId`), `server/src/activity/change-history.controller.ts` (kind `report`) |
+| Motion system | `app/motion.ts` (`useRouteMotion`, `useIndicators`, `rememberRow`, `useLive`), `app/app.css` |
+| Selected look | `app/app.css` (`--nav-active-*`, `.ox-tabs/.ox-tab`, `.ox-segs/.ox-seg`, `.ox-chip`), `app/page.tsx` (`LinkTabs`, `FilterChips`) |
+| Fixtures | `test/fixtures/ui/seed-ui-telemetry.sql` (wide matrix), `seed-ui-cost.sql` (AWS cost) |
+
 ### Part 5 additions (Customers as the portfolio workspace, 12 Dec)
 | Area | Files |
 |---|---|

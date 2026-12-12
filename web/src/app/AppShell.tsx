@@ -41,9 +41,10 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { cn } from "@/lib/utils";
 import { AddConnection } from "./add-connection";
 import { PageSendToManager, SendToManagerHost } from "./send-to-manager";
+import { PageReport, ReportHost } from "./report/generate";
 import { allowed, headerControls, locate, searchPages, WORKSPACES, type Counter } from "./nav";
 import { CrumbProvider, Crumbs } from "./crumbs";
-import { useEnter } from "./motion";
+import { useIndicators, useRouteMotion } from "./motion";
 import { PROBLEM_DEFINITION, openCount } from "./problems";
 import { ProblemsProvider, useProblems } from "./problems-context";
 import { ago, pipOf, StatusPip } from "./status";
@@ -138,8 +139,10 @@ function Frame({ children }: { children: ReactNode }) {
   const { setOpenMobile } = useSidebar();
   useEffect(() => setOpenMobile(false), [pathname, search, setOpenMobile]);
   useTableLabels();
-  // A short fade when the page or its tab changes, so the eye follows the switch. Same page, new filter: no motion.
-  const main = useEnter<HTMLElement>(`${pathname}|${new URLSearchParams(search).get("tab") ?? ""}`);
+  // The page, tab or view changed: its content arrives, the shell stays (motion.ts). A filter in the address is not one.
+  const q = new URLSearchParams(search);
+  const main = useRouteMotion<HTMLElement>([pathname, q.get("tab"), q.get("mode"), q.get("view"), q.get("report")].join("|"));
+  useIndicators();
   // Ctrl+K / Cmd+K anywhere, or "/" outside a text field, opens search.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -187,6 +190,7 @@ function Frame({ children }: { children: ReactNode }) {
         </main>
       </SidebarInset>
       {searching && <Palette pages={pages} onClose={() => setSearching(false)} />}
+      <ReportHost />
       <SendToManagerHost />
     </>
   );
@@ -554,6 +558,7 @@ function Header({ onSearch }: { onSearch: () => void }) {
       <Crumbs />
       <div className="ml-auto flex flex-wrap items-center gap-2">
         <AddConnection variant="outline" short />
+        <PageReport />
         <PageSendToManager />
         {/* Phase 7: a control shows only where it changes the page. A page that isn't split by customer or uses its own
             periods says so itself; the header no longer carries a greyed-out picker there. */}
@@ -568,7 +573,7 @@ function Header({ onSearch }: { onSearch: () => void }) {
           />
         ) : null}
         {!timeOff && (
-          <div role="group" aria-label="Time window" className="flex h-8 items-center rounded-md border p-0.5" title="Time window for every page">
+          <div role="group" aria-label="Time window" className="ox-segs h-8" title="Time window for every page">
             {WINDOWS.map((w) => (
               <button
                 key={w.hours}

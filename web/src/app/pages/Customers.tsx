@@ -31,7 +31,9 @@ import { splitOpen } from "../problems";
 import { EmptyNote, ErrorBlock, HealthStrip, InWorkspace, Initials, Kpi, LinkTabs, LoadingBlock, Meter, MoreLink, PageHeader, Section, V3Page, KpiStrip, ViewTabs } from "../page";
 import { Posture, type PostureEnv } from "../ds";
 import { ago, agoText, StatusBadge, StatusIcon, toneOf, type PipState, type Tone } from "../status";
+import { STATE_WORD } from "../../console/ui";
 import { useCrumb } from "../crumbs";
+import { capAll, useReportFacts } from "../report/source";
 import { DeliveryLine, HopLegend } from "../delivery-line";
 import { Explain } from "../explain";
 
@@ -114,6 +116,11 @@ export function CustomersPage() {
   const counts = (["broken", "degraded", "unknown", "healthy"] as const)
     .map((k) => [k, (rows ?? []).filter((r) => (r.overall ?? "unknown") === k).length] as const)
     .filter(([, n]) => n > 0);
+  useReportFacts(
+    rows
+      ? { title: "Customers", kind: "Portfolio", summary: { text: counts.map(([k, n]) => `${n} ${(STATE_WORD[k] ?? k).toLowerCase()}`).join(", ") || "No customers yet", s: toneOf(counts[0]?.[0]), sub: `${rows.length} customers, each judged from fresh evidence only.` } }
+      : null,
+  );
   const worst = rows?.length ? [...rows].sort((a, b) => RANK(a.overall) - RANK(b.overall))[0] : null;
   return (
     <V3Page>
@@ -189,7 +196,7 @@ export function CustomersPage() {
                 <option value="evidence">Oldest evidence</option>
                 <option value="name">Name</option>
               </select>
-              <div role="group" aria-label="Layout" className="flex h-8 rounded-md border p-0.5">
+              <div role="group" aria-label="Layout" className="ox-segs h-8">
                 {(["cards", "table"] as const).map((k) => (
                   <button
                     key={k}
@@ -236,10 +243,7 @@ function FilterChip({ on, onClick, children }: { on: boolean; onClick: () => voi
       type="button"
       aria-pressed={on}
       onClick={onClick}
-      className={cn(
-        "inline-flex h-7 items-center gap-1 rounded-full border px-2.5 text-xs text-muted-foreground transition-colors hover:text-foreground",
-        on && "border-primary/60 bg-primary/10 text-foreground",
-      )}
+      className="ox-chip"
     >
       {children}
     </button>
@@ -503,6 +507,12 @@ export function CustomerPage() {
   const order = all ?? [];
   const at = order.findIndex((x) => x.id === id);
   const me = at >= 0 ? order[at] : null;
+  useReportFacts(
+    named
+      ? { customerId: id, customer: named, resource: null, timeZone: customer.data?.timezone, ...(section || rid ? {} : { summary: { text: `${named}: ${me?.overall ? STATE_WORD[me.overall] : "not checked yet"}`, s: toneOf(me?.overall), sub: "The worst state of its telemetry, ingestion and Splunk, from fresh checks only." } }) }
+      : null,
+    true,
+  );
   const prev = at > 0 ? order[at - 1] : order[order.length - 1];
   const next = at >= 0 ? order[(at + 1) % order.length] : order[0];
   const oldTab = params.get("tab");
@@ -542,15 +552,15 @@ export function CustomerPage() {
   const splunks = c.connections.filter((k) => k.kind === "splunk");
   return (
     <V3Page>
-      <div className="flex flex-wrap items-start gap-4">
+      <div data-r="head" className="flex flex-wrap items-start gap-4">
         <Initials name={c.name} className="size-12 text-base" />
         <div className="min-w-0 flex-1 space-y-1">
           <h1 className="flex flex-wrap items-center gap-2 font-heading text-2xl font-medium text-foreground md:text-[28px]">
-            {c.name}
+            <span data-r="title">{c.name}</span>
             {/* Until the portfolio is read the state is not known yet: nothing, rather than "Not checked". */}
-            {all && <StatusBadge condition={me?.overall ?? null} />}
+            {all && <span data-r="tone" className="contents"><StatusBadge condition={me?.overall ?? null} /></span>}
           </h1>
-          <p className="text-sm text-muted-foreground">
+          <p data-r="sub" className="text-sm text-muted-foreground">
             {splunks.map((k) => k.name).join(", ") || "No Splunk connected"} · {cap(c.status)} ({STATUS_NOTE[c.status] ?? c.status})
             {c.owner_team ? ` · owner ${c.owner_team}` : ""} · day starts in {c.timezone}
           </p>
@@ -1146,7 +1156,7 @@ function Overview({ customerId }: { customerId: string }) {
             </div>
           ) : (
             <ul className="divide-y">
-              {attention.slice(0, 6).map((i) => (
+              {attention.slice(0, capAll(6)).map((i) => (
                 <li key={i.id}>
                   <Link to={i.issue_id ? `/issues/${i.issue_id}` : "/issues"} className="flex items-start gap-3 px-5 py-2.5 hover:bg-accent">
                     <StatusIcon tone={toneOf(i.state)} className="mt-0.5" />
@@ -1171,7 +1181,7 @@ function Overview({ customerId }: { customerId: string }) {
             <div className="px-5"><EmptyNote title="Nothing changed">No problem opened or closed in the last 7 days.</EmptyNote></div>
           ) : (
             <ul className="divide-y">
-              {ov.data.activity.slice(0, 6).map((e) => (
+              {ov.data.activity.slice(0, capAll(6)).map((e) => (
                 <li key={e.key}>
                   <Link to={e.to} className="flex items-start gap-3 px-5 py-2.5 hover:bg-accent">
                     <StatusIcon tone={e.kind === "recovered" ? "ok" : e.kind === "review" ? "unk" : toneOf(e.condition)} className="mt-0.5" />
@@ -1245,7 +1255,7 @@ function Overview({ customerId }: { customerId: string }) {
             </TableHeader>
             <TableBody>
               {/* The Overview shows the first rows; every check is in the Telemetry tab (it had ~100 rows here). */}
-              {shown.slice(0, EXPECT_ROWS).map((i) => (
+              {shown.slice(0, capAll(EXPECT_ROWS)).map((i) => (
                 <TableRow key={i.id}>
                   <TableCell className="max-w-72 pl-5 whitespace-normal">
                     <div className="text-sm text-foreground">{i.label}</div>
@@ -1355,7 +1365,7 @@ function CustomerProblemsAndServers({ customerId, backups }: { customerId: strin
           <div className="px-5"><EmptyNote title="Nothing open">No open problem of this customer's own. Checks without fresh evidence are Unknown, listed under Needs attention.</EmptyNote></div>
         ) : (
           <ul className="divide-y">
-            {own.slice(0, 6).map((p) => (
+            {own.slice(0, capAll(6)).map((p) => (
               <li key={p.key}>
                 <Link to={p.to} className="flex items-start gap-3 px-5 py-2.5 transition-colors duration-(--dur-1) hover:bg-accent">
                   <StatusIcon tone={toneOf(p.condition)} className="mt-0.5" />

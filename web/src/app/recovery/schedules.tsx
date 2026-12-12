@@ -193,7 +193,7 @@ export function ScheduleForm({ open, onOpenChange, w, selection, editing, type, 
             <div className="flex flex-wrap gap-1.5" role="group" aria-label="Days">
               {DAYS.map((d, i) => {
                 const on = f.weekdays.includes(i + 1);
-                return <button key={d} type="button" aria-pressed={on} onClick={() => set({ weekdays: on ? f.weekdays.filter((x) => x !== i + 1) : [...f.weekdays, i + 1].sort() })} className={cn("h-8 w-11 rounded-md border text-sm", on ? "border-primary/60 bg-primary/10 font-medium" : "text-muted-foreground")}>{d}</button>;
+                return <button key={d} type="button" aria-pressed={on} onClick={() => set({ weekdays: on ? f.weekdays.filter((x) => x !== i + 1) : [...f.weekdays, i + 1].sort() })} className="ox-chip h-8">{d}</button>;
               })}
             </div>
           )}

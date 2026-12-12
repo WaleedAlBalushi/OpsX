@@ -1,5 +1,6 @@
-import { useState } from "react";
-import { FileText, Printer } from "lucide-react";
+import { useRef, useState } from "react";
+import { openReport } from "../app/report/generate";
+import { useReportFacts } from "../app/report/source";
 import { api, when } from "../api";
 import { Badge, Empty, ErrorNote, Loading, PageHead, useLoad } from "../ui";
 import { useInScope, useScope } from "../scope";
@@ -305,25 +306,27 @@ export function Doc({
   // Where the numbers come from, when it is not OpsX's own check results.
   footer?: string;
 }) {
+  const box = useRef<HTMLElement>(null);
+  useReportFacts({ title, kind: kicker.charAt(0) + kicker.slice(1).toLowerCase(), filters: [], summary: null });
   return (
-    <section className="card stack report doc">
-      <div className="section-head">
+    <section ref={box} className="card stack report doc">
+      <div className="section-head no-print">
         {/* Sentence case (Phase 7): kickers are written in capitals by the callers. */}
         <span className="small muted" style={{ fontWeight: 500 }}>
           {kicker.charAt(0) + kicker.slice(1).toLowerCase()}
         </span>
         <span className="row no-print" style={{ gap: 8 }}>
-          <button className="btn btn-sm" onClick={() => window.print()}>
-            PDF
+          <button className="btn btn-sm btn-primary" onClick={() => openReport({ root: box.current })}>
+            Report
           </button>
           {csv && (
             <button className="btn btn-sm" onClick={csv}>
-              CSV + evidence
+              CSV
             </button>
           )}
         </span>
       </div>
-      <h2 style={{ fontSize: 22 }}>{title}</h2>
+      <h2 className="no-print" style={{ fontSize: 22 }}>{title}</h2>
       <span className="small muted">{sub}</span>
       {children}
       <span className="small muted">

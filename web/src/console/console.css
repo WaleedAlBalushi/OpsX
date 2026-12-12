@@ -126,7 +126,6 @@ a.cx-metric:hover { background: var(--muted); }
 .cx-step.done { color: var(--fg); background: color-mix(in oklab, var(--ok) 16%, var(--card)); }
 .cx-step.now { background: var(--primary); color: var(--primary-fg); font-weight: 600; }
 :root[data-theme="light"] .gbar, :root[data-theme="light"] .sidebar { background: var(--card); }
-@media print { .gbar { display: none; } }
 .cx-select tbody tr { cursor: pointer; }
 .cx-select tbody tr:hover, .cx-select tbody tr.on { background: var(--muted); }
 .cx-link { background: none; border: 0; padding: 0; color: var(--primary); font: inherit; font-weight: 600; cursor: pointer; text-align: left; }
@@ -1105,7 +1104,6 @@ button.ds-card:focus-visible { box-shadow: inset 0 0 0 2px var(--primary); }
   .cm-main { grid-column: 1; grid-row: 1; }
   .cm-side .cm-grid { grid-template-columns: 1fr; }
 }
-@media print { .cm-layout { display: block; } .cm-side { position: static; max-height: none; } }
 .cm-timeline { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
 .cm-timeline > li { display: grid; grid-template-columns: 150px 1fr; gap: 4px 12px; font-size: 13px; }
 .cm-timeline > li > p { grid-column: 2; margin: 0; white-space: pre-line; }
@@ -1130,10 +1128,5 @@ button.ds-card:focus-visible { box-shadow: inset 0 0 0 2px var(--primary); }
 @media (max-width: 640px) {
   .cm-pick-row { grid-template-columns: 1fr auto; }
   .cm-mail { height: 440px; }
-}
-@media print {
-  aside, nav, .topbar, header, .cm-actions, .cm-print, .cm-decide, button, .btn, .cm-ev-remove { display: none !important; }
-  .page { padding: 0 !important; }
-  .card { break-inside: avoid; box-shadow: none !important; border: 1px solid #ccc; }
 }
 }

@@ -222,7 +222,7 @@ function AllowanceDetail({ a, customer, onEdit }: { a: LicenceAllowance; custome
           title="Daily ingestion"
           description={`Per customer day · pick a day for its hours · allowance ${mibText(a.approvedMib)}`}
           action={
-            <div role="group" aria-label="Days shown" className="flex h-8 rounded-md border p-0.5">
+            <div role="group" aria-label="Days shown" className="ox-segs h-8">
               {([7, 30] as const).map((k) => (
                 <button key={k} type="button" aria-pressed={span === k} onClick={() => setSpan(k)} className="ox-seg h-full px-2.5 text-xs">
                   {k} d

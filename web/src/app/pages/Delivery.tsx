@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { ChevronRight, Download, FileCheck2, Printer, ShieldCheck, ShieldX } from "lucide-react";
+import { ChevronRight, Download, FileCheck2, FileText, ShieldCheck, ShieldX } from "lucide-react";
 import { api, when } from "../../api";
 import { useAuth } from "../../auth";
 import { usePortfolio } from "../../portfolio";
@@ -11,6 +11,9 @@ import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { BandBars, Legend } from "../charts";
 import { downloadCsv } from "../export";
+import { openReport } from "../report/generate";
+import type { Section as DocSection } from "../report/model";
+import { useReportFacts } from "../report/source";
 import { EmptyNote, ErrorBlock, LoadingBlock, Section, StatStrip } from "../page";
 import { StatusBadge, StatusIcon, type Tone } from "../status";
 import { TelemetryFrame } from "./Telemetry";
@@ -199,7 +202,7 @@ export function DeliveryPage() {
       title="Delivery check"
       sub="Did we receive a source's logs in a time window? Answered from the customer's own Splunk, with signed proof to hand over."
     >
-      <div className="print:hidden">
+      <div>
         <Section title="What to check" description={`Times are the customer's (${tz}). Up to 31 days. Read-only; every check is kept and audited.`}>
           <form className="flex flex-col gap-4" onSubmit={run}>
             <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
@@ -211,7 +214,7 @@ export function DeliveryPage() {
                     {customers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
                   </select>
                 )}
-                <div role="group" aria-label="Source type" className="grid h-9 grid-cols-3 rounded-md border p-0.5">
+                <div role="group" aria-label="Source type" className="ox-segs grid! grid-cols-3">
                   {(["host", "sourcetype", "index"] as Kind[]).map((k) => (
                     <button
                       key={k}
@@ -243,7 +246,7 @@ export function DeliveryPage() {
                 <legend className="mb-2 text-sm font-medium text-foreground">Time window</legend>
                 <div role="group" aria-label="Quick windows" className="flex flex-wrap gap-1.5">
                   {PRESETS.map((p) => (
-                    <button key={p.hours} type="button" aria-pressed={preset === p.hours} onClick={() => usePreset(p.hours)} className={cn("h-8 rounded-full border px-3 text-sm text-muted-foreground transition-colors duration-(--dur-1) hover:text-foreground", preset === p.hours && "border-primary/60 bg-primary/10 text-foreground")}>
+                    <button key={p.hours} type="button" aria-pressed={preset === p.hours} onClick={() => usePreset(p.hours)} className="ox-chip">
                       {p.label}
                     </button>
                   ))}
@@ -276,7 +279,7 @@ export function DeliveryPage() {
         </Section>
       </div>
       {proof && <ProofView key={proof.id} p={proof} />}
-      <div className="print:hidden">
+      <div>
         <Section
           title="Earlier checks"
           description="Every answer is kept as proof. Open one to see it again and re-check its fingerprint."
@@ -374,6 +377,62 @@ function ProofView({ p }: { p: Proof }) {
     filters: `${KIND_LABEL[r.request.kind]} ${r.request.subject} · ${r.request.from} → ${r.request.to} (UTC) · shown in ${tz}`,
     legend: [`Verdict: ${r.verdict}`, `SHA-256 ${p.fingerprint}${p.signature ? ` · Ed25519 key ${p.key_id}` : ""}`, "count = events by event time in each bucket; a bucket older than the index keeps is not verifiable, never zero."],
   };
+  // The proof's own document: the same numbers as on the screen, plus every period and the searches behind them.
+  const long = (m: number) => (m >= 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m} min`);
+  const verified = p.intact && (!p.signature || !!p.signatureValid);
+  useReportFacts({
+    whole: true,
+    title: `Delivery proof ${ref(p.number)}`,
+    kind: "Delivery proof",
+    customer: r.request.customer,
+    resource: `${KIND_LABEL[r.request.kind]} ${r.request.subject}`,
+    period: `${local(r.request.from, tz)} to ${local(r.request.to, tz)} (${long(span)})`,
+    timeZone: tz,
+    filters: [`${KIND_LABEL[r.request.kind]}: ${r.request.subject}`],
+    summary: { text: r.verdict, s: tone, sub: word },
+    proof: [
+      verified ? `${ref(p.number)} verified: the stored answer matches its fingerprint${p.signature ? " and its signature is valid" : ""}.` : `${ref(p.number)} FAILED its check: the stored answer was changed. Do not use it as evidence.`,
+      `SHA-256 ${p.fingerprint}${p.signature ? `. Ed25519 key ${p.key_id}` : ". Not signed (created before signing existed)"}`,
+    ],
+    before: () => {
+      const sections: DocSection[] = [
+        {
+          title: "What arrived",
+          blocks: [
+            { k: "share", label: `The ${long(span)} asked about`, items: parts.map((x, i) => ({ name: x.word, value: x.m, text: long(x.m), s: (["ok", "warn", "bad", "unk"] as const)[i]! })) },
+            {
+              k: "stats",
+              items: [
+                { label: "Happened in the window", value: num(r.events), note: "events, by event time" },
+                { label: "Received in the window", value: r.received == null ? "Not read" : num(r.received), note: r.countsError ?? "events, by indexing time" },
+                { label: "Missing even now", value: r.gaps.length ? `${r.gapMinutes} min` : "None", note: r.gaps.length ? `${r.gaps.length} gap${r.gaps.length > 1 ? "s" : ""}` : `gaps over ${r.minGapMinutes} min count`, ...(r.gaps.length ? { s: "bad" as const } : {}) },
+                { label: "Arrived late", value: late.length ? `up to ${Math.max(...late.map((l) => l.maxDelayMinutes))} min` : "None", note: late.length ? `${late.length} period${late.length > 1 ? "s" : ""}` : `later than ${r.minGapMinutes} min counts`, ...(late.length ? { s: "warn" as const } : {}) },
+              ],
+            },
+            { k: "bars", label: `Events per ${per * r.stepMinutes === 1 ? "minute" : `${per * r.stepMinutes} minutes`}`, unit: "events", points: points.map((x) => ({ l: x.tip, v: x.value, s: x.tone })), axis: ticks, legend: [{ name: "Received", s: "info" }, { name: "Arrived late", s: "warn" }, { name: "Missing, no data even now", s: "bad" }, { name: "Not verifiable (not zero)", s: "unk" }] },
+          ],
+        },
+        ...(r.gaps.length ? [{ title: "Missing periods", blocks: [{ k: "table" as const, head: ["From", "To", "Minutes without events"], rows: r.gaps.map((g) => [local(g.from, tz), local(g.to, tz), String(g.minutes)]) }] }] : []),
+        ...(late.length ? [{ title: "Late periods", note: "Detections were blind for these events until they arrived.", blocks: [{ k: "table" as const, head: ["From", "To", "Latest delay (min)", "All in by"], rows: late.map((l) => [local(l.from, tz), local(l.to, tz), String(l.maxDelayMinutes), local(l.arrivedBy, tz)]) }] }] : []),
+        {
+          title: "What OpsX recorded at the time",
+          blocks: [
+            { k: "text", text: r.opsx.results.length ? `Checks: ${r.opsx.results.map((x) => `${x.n} ${x.condition}`).join(", ")}.` : "No OpsX check of this source in the window." },
+            { k: "table", head: ["Alarm", "Condition", "Opened", "Closed"], rows: r.opsx.issues.map((i) => [i.title, { t: i.condition, s: i.condition === "broken" ? ("bad" as const) : ("warn" as const) }, local(i.opened_at, tz), i.closed_at ? local(i.closed_at, tz) : "Still open"]) },
+          ],
+        },
+        {
+          title: "How it was measured",
+          blocks: [
+            { k: "facts", items: [{ label: "First event", value: local(r.firstEvent, tz) }, { label: "Last event", value: local(r.lastEvent, tz) }, { label: "Indexing delay", value: delay?.p95 != null ? `95% within ${Math.round(delay.p95)} s, half within ${delay.p50 != null ? `${Math.round(delay.p50)} s` : "unknown"}` : "Could not be read" }, ...(r.notKeptBefore ? [{ label: "Index keeps data from", value: local(r.notKeptBefore, tz) }] : []), { label: "Measured", value: local(r.ranAt, tz) }] },
+            { k: "facts", internal: true, items: [{ label: "Splunk server", value: r.server }, { label: "Run by", value: r.ranBy }] },
+            ...r.queries.map((q) => ({ k: "code" as const, text: q })),
+          ],
+        },
+      ];
+      return sections;
+    },
+  });
   return (
     <Section
       className="v3-fade"
@@ -385,9 +444,9 @@ function ProofView({ p }: { p: Proof }) {
       }
       description={`${KIND_LABEL[r.request.kind]} ${r.request.subject} · ${r.request.customer} · ${local(r.request.from, tz)} → ${local(r.request.to, tz)} (${tz}) · ${r.server}`}
       action={
-        <div className="flex flex-wrap gap-2 print:hidden">
+        <div className="flex flex-wrap gap-2">
           <Button size="sm" variant="outline" onClick={() => downloadCsv(meta, ["Bucket start (UTC)", "Events", "Arrived (UTC)"], r.buckets.map((b) => [b.start, b.count, b.arrived ?? ""]))}><Download /> CSV</Button>
-          <Button size="sm" variant="outline" onClick={() => window.print()}><Printer /> Print</Button>
+          <Button size="sm" variant="outline" onClick={() => openReport()}><FileText /> Report</Button>
           {p.signature && <Button size="sm" variant="outline" onClick={() => downloadSigned(p)} title="For a customer or auditor to verify with OpenSSL"><ShieldCheck /> Signed proof</Button>}
         </div>
       }

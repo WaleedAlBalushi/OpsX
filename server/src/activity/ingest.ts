@@ -128,7 +128,7 @@ export function verifyChain(
 const ACCESS = new Set(["auth", "user", "setup", "account"]);
 export function categoryOfAudit(action: string): ActivityIn["category"] {
   const head = action.split(".")[0] ?? "";
-  if (action === "aws.resource_viewed") return "view";
+  if (action === "aws.resource_viewed" || action === "report.generated") return "view";
   if (ACCESS.has(head)) return "access";
   if (head.startsWith("workflow")) return "workflow";
   if (head === "change") return "change";

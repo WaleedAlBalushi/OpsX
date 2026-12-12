@@ -1,5 +1,6 @@
 import { Link, useSearchParams } from "react-router-dom";
-import { ArrowLeft, ArrowRight, FileText, Printer } from "lucide-react";
+import { useEffect } from "react";
+import { ArrowLeft, ArrowRight, FileText } from "lucide-react";
 import { api } from "../../api";
 import { TopbarOff } from "../../kit";
 import { useInScope, useScope } from "../../scope";
@@ -8,10 +9,12 @@ import { useLoad } from "../../ui";
 import { Coverage } from "../../pages/Coverage";
 import { AwsDoc, CATALOG, DailyReport, EvidenceDoc, HostDoc, IngestionDoc, type Customer, type ReportKey } from "../../pages/Reports";
 import { GapDocV3, OperationsDocV3, ServiceDocV3 } from "../report-docs";
+import { openReport } from "../report/generate";
+import { useReportFacts } from "../report/source";
+import { agoText } from "../status";
 import { Button } from "@/components/ui/button";
-import { cn } from "@/lib/utils";
 import type { ReactNode } from "react";
-import { EmptyNote, ErrorBlock, LoadingBlock, PageHeader, V3Page } from "../page";
+import { EmptyNote, ErrorBlock, LoadingBlock, PageHeader, Section, V3Page } from "../page";
 import type { Tone } from "../status";
 
 function ReportsFrame({ title, tone, sub, actions, children }: { title: ReactNode; tone?: Tone; sub?: ReactNode; actions?: ReactNode; children: ReactNode }) {
@@ -54,6 +57,7 @@ export function ReportsPage() {
   const period = Number(params.get("days")) === 30 ? 30 : 7;
   const proof = params.get("change");
   const ready = entry && (!entry.customer || customer) && (entry.key !== "evidence" || proof);
+  useReportFacts(entry ? { title: entry.title, kind: entry.group, customerId: entry.customer ? customer?.id : undefined, customer: entry.customer ? customer?.name : undefined } : null, true);
   const groups = [...new Set(CATALOG.map((i) => i.group))];
   return (
     <ReportsFrame
@@ -100,9 +104,10 @@ export function ReportsPage() {
           ))}
         </div>
       ))}
+      {!entry && customers.data && <MadeReports />}
       {entry && (
         <>
-          <div className="flex flex-wrap items-center gap-2 print:hidden">
+          <div data-no-report className="flex flex-wrap items-center gap-2">
             {entry.customer && (
               <select aria-label="Customer" value={customer?.id ?? ""} onChange={(e) => set({ customer: e.target.value })} className="h-9 rounded-md border bg-transparent px-2 text-sm">
                 <option value="" disabled>Choose a customer</option>
@@ -110,7 +115,7 @@ export function ReportsPage() {
               </select>
             )}
             {entry.period && (
-              <div role="group" aria-label="Period" className="flex h-9 rounded-md border p-0.5">
+              <div role="group" aria-label="Period" className="ox-segs h-8">
                 {[7, 30].map((d) => (
                   <button key={d} type="button" aria-pressed={period === d} onClick={() => set({ days: String(d) })} className="ox-seg h-full">
                     {d} days
@@ -125,7 +130,6 @@ export function ReportsPage() {
                 {requests.length > 0 && <optgroup label="Changes">{requests.map((r) => <option key={r.id} value={r.id}>CHG-{String(r.number).padStart(3, "0")} · {r.title}</option>)}</optgroup>}
               </select>
             )}
-            {ready && <Button variant="outline" size="sm" className="ml-auto" onClick={() => window.print()}><Printer /> Print</Button>}
           </div>
           {!ready && <EmptyNote title={entry.key === "evidence" ? "Choose an investigation or a change" : "Choose a customer to build this report"} />}
           {ready && entry.key === "service" && customer && <ServiceDocV3 customer={customer} />}
@@ -145,8 +149,8 @@ export function ReportsPage() {
               {entry.key === "evidence" && proof && !proof.startsWith("s:") && <EvidenceDoc id={proof} />}
               {entry.key === "evidence" && proof?.startsWith("s:") && (
                 <div className="v3">
-                  <EmptyNote title="The investigation is its own evidence" action={<Button asChild size="sm"><Link to={`/issues/situations/${proof.slice(2)}?print=1`}>Open it ready to print</Link></Button>}>
-                    It prints every step: what happened, evidence, findings, impact and recovery. CSV export is on the page.
+                  <EmptyNote title="The investigation is its own evidence" action={<Button asChild size="sm"><Link to={`/issues/situations/${proof.slice(2)}?print=1`}>Open its report</Link></Button>}>
+                    Its report holds every view: what happened, evidence, findings, impact and recovery.
                   </EmptyNote>
                 </div>
               )}
@@ -155,5 +159,46 @@ export function ReportsPage() {
         </>
       )}
     </ReportsFrame>
+  );
+}
+
+// Every report made from any page (report/generate.tsx), recorded and signed when it was exported. ?doc=<id> opens one:
+// the link a manager gets. Your own; a SOC lead or admin sees all of their customers'.
+interface Made { id: string; ref: string; at: string; by: string; audience: "internal" | "customer"; title: string; customer: string | null }
+function MadeReports() {
+  const [params, setParams] = useSearchParams();
+  const asked = params.get("doc");
+  const { scope } = useScope();
+  const list = useLoad(() => api.get<Made[]>(`/reports/documents${scope ? `?customerId=${scope}` : ""}`), [scope]);
+  useEffect(() => {
+    if (!asked) return;
+    openReport({ stored: asked });
+    const p = new URLSearchParams(params);
+    p.delete("doc");
+    setParams(p, { replace: true });
+  }, [asked]); // eslint-disable-line react-hooks/exhaustive-deps
+  return (
+    <Section title="Made from your pages" description="Use Report on any page. What you export is recorded here with its signature." flush>
+      <div className="px-5"><ErrorBlock error={list.error} what="recorded reports" /></div>
+      {!list.data && !list.error && <div className="px-5"><LoadingBlock rows={3} /></div>}
+      {list.data?.length === 0 && <div className="px-5"><EmptyNote title="No report recorded yet">Open a customer, a source or a problem and choose Report in the header.</EmptyNote></div>}
+      {!!list.data?.length && (
+        <ul className="divide-y border-t">
+          {list.data.map((r) => (
+            <li key={r.id}>
+              <button type="button" onClick={() => openReport({ stored: r.id })} className="grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-3 px-5 py-2.5 text-left transition-colors hover:bg-accent/50 focus-visible:bg-accent focus-visible:outline-none md:grid-cols-[5.5rem_minmax(0,1fr)_7rem_auto]">
+                <span className="hidden font-mono text-xs text-muted-foreground md:block">{r.ref}</span>
+                <span className="min-w-0">
+                  <span className="block truncate text-sm text-foreground">{r.title}</span>
+                  <span className="block truncate text-xs text-muted-foreground">{r.customer ?? "All customers"} · {r.by}</span>
+                </span>
+                <span className="hidden text-xs text-muted-foreground md:block">{r.audience === "customer" ? "Customer copy" : "Internal"}</span>
+                <span className="text-xs text-muted-foreground tabular-nums">{agoText(r.at)}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Section>
   );
 }

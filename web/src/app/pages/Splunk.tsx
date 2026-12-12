@@ -23,6 +23,7 @@ import { ChangesView } from "./SplunkConfigEdit";
 import { EmptyNote, ErrorBlock, FilterChips, LinkTabs, LoadingBlock, Meter, MoreLink, PageHeader, Section, StatStrip, V3Page, ViewTabs } from "../page";
 import { agoText, StatusBadge, StatusIcon, toneOf, type Tone } from "../status";
 import { useCrumb } from "../crumbs";
+import { capAll, useReportFacts } from "../report/source";
 import { SplunkControl } from "./SplunkControl";
 import { Explain } from "../explain";
 
@@ -126,7 +127,7 @@ export function EnvironmentsPage() {
               ]}
             />
             <Input type="search" aria-label="Find an environment" placeholder="Find environment or customer" className="h-9 min-w-60 flex-1" value={text} onChange={(e) => setText(e.target.value)} />
-            <div role="group" aria-label="Layout" className="flex h-9 rounded-md border p-0.5">
+            <div role="group" aria-label="Layout" className="ox-segs h-8">
               {(["cards", "table"] as const).map((m) => (
                 <button key={m} type="button" aria-pressed={shown === m} aria-label={m === "cards" ? "Cards" : "Table"} title={m === "cards" ? "Cards" : "Table"} onClick={() => setMode(m)} className="ox-seg h-full w-8 justify-center px-0">
                   {m === "cards" ? <LayoutGrid className="size-4" /> : <Rows3 className="size-4" />}
@@ -360,6 +361,7 @@ export function SplunkWorkspace({ id, inCustomer }: { id: string; inCustomer?: {
   const target = targets.data?.targets.find((t) => t.id === id) ?? null;
   const server = useLoad(() => (target?.serverId ? api.get<{ id: string; name: string }>(`/servers/${target.serverId}`).catch(() => null) : Promise.resolve(null)), [target?.serverId]);
   const { rows } = usePortfolio();
+  useReportFacts(data ? { title: view === "overview" ? data.name : `${data.name}: ${(VIEWS.find((v) => v.key === view)?.label ?? "").toLowerCase()}`, kind: "Splunk report", resource: data.name, customerId: env?.customerId ?? null, customer: rows?.find((r) => r.id === env?.customerId)?.name ?? null } : null);
   const tabTo = (k: string, mode?: string) => {
     const p = new URLSearchParams(params);
     p.set("tab", k);
@@ -636,7 +638,7 @@ function Performance({
 
 function Seg<T extends string>({ label, value, onChange, options }: { label: string; value: T; onChange: (v: T) => void; options: Array<[T, string]> }) {
   return (
-    <div role="group" aria-label={label} className="flex h-8 rounded-md border p-0.5">
+    <div role="group" aria-label={label} className="ox-segs h-8">
       {options.map(([k, l]) => (
         <button key={k} type="button" aria-pressed={value === k} onClick={() => onChange(k)} className="ox-seg h-full px-2.5 text-xs">
           {l}
@@ -700,7 +702,7 @@ export function EnvOverview({ e, here }: { e: Env; here?: boolean }) {
           {/* Status first: the open problems sit here, under the figures, instead of in a card at the bottom. */}
           {(notGreen.length > 0 || open.length > 0 || !!d.error) && (
             <ul className="space-y-1.5 text-sm">
-              {open.slice(0, 4).map((i) => (
+              {open.slice(0, capAll(4)).map((i) => (
                 <li key={i.id} className="flex items-start gap-2">
                   <StatusIcon tone={toneOf(i.condition)} className="mt-0.5" />
                   <Link to={`/issues/${i.id}`} className="hover:underline">{i.title}</Link>
@@ -793,7 +795,7 @@ export function EnvOverview({ e, here }: { e: Env; here?: boolean }) {
             <div className="space-y-2">
               <StatusBadge tone={fwdBad ? "bad" : "ok"} label={`${fwds.length - fwdBad} of ${fwds.length} connected`} />
               <ul className="space-y-1.5 text-sm">
-                {fwds.slice(0, 4).map((f) => (
+                {fwds.slice(0, capAll(4)).map((f) => (
                   <li key={f.name} className="flex items-start gap-2">
                     <StatusIcon tone={toneOf(f.condition)} className="mt-0.5" />
                     <span className="min-w-0 flex-1 truncate">{f.name}</span>

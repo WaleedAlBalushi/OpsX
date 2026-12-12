@@ -1,3 +1,4 @@
+import { capAll } from "../report/source";
 import { useEffect, useState } from "react";
 import { Link, Navigate, useSearchParams } from "react-router-dom";
 import { CustomerName } from "../customer-name";
@@ -33,7 +34,7 @@ const num = (n: number) => n.toLocaleString("en-US");
 
 function Seg<T extends string>({ label, value, onChange, options }: { label: string; value: T; onChange: (v: T) => void; options: Array<[T, string]> }) {
   return (
-    <div role="group" aria-label={label} className="flex h-9 rounded-md border p-0.5">
+    <div role="group" aria-label={label} className="ox-segs h-8">
       {options.map(([k, l]) => (
         <button key={k} type="button" aria-pressed={value === k} onClick={() => onChange(k)} className="ox-seg h-full px-2.5 text-xs">
           {l}
@@ -635,7 +636,7 @@ export function SplunkDiagnostics({ server }: { server: string }) {
   }, [server, range]);
   const worthAll = d?.patterns?.filter((p) => p.worth) ?? [];
   const worth = worthAll.filter((p) => !area || p.area === area);
-  const shownWorth = showAll ? worth : worth.slice(0, TOP);
+  const shownWorth = showAll ? worth : worth.slice(0, capAll(TOP));
   // Which parts of Splunk the errors worth a look come from.
   const areas = [...new Set(worthAll.map((p) => p.area))]
     .map((a) => {

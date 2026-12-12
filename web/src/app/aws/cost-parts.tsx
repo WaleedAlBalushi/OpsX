@@ -1,3 +1,4 @@
+import { capAll } from "../report/source";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { ChevronRight } from "lucide-react";
@@ -97,7 +98,7 @@ export function BreakdownV3({ c }: { c: Cost }) {
                         </tr>
                       </thead>
                       <tbody className="divide-y">
-                        {items.slice(0, 25).map((x) => (
+                        {items.slice(0, capAll(25)).map((x) => (
                           <tr key={x.key}>
                             <td className="max-w-80 py-1.5 pl-4">
                               <span className="block truncate font-mono text-xs" title={x.key.slice(g.svc.length + 3)}>{x.key.slice(g.svc.length + 3)}</span>

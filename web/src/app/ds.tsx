@@ -1,3 +1,4 @@
+import { useBlock } from "./report/source";
 import { useState, type ReactNode } from "react";
 import type { PortfolioRow } from "../portfolio";
 import type { Problem } from "./problems";
@@ -71,6 +72,9 @@ export function ProblemRow({ p, selected, onOpen }: { p: Problem; selected: bool
 }
 
 // One customer: mode, problems, four areas, checks and 14 days of "share of checks healthy". Click scopes the page.
+// One formatter for every bar: building one per label was most of Home's drawing time.
+const DAY = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
+export const fmtDay = (d: string) => DAY.format(new Date(`${d}T00:00:00Z`));
 export function Posture({ c, env, problems, selected, onPick, pickLabel }: { c: PortfolioRow; env: PostureEnv | null; problems: number; selected: boolean; onPick: () => void; /** What the header click does, for screen readers (default: scope the page). */ pickLabel?: string }) {
   const [hover, setHover] = useState<number | null>(null);
   const failing = Math.max(0, c.checks.total - c.checks.healthy - c.checks.unknown);
@@ -84,10 +88,15 @@ export function Posture({ c, env, problems, selected, onPick, pickLabel }: { c: 
   const days = c.days.slice(-14);
   const last = days.length - 1;
   const fill = (v: number | null) => (v === null ? "" : v >= 98 ? "bg-status-ok" : v >= 90 ? "bg-status-ok/60" : v >= 70 ? "bg-status-warn" : "bg-status-bad");
-  const fmtDay = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
   const h = hover !== null ? days[hover] : null;
+  const tone = (s: string | null) => (s ? ({ broken: "bad", degraded: "warn", healthy: "ok" } as Record<string, "bad" | "warn" | "ok">)[s] ?? "unk" : undefined);
+  const data = useBlock(() => ({
+    k: "table",
+    head: ["Customer", ...areas.map(([l]) => l), "Checks healthy", "Today", "Open problems"],
+    rows: [[{ t: c.name, sub: c.status === "live" ? "Live" : "Onboarding", s: tone(c.overall ?? "unknown") }, ...areas.map(([, s]) => ({ t: s ? (WORD[s] ?? "Unknown") : "None", s: tone(s) })), { t: `${c.checks.healthy} of ${c.checks.total}`, ...(c.checks.unknown ? { sub: `${c.checks.unknown} unknown` } : {}) }, days[last]?.value != null ? `${days[last]!.value}%` : "Not measured", String(problems)]],
+  }));
   return (
-    <article className={cn("rounded-[14px] border border-transparent bg-card p-3.5 pb-3 transition-colors duration-(--dur-2) hover:border-input", selected && "border-primary/50")}>
+    <article ref={data} className={cn("rounded-[14px] border border-transparent bg-card p-3.5 pb-3 transition-colors duration-(--dur-2) hover:border-input", selected && "border-primary/50")}>
       <button type="button" onClick={onPick} className="flex w-full items-center gap-2.5 text-left" aria-pressed={pickLabel ? undefined : selected} aria-label={pickLabel ?? (selected ? `Show all customers` : `Scope the page to ${c.name}`)}>
         <StatusPip state={pipOf(c.overall)} />
         <span className="flex min-w-0 flex-col"><span className="truncate font-heading text-[15.5px] font-medium">{c.name}</span><span className="text-[11.5px] text-muted-foreground">{c.status === "live" ? "Live · alerts on" : "Onboarding · shadow mode, no alerts sent"}</span></span>

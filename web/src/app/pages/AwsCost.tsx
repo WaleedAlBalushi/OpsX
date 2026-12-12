@@ -1,3 +1,4 @@
+import { capAll } from "../report/source";
 import { useState, type ComponentType, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { api } from "../../api";
@@ -320,7 +321,7 @@ function Overview({ d, c }: { d: Finance; c: Cost | undefined }) {
         <Panel className="xl:col-span-5" title={`Where it went · ${monthName(month, true)}`} note={services.length ? `${money(monthTotal, u)} across ${services.length} service${services.length === 1 ? "" : "s"}` : undefined}>
           <BarList
             label={`Cost by service, ${monthName(month, true)}`}
-            items={services.slice(0, 8).map((s) => ({ key: s.key, label: SERVICE_SHORT[s.key] ?? s.key, value: s.value, text: money(s.value, u), sub: monthTotal ? `${Math.round((s.value / monthTotal) * 100)}% of the month` : undefined }))}
+            items={services.slice(0, capAll(8)).map((s) => ({ key: s.key, label: SERVICE_SHORT[s.key] ?? s.key, value: s.value, text: money(s.value, u), sub: monthTotal ? `${Math.round((s.value / monthTotal) * 100)}% of the month` : undefined }))}
             empty={month === t.month && t.notRead ? "Not read yet for this month." : "No cost by service for this month."}
           />
           {services.length > 8 && <p className="mt-2 text-xs text-muted-foreground">and {services.length - 8} smaller services (Details)</p>}
@@ -767,7 +768,7 @@ function Trends({ d, c, cError }: { d: Finance; c: Cost | undefined; cError: unk
   const u = d.unit;
   const months = d.history.months;
   const last6 = months.slice(-6);
-  const top = d.history.services.slice(0, 8);
+  const top = d.history.services.slice(0, capAll(8));
   const rest = d.history.services.slice(8);
   const restBy = (p: string) => rest.reduce((m, s) => m + (s.byMonth[p] ?? 0), 0);
   const cur = months.find((m) => m.period === d.thisMonth.month);
@@ -941,7 +942,7 @@ function Savings({ c, cError, unit }: { c: Cost | undefined; cError: unknown; un
               <span className="text-muted-foreground">a month if every recommendation were applied</span> <Kind k="estimate" />
             </p>
             <ul className="divide-y rounded-lg border bg-card">
-              {recs.slice(0, 30).map((r, i) => (
+              {recs.slice(0, capAll(30)).map((r, i) => (
                 <li key={r.id ?? i} className="space-y-1 px-3 py-2.5 text-sm">
                   <div className="flex flex-wrap items-baseline justify-between gap-2">
                     <span className="font-medium">

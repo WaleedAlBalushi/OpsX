@@ -1,3 +1,4 @@
+import { useWholeTable } from "./app/report/source";
 import { useEffect, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { ApiError } from "./api";
@@ -109,6 +110,7 @@ export function ErrorNote({ error }: { error: unknown }) {
 
 // Loads data with loading / error / empty states handled the same way everywhere.
 export function useLoad<T>(load: () => Promise<T>, deps: unknown[] = []) {
+  useWholeTable(); // While a report reads the page, lists under this component show every row (app/report/source.ts).
   const [data, setData] = useState<T | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [tick, setTick] = useState(0);

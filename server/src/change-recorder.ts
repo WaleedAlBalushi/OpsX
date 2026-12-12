@@ -34,8 +34,8 @@ export function noteAudit(id: string): void {
 }
 
 const MUTATING = new Set(["POST", "PUT", "PATCH", "DELETE"]);
-// Not changes: sign-in (audited by auth itself), reads and dry runs that happen to be POSTs, and a map's saved layout.
-const SKIP_PREFIX = /^\/api\/(auth\/|splunk\/search\/runs|change-history\/shared\/[^/]+\/seen$)/;
+// Not changes: sign-in and generated reports (both audited by their handlers), reads and dry runs that happen to be POSTs, and a map's saved layout.
+const SKIP_PREFIX = /^\/api\/(auth\/|splunk\/search\/runs|change-history\/shared\/[^/]+\/seen$|reports\/documents$)/;
 const SKIP_LAST =
   /\/(preview|preview\.html|check|checks|test|doctor|try|validate|dry-run|status|logs|install-command|notify-test|download|refresh|discover|investigate|layout(\/[^/]+)?)$/;
 

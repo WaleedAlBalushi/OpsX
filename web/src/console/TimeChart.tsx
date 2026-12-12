@@ -1,3 +1,4 @@
+import { useBlock } from "../app/report/source";
 import { useMemo, useRef, useState, useEffect } from "react";
 
 // One time chart for the whole console: measured points only. A null is a gap, drawn hatched, never zero.
@@ -60,6 +61,10 @@ export function TimeChart({
   floor?: number | null;
   W?: number; // Drawing width. Use a smaller one in a drawer, so the labels stay readable.
 }) {
+  const data = useBlock(() => {
+    const tone = (t?: string) => (["ok", "warn", "bad"].includes(t ?? "") ? (t as "ok") : t === "muted" ? "unk" : "info");
+    return { k: "lines", label, unit, series: series.map((x) => ({ name: x.name, s: tone(x.tone), dash: x.dashed, pts: x.points.map((p) => [p.t, p.v] as [number, number | null]) })), limits: limits.map((l) => ({ v: l.value, label: l.label, s: tone(l.tone) })), marker: marker ?? undefined };
+  });
   const svg = useRef<SVGSVGElement>(null);
   // Part 2: drawn at the width it is shown at, so the chart keeps its height on a wide screen (a fixed 900-wide
   // drawing scaled up to 1600 px made every chart almost twice as tall) and its labels keep their size.
@@ -143,7 +148,7 @@ export function TimeChart({
         }));
   const hoverAt = near?.[0].point.t ?? null;
   return (
-    <figure className="cx-chart" ref={setFig}>
+    <figure className="cx-chart" ref={(el) => { setFig(el); data(el); }}>
       <svg
         ref={svg}
         viewBox={`0 0 ${W} ${height}`}

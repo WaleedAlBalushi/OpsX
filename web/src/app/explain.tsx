@@ -24,7 +24,8 @@ export function Explain({ children, className }: { children: ReactNode; classNam
       </span>
     );
   return (
-    <span className={cn("inline", className)}>
+    // A report reads the whole text, not its first sentence (report/capture.ts).
+    <span data-full={children} className={cn("inline", className)}>
       {short}
       <TooltipProvider delayDuration={250}>
         <Tooltip>

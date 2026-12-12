@@ -186,14 +186,35 @@ The line appears only where a path is shown; it is never decoration.
 - **Rail:** the active item carries a 2 px teal line on its left edge.
 
 ## 7. Interaction and motion
+One motion system (part 6): `web/src/app/motion.ts` and the motion block of `app.css`. Motion explains a change; nothing
+waits for it, and no page brings its own.
 
-- Hover: 120 ms (`--dur-1`) colour or 2 px shift. Open/close: 200–340 ms (`--dur-2`), `--ease-out`.
-  Charts grow in once (420 ms, `--dur-3`), staggered 25–30 ms per bar.
-- Only two things move continuously: the freshness beat and the flow dot on a healthy path, plus the recovering ring.
-  Nothing else loops.
+| Job | What moves | How long |
+|---|---|---|
+| Press, hover | colour or surface; a press shrinks to 0.97 | `--dur-1` 120 ms |
+| Another page | the content arrives 8 px up; the shell keeps still, the page starts at its top | 220 ms |
+| Another tab | the row you stay on keeps still, its line slides, the content arrives from that side (12 px) | 200–240 ms |
+| A switch or filter | the line slides; what it controls dips and returns | 160 ms |
+| A sheet or panel | travels on `--ease-drawer`; leaves faster than it came | 260 / 120 ms |
+| A figure that changed | settles in. A refresh that changed nothing moves nothing | 260 ms |
+| Charts | grow in once, again only when the period changes | `--dur-3` 420 ms |
+| Progress | the bar slides to the measured value. No known total: a travelling stripe, never a made-up share | 600 ms |
+
+- One easing curve (`--ease-out`), one for travelling panels. Only transform, opacity and colour move.
+- Continuous motion only for a verified data flow, work that is running, the recovering ring and the freshness beat.
 - Every chart has a readout line that answers the hover in words; tooltips are a backup, not the only way.
 - Selecting changes the URL (`?open=`, `?customer=`) so Back, reload and shared links keep it.
-- `prefers-reduced-motion` turns all motion off.
+- `prefers-reduced-motion`: nothing travels, page and tab changes keep a short fade, running work is a still band.
+
+### Where you are: one selected look
+Sidebar, tab rows, view rows, switches and filters share it: a 2 px teal line, a soft teal light rising from it, the
+strongest text at weight 500. Tokens `--nav-active-line/-light/-base/-fg`. Shapes: `.ox-tab` (primary row, on a hairline),
+`.ox-seg` in `.ox-segs` (views inside it, switches), `.ox-chip` (filter with a count), `.ox-nav-item` (the same turned
+on its side). Use `LinkTabs` and `FilterChips`; never style a selected state on a page.
+
+### Paper
+Documents have their own light design (`app/report/report.css`), whatever the theme: ink on white, the teal in the
+letterhead only, states as shape + word, bar patterns that survive greyscale. See `docs/runbooks/reports.md`.
 
 ## 8. Data honesty in the UI
 

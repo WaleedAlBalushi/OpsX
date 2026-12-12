@@ -139,7 +139,7 @@ export function AlarmsPage() {
             ]}
           />
           <div className="flex flex-wrap items-center gap-2">
-            <div role="group" aria-label="State" className="flex h-9 rounded-md border p-0.5">
+            <div role="group" aria-label="State" className="ox-segs h-8">
               {(["active", "recovering", "resolved"] as const).map((s) => (
                 <button
                   key={s}

@@ -1,3 +1,4 @@
+import { capAll } from "../report/source";
 import { useEffect, useState, type ReactNode } from "react";
 import { Link, Navigate, useLocation, useParams, useSearchParams } from "react-router-dom";
 import { ArrowRight, ChevronRight, Cloud } from "lucide-react";
@@ -233,7 +234,7 @@ function SecurityV3({ list }: { list: Account[] }) {
                   <p className="text-sm text-muted-foreground">No security configuration change recorded.</p>
                 ) : (
                   <ul className="space-y-2 text-sm">
-                    {x.changes.slice(0, 6).map((c) => (
+                    {x.changes.slice(0, capAll(6)).map((c) => (
                       <li key={c.key} className="flex items-start gap-2">
                         <span className={cn("mt-1.5 size-2 shrink-0 rounded-full", c.risk ? "bg-status-warn" : "bg-muted-foreground/50")} aria-hidden />
                         <span className="min-w-0">
@@ -537,7 +538,7 @@ function CommandCenter({ list }: { list: Account[] }) {
         </Section>
         <Section title="Availability" description={x.alarms.readable ? `${x.alarms.total} CloudWatch alarm${x.alarms.total === 1 ? "" : "s"} defined` : "CloudWatch alarms can't be read"} action={<MoreLink to="/aws/explore?view=compute">Compute health</MoreLink>} flush>
           <ul className="divide-y border-t">
-            {x.instances.slice(0, 8).map((i) => {
+            {x.instances.slice(0, capAll(8)).map((i) => {
               const tone: Tone = i.state !== "running" ? "unk" : i.checks === "failing" ? "bad" : i.checks === "passing" ? "ok" : "info";
               return (
                 <li key={i.row}>
@@ -576,7 +577,7 @@ function CommandCenter({ list }: { list: Account[] }) {
             <p className="text-sm text-muted-foreground">{x.trailReadable ? "No configuration change and no CloudTrail write call in this window." : "No configuration change seen. CloudTrail can't be read, so other calls are unknown."}</p>
           ) : (
             <ol className="relative space-y-3 border-l pl-4">
-              {x.timeline.slice(0, 6).map((t, k) => (
+              {x.timeline.slice(0, capAll(6)).map((t, k) => (
                 <li key={k} className="relative text-sm">
                   <span aria-hidden className={cn("absolute top-1.5 -left-[21px] size-2.5 rounded-full border-2 border-card", t.failed ? "bg-status-bad" : "bg-status-info")} />
                   {t.row ? <Link to={`/aws/resource/${t.row}`} className="hover:underline">{t.title}</Link> : <span>{t.title}</span>}
@@ -616,7 +617,7 @@ function LeadVisual({ q }: { q: Item }) {
   if (q.affected.length)
     return (
       <div className="flex flex-wrap gap-1.5">
-        {q.affected.slice(0, 12).map((a, i) =>
+        {q.affected.slice(0, capAll(12)).map((a, i) =>
           a.row ? (
             <Link key={i} to={`/aws/resource/${a.row}`} title={a.detail} className="rounded-md border px-2 py-1 text-xs transition-colors hover:border-primary/50 hover:bg-accent">{a.name}</Link>
           ) : (

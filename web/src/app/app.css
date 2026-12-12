@@ -45,10 +45,11 @@
   --chart-3: var(--ok);
   --chart-4: var(--warn);
   --chart-5: var(--bad);
-  /* Part 5: where you are, the same everywhere (sidebar, primary tab rows, secondary pill rows): a soft surface step,
-     the strongest text, and a thin teal line. No glow, no shadow. */
+  /* Where you are (part 6): one look for every navigation and choice. A 2 px teal line, a soft teal light that rises
+     from it, and the strongest text. The same tokens draw the sidebar, tab rows, view rows, switches and filters. */
   --nav-active-line: var(--primary);
-  --nav-active-bg: color-mix(in oklab, var(--primary) 10%, transparent);
+  --nav-active-light: color-mix(in oklab, var(--primary) 20%, transparent);
+  --nav-active-base: color-mix(in oklab, var(--primary) 5%, transparent);
   --nav-active-fg: var(--fg);
   --nav-hover-bg: color-mix(in oklab, var(--fg) 5%, transparent);
 }
@@ -73,34 +74,42 @@
   --primary: #00b0b9;
   --ring: #00b0b9;
   --nav-active-line: #22c3cc;
-  --nav-active-bg: rgb(255 255 255 / 8%);
+  --nav-active-light: rgb(34 195 204 / 20%);
+  --nav-active-base: rgb(34 195 204 / 5%);
   --nav-active-fg: rgb(248 250 252);
   --nav-hover-bg: rgb(255 255 255 / 4.5%);
   color-scheme: dark;
 }
 
-/* The two in-page navigation rows, drawn by LinkTabs (and any role="tab" group): one look for "you are here".
-   .ox-tab: the page's one primary row (underlined by its container). .ox-seg: a secondary row of views inside it. */
+/* One "you are here" for the whole app (part 6). The shapes differ by job, the selected look does not:
+   .ox-tab   the page's primary row (.ox-tabs: a row on a hairline)
+   .ox-seg   views inside it, and switches (.ox-segs: a small box)
+   .ox-chip  a filter with a count
+   .ox-nav-item the sidebar (further down: the same, turned on its side)
+   Old embedded pages' tabs and switches get the same look here. The line is ::after, so motion.ts can slide it. */
 @layer components {
-  .ox-tab, .ox-seg {
-    position: relative; display: inline-flex; align-items: center; white-space: nowrap; font-size: 14px;
+  .ox-tabs { display: flex; gap: 4px; overflow: auto hidden; border-bottom: 1px solid var(--border); }
+  .ox-segs { display: flex; gap: 2px; width: fit-content; max-width: 100%; overflow: auto hidden; padding: 2px; border: 1px solid var(--border); border-radius: 8px; background: var(--card); }
+  .ox-tab, .ox-seg, .ox-chip {
+    position: relative; display: inline-flex; flex: none; align-items: center; white-space: nowrap; font-size: 14px;
     color: var(--muted-foreground); border-radius: 6px;
-    transition: color var(--dur-1) var(--ease-out), background-color var(--dur-1) var(--ease-out);
+    transition: color var(--dur-1) var(--ease-out), background-color var(--dur-1) var(--ease-out), border-color var(--dur-1) var(--ease-out);
   }
   .ox-tab { height: 38px; padding-inline: 12px; border-radius: 6px 6px 0 0; }
-  .ox-seg { height: 28px; padding-inline: 12px; }
+  .ox-seg { height: 30px; gap: 5px; padding-inline: 12px; }
+  .ox-segs.h-8 .ox-seg { height: 100%; }
+  .ox-chip { height: 32px; gap: 6px; padding-inline: 12px; border: 1px solid var(--border); }
   @media (hover: hover) and (pointer: fine) {
-    .ox-tab:hover, .ox-seg:hover { color: var(--foreground); background: var(--nav-hover-bg); }
+    :is(.ox-tab, .ox-seg, .ox-chip):hover { color: var(--foreground); background-color: var(--nav-hover-bg); }
   }
-  .ox-tab:focus-visible, .ox-seg:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
-  :is(.ox-tab, .ox-seg):is([aria-current="page"], [aria-selected="true"], [aria-pressed="true"], [aria-checked="true"], [data-state="active"]) {
-    color: var(--nav-active-fg); font-weight: 500; background: var(--nav-active-bg);
+  :is(.ox-tab, .ox-seg, .ox-chip):focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
+  :is(.ox-tab, .ox-seg, .ox-chip, .legacy :is(.seg, .cx-seg, .ds-quick, .ds-tabs, .dk-toggle, .ws2-mode, [role="tablist"]) > :is(a, button)):is([aria-current="page"], [aria-selected="true"], [aria-pressed="true"], [aria-checked="true"], [data-state="active"], .on, .active) {
+    position: relative; color: var(--nav-active-fg); font-weight: 500; border-color: var(--border);
+    background: linear-gradient(to top, var(--nav-active-light), var(--nav-active-base) 85%);
   }
-  :is(.ox-tab, .ox-seg):is([aria-current="page"], [aria-selected="true"], [aria-pressed="true"], [aria-checked="true"], [data-state="active"])::after {
-    content: ""; position: absolute; left: 10px; right: 10px; height: 2px; border-radius: 2px; background: var(--nav-active-line);
+  :is(.ox-tab, .ox-seg, .ox-chip, .legacy :is(.seg, .cx-seg, .ds-quick, .ds-tabs, .dk-toggle, .ws2-mode, [role="tablist"]) > :is(a, button)):is([aria-current="page"], [aria-selected="true"], [aria-pressed="true"], [aria-checked="true"], [data-state="active"], .on, .active)::after {
+    content: ""; position: absolute; inset: auto 8px 0; height: 2px; border-radius: 2px 2px 0 0; background: var(--nav-active-line); transform-origin: 0 50%;
   }
-  .ox-tab:is([aria-current="page"], [aria-selected="true"], [aria-pressed="true"], [aria-checked="true"], [data-state="active"])::after { bottom: -1px; }
-  .ox-seg:is([aria-current="page"], [aria-selected="true"], [aria-pressed="true"], [aria-checked="true"], [data-state="active"])::after { bottom: 2px; }
 }
 
 @theme inline {
@@ -160,8 +169,36 @@
   --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
   --dur-1: 120ms; /* hover, press */
   --dur-2: 200ms; /* open, close, page enter */
+  --dur-panel: 260ms; /* a sheet or panel that travels */
   --dur-3: 420ms; /* charts growing in */
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
 }
+/* The page keeps its width whether it scrolls or not: changing pages never nudges the shell sideways. */
+html { scrollbar-gutter: stable; }
+@layer base {
+  /* Press: every button, tab, switch and pressable row gives a little. */
+  :where(.v3, .ox-report, [data-slot$="-content"], [data-sidebar="sidebar"]) :where(button, [role="button"], a[data-slot="button"], .ox-tab, .ox-seg, .ox-chip):active:not(:disabled) { transform: scale(0.97); }
+  :where(.v3) :where(li, tr, td) > button:active, .ox-nav-item:active { transform: none; }
+}
+@layer components {
+  /* A section that arrives after its data was read fades in once, where it will stay. */
+  .v3 > *, .v3 [data-slot="card"] { animation: v3-fade-in var(--dur-2) var(--ease-out); }
+  /* A card that leads somewhere answers as a whole, not only its link. */
+  @media (hover: hover) and (pointer: fine) {
+    :is(article, [data-slot="card"]):has(> * > a[data-no-report], > a[data-no-report]):hover { border-color: color-mix(in oklab, var(--primary) 38%, var(--border)); }
+  }
+  :is(article, [data-slot="card"]) { transition: border-color var(--dur-2) var(--ease-out), background-color var(--dur-2) var(--ease-out); }
+  /* The note after a recorded change, and the line under an export, come from where they stay. */
+  .ox-note { transition: opacity var(--dur-2) var(--ease-out), transform var(--dur-panel) var(--ease-drawer); @starting-style { opacity: 0; transform: translateY(14px); } }
+  .ox-note > svg:first-child, .ox-done > svg { animation: ox-settle 320ms var(--ease-out) both; }
+  /* Real progress slides to its new place; work without a known total only says that it is working. */
+  .ox-progress { transform-origin: 0 50%; transition: transform 600ms var(--ease-out); }
+  .ox-working { background: linear-gradient(90deg, transparent, color-mix(in oklab, var(--info) 75%, transparent), transparent) 0 0 / 40% 100% no-repeat; animation: ox-working 1.5s var(--ease-in-out) infinite; }
+}
+/* Reduced motion: work without a known total is a plain band, so it can't be read as "40% done". */
+@media (prefers-reduced-motion: reduce) { .ox-working { background: color-mix(in oklab, var(--info) 35%, transparent); } }
+@keyframes ox-settle { from { opacity: 0; transform: scale(0.7); } }
+@keyframes ox-working { from { background-position: -60% 0; } to { background-position: 160% 0; } }
 @keyframes v3-collapse-down {
   from { height: 0; opacity: 0; }
   to { height: var(--radix-collapsible-content-height); opacity: 1; }
@@ -211,8 +248,8 @@
   input[type="checkbox"]:disabled, input[type="radio"]:disabled { cursor: not-allowed; }
 }
 /* The rail (owner, 11 Dec; part 2: no glow). Static muted headings, every working destination visible, one icon
-   column; Settings folds at the bottom. Where you are: one surface step, a 2 px teal bar on the left edge, the
-   brightest text in the rail and a teal icon. No gradient, no shadow. Hover is a smaller surface step. Rows are 32 px
+   column; Settings folds at the bottom. Where you are: the app's one selected look turned on its side (part 6), the
+   line on the left edge and a teal icon. Hover is a smaller surface step. Rows are 32 px
    with 2 px between them; a heading sits closer to its own links than to the group above. Unlayered on purpose: it
    must beat the sidebar component's own utility classes. */
   .ox-nav-heading { height: 24px; padding-inline: 10px; font-size: 11px; font-weight: 500; letter-spacing: 0.02em; color: rgb(152 163 190 / 70%); }
@@ -223,9 +260,9 @@
     [data-sidebar="sidebar"] .ox-nav-item:hover > svg { color: rgb(208 215 230); }
   }
   [data-sidebar="sidebar"] .ox-nav-item:focus-visible { outline: 2px solid rgb(0 176 185 / 70%); outline-offset: -2px; }
-  [data-sidebar="sidebar"] .ox-nav-item[data-active="true"] { background: var(--nav-active-bg); color: var(--nav-active-fg); font-weight: 500; }
-  [data-sidebar="sidebar"] .ox-nav-item[data-active="true"]::before {
-    content: ""; position: absolute; left: 0; top: 8px; bottom: 8px; width: 2px; border-radius: 0 2px 2px 0; background: var(--nav-active-line);
+  [data-sidebar="sidebar"] .ox-nav-item[data-active="true"] { background: linear-gradient(to right, var(--nav-active-light), var(--nav-active-base) 85%); color: var(--nav-active-fg); font-weight: 500; }
+  [data-sidebar="sidebar"] .ox-nav-item[data-active="true"]::after {
+    content: ""; position: absolute; inset: 8px auto 8px 0; width: 2px; border-radius: 0 2px 2px 0; background: var(--nav-active-line);
   }
   [data-sidebar="sidebar"] .ox-nav-item[data-active="true"] > svg { color: var(--nav-active-line); }
   /* Settings: the folding row, its chevron, and its pages indented on a hairline guide. */
@@ -233,23 +270,11 @@
   .ox-nav-within > svg:first-child { color: #4fd6dd !important; }
   .ox-nav-sub { margin-left: 17px; padding-left: 8px; border-left: 1px solid rgb(255 255 255 / 8%); }
   .ox-nav-sub .ox-nav-item { height: 30px; font-size: 13px; }
-  .ox-nav-sub .ox-nav-item[data-active="true"]::before { left: -9px; }
+  .ox-nav-sub .ox-nav-item[data-active="true"]::after { left: -9px; }
   .ox-nav-count { font-size: 11px; font-weight: 500; }
   .ox-nav-dot { position: absolute; top: 6px; right: 6px; width: 6px; height: 6px; border-radius: 50%; pointer-events: none; }
   /* As an icon rail the headings fold away; groups keep a little air between them. */
   [data-collapsible="icon"] .ox-nav [data-sidebar="group"] { padding-block: 2px; }
-/* Printing one part of a page (export.ts printPart): only the target and its own header are printed, on white. */
-@media print {
-  body.ox-printing * { visibility: hidden; }
-  body.ox-printing [data-print-target], body.ox-printing [data-print-target] * { visibility: visible; }
-  body.ox-printing [data-print-target] { position: absolute; inset: 0 auto auto 0; width: 100%; max-height: none !important; overflow: visible !important; background: #fff; color: #111; }
-  body.ox-printing [data-print-target] .no-print { display: none !important; }
-  .ox-print-head { margin-bottom: 12px; font-size: 11px; color: #333; }
-  .ox-print-head h1 { font-size: 16px; font-weight: 600; margin: 0 0 4px; color: #111; }
-  .ox-print-head p { margin: 0; }
-}
-.ox-print-head { display: none; }
-@media print { body.ox-printing .ox-print-head { display: block; } }
 /* Hover feel, everywhere (owner review 11 Dec). Anything you can point at answers within 120 ms with a colour or
    surface change on one easing curve; a press shrinks to 0.97. Nothing jumps or slides more than a nudge, and
    Tailwind only applies hover on devices that hover. Base layer: a component's own transition still wins. */
@@ -329,6 +354,7 @@
       animation-iteration-count: 1 !important;
       animation-delay: 0ms !important;
       transition-duration: 0.01ms !important;
+      transition-delay: 0ms !important;
       scroll-behavior: auto !important;
     }
   }
@@ -383,7 +409,8 @@
   }
   :is(.v3, [data-slot$="-content"], [data-sidebar="sidebar"]) :where(th, td):not(.legacy *) {
     padding: 0;
-    border-bottom: 0;
+    /* Width only: the shorthand would reset the colour to the text colour (white rules in the matrix on dark). */
+    border-bottom-width: 0;
   }
   :is(.v3, [data-slot$="-content"], [data-sidebar="sidebar"]) :where(img, svg):not(.legacy *) {
     display: block;

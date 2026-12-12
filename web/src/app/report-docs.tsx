@@ -1,5 +1,8 @@
 import type { ReactNode } from "react";
-import { Download, Printer } from "lucide-react";
+import { useRef } from "react";
+import { Download, FileText } from "lucide-react";
+import { openReport } from "./report/generate";
+import { useBlock, useReportFacts, type ReportFacts } from "./report/source";
 import { api } from "../api";
 import { useLoad } from "../ui";
 import { downloadCsv, type Customer } from "../pages/Reports";
@@ -15,18 +18,20 @@ import { StatusBadge, toneText, type Tone } from "./status";
 
 const DEFAULT_FOOTER = 'Every number comes from OpsX check results. Periods without evidence are reported as "not verified", never as delivered.';
 
-export function ReportDoc({ kicker, title, sub, csv, children, footer }: { kicker: string; title: string; sub: ReactNode; csv?: () => void; children: ReactNode; footer?: string }) {
+export function ReportDoc({ kicker, title, sub, csv, children, footer, facts }: { facts?: ReportFacts; kicker: string; title: string; sub: ReactNode; csv?: () => void; children: ReactNode; footer?: string }) {
+  const box = useRef<HTMLElement>(null);
+  useReportFacts({ title, kind: kicker, filters: [], summary: null, ...facts });
   return (
-    <article className="mx-auto w-full max-w-[1040px] space-y-6 rounded-[14px] border bg-card px-6 py-6 md:px-8 md:py-7 print:max-w-none print:border-0 print:p-0">
-      <header className="flex flex-wrap items-start justify-between gap-4 border-b pb-5">
+    <article ref={box} className="mx-auto w-full max-w-[1040px] space-y-6 rounded-[14px] border bg-card px-6 py-6 md:px-8 md:py-7">
+      <header data-no-report className="flex flex-wrap items-start justify-between gap-4 border-b pb-5">
         <div className="min-w-0 space-y-1">
           <p className="text-xs font-medium text-primary">{kicker}</p>
           <h2 className="font-heading text-2xl font-medium text-foreground">{title}</h2>
           <p className="text-sm text-muted-foreground">{sub}</p>
         </div>
-        <div className="flex gap-2 print:hidden">
-          <Button size="sm" variant="outline" onClick={() => window.print()}><Printer /> PDF</Button>
-          {csv && <Button size="sm" variant="outline" onClick={csv}><Download /> CSV and evidence</Button>}
+        <div className="flex gap-2">
+          <Button size="sm" onClick={() => openReport({ root: box.current })}><FileText /> Report</Button>
+          {csv && <Button size="sm" variant="outline" onClick={csv}><Download /> CSV</Button>}
         </div>
       </header>
       {children}
@@ -39,12 +44,12 @@ function Figures({ items }: { items: Array<{ label: string; value: ReactNode; no
   return (
     <dl className={cn("grid overflow-hidden rounded-xl border", items.length >= 5 ? "grid-cols-2 sm:grid-cols-3 xl:grid-cols-5" : items.length === 4 ? "grid-cols-2 xl:grid-cols-4" : "grid-cols-1 sm:grid-cols-3")}>
       {items.map((f) => (
-        <div key={f.label} className="min-w-0 px-4 py-3 shadow-[1px_0_0_var(--border),0_1px_0_var(--border)]">
-          <dt className="text-xs text-muted-foreground">{f.label}</dt>
-          <dd className={cn("font-heading text-2xl font-medium whitespace-nowrap tabular-nums", f.tone ? toneText(f.tone) : "text-foreground")}>
+        <div key={f.label} data-r="stat" className="min-w-0 px-4 py-3 shadow-[1px_0_0_var(--border),0_1px_0_var(--border)]">
+          <dt data-r="label" className="text-xs text-muted-foreground">{f.label}</dt>
+          <dd data-r="value" className={cn("font-heading text-2xl font-medium whitespace-nowrap tabular-nums", f.tone ? toneText(f.tone) : "text-foreground")}>
             {typeof f.value === "number" ? f.value.toLocaleString("en-GB") : f.value}
           </dd>
-          {f.note && <dd className="text-xs text-muted-foreground">{f.note}</dd>}
+          {f.note && <dd data-r="note" className="text-xs text-muted-foreground">{f.note}</dd>}
         </div>
       ))}
     </dl>
@@ -78,19 +83,21 @@ interface ServiceReport {
 }
 
 export function ServiceDocV3({ customer }: { customer: Customer }) {
+  const share = useBlock(() => ({ k: "share", label: "Service delivered over the period", items: [{ name: "Delivered as promised", value: data?.kpis.delivered ?? 0, s: "ok", text: `${data?.kpis.delivered ?? 0}%` }, { name: "Not delivered", value: data?.kpis.notDelivered ?? 0, s: "bad", text: `${data?.kpis.notDelivered ?? 0}%` }, { name: "Not verified (no evidence)", value: data?.kpis.notVerified ?? 0, s: "unk", text: `${data?.kpis.notVerified ?? 0}%` }] }));
   const { data, error } = useLoad(() => api.get<ServiceReport>(`/reports/service?customerId=${customer.id}`), [customer.id]);
   const kpis = useLoad(() => (data ? api.get<{ kpis: KpiData }>(`/kpis?customerId=${customer.id}&month=${data.period.month}`) : Promise.resolve(null)), [customer.id, data?.period.month]);
   if (error) return <ErrorBlock error={error} what="the service report" />;
   if (!data) return <LoadingBlock rows={6} />;
   const k = data.kpis;
   const d = (iso: string) => new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: data.period.timeZone });
+  const facts = { customerId: customer.id, customer: customer.name, timeZone: data.period.timeZone, period: `${d(data.period.from)} to ${d(data.period.to)}` };
   const parts = [
     { name: "Delivered as promised", value: k.delivered ?? 0, cls: "bg-status-ok" },
     { name: "Not delivered", value: k.notDelivered ?? 0, cls: "bg-status-bad" },
     { name: "Not verified (no evidence)", value: k.notVerified ?? 0, cls: "bg-status-unknown/60" },
   ];
   return (
-    <ReportDoc kicker="Service report" title={data.title} sub={`${d(data.period.from)} to ${d(data.period.to)} · ${data.period.timeZone}`} csv={() => downloadCsv(`${customer.name}-service-${data.period.month}.csv`, data.rows)}>
+    <ReportDoc kicker="Service report" title={data.title} sub={`${d(data.period.from)} to ${d(data.period.to)} · ${data.period.timeZone}`} csv={() => downloadCsv(`${customer.name}-service-${data.period.month}.csv`, data.rows)} facts={facts}>
       <Figures
         items={[
           { label: "Delivered as promised", value: k.delivered === null ? "—" : `${k.delivered}%`, tone: k.delivered === null ? undefined : k.delivered >= 99 ? "ok" : k.delivered >= 95 ? "warn" : "bad" },
@@ -99,7 +106,7 @@ export function ServiceDocV3({ customer }: { customer: Customer }) {
         ]}
       />
       {k.delivered !== null && (
-        <div className="space-y-1.5">
+        <div ref={share} className="space-y-1.5">
           <div role="img" aria-label={parts.map((p) => `${p.value}% ${p.name}`).join(", ")} className="flex h-2.5 overflow-hidden rounded-full bg-muted">
             {parts.map((p) => (p.value > 0 ? <span key={p.name} className={p.cls} style={{ width: `${p.value}%` }} /> : null))}
           </div>
@@ -168,8 +175,26 @@ function GapTimeline({ rows, days, timeZone }: { rows: GapReport["rows"]; days: 
   const pct = (t: number) => Math.min(100, Math.max(0, ((t - start) / (end - start)) * 100));
   const n = days === 7 ? 8 : 5;
   const ticks = Array.from({ length: n }, (_, i) => start + ((end - start) * i) / (n - 1));
+  // On paper: one lane per source, one cell per hour (6 hours over 30 days), the worst gap that touches it.
+  const block = useBlock(() => {
+    const step = (days === 7 ? 1 : 6) * 3_600_000;
+    const times = Array.from({ length: Math.round((end - start) / step) }, (_, i) => start + i * step);
+    const tone = (r: GapReport["rows"][number]) => (!r.ended_at ? "bad" : r.evidence === "integration_failed" ? "unk" : "warn") as Tone;
+    const rank: Partial<Record<Tone, number>> = { bad: 3, warn: 2, unk: 1 };
+    return {
+      k: "lanes",
+      label: `When each source stopped (one cell is ${days === 7 ? "an hour" : "6 hours"}${sources.length > 40 ? `, the 40 longest of ${sources.length}` : ""})`,
+      times: times.map((t) => new Date(t).toISOString()),
+      rows: sources.slice(0, 40).map(({ s, list }) => ({
+        label: s.replace("|", " · "),
+        cells: times.map((t) => list.filter((r) => new Date(r.started_at).getTime() < t + step && (r.ended_at ? new Date(r.ended_at).getTime() : end) > t).map(tone).sort((a, b) => rank[b]! - rank[a]!)[0] ?? null),
+      })),
+      na: "No gap recorded",
+      legend: [{ name: "Gap, ended", s: "warn" }, { name: "Still open", s: "bad" }, { name: "OpsX couldn't read (unknown, not a source failure)", s: "unk" }],
+    };
+  });
   return (
-    <div className="space-y-2">
+    <div ref={block} className="space-y-2">
       <div className="space-y-1.5">
         {sources.slice(0, GANTT_CAP).map(({ s, list, total }) => (
           <div key={s} className="grid grid-cols-1 items-center gap-1 sm:grid-cols-[minmax(0,16rem)_minmax(0,1fr)_4.5rem] sm:gap-3">
@@ -222,7 +247,7 @@ export function GapDocV3({ customer, period }: { customer: Customer; period: num
   if (error) return <ErrorBlock error={error} what="the gap report" />;
   if (!data) return <LoadingBlock rows={6} />;
   return (
-    <ReportDoc kicker="Reporting gaps" title={data.title} sub={`Last ${period} days · times in ${data.timeZone} · from OpsX records`} csv={() => downloadCsv(`${customer.name}-gaps-${period}d.csv`, data.rows)}>
+    <ReportDoc kicker="Reporting gaps" title={data.title} sub={`Last ${period} days · times in ${data.timeZone} · from OpsX records`} csv={() => downloadCsv(`${customer.name}-gaps-${period}d.csv`, data.rows)} facts={{ customerId: customer.id, customer: customer.name, timeZone: data.timeZone, period: `Last ${period} days, to ${at(new Date().toISOString(), data.timeZone)}` }}>
       <Figures
         items={[
           { label: "Sources with a gap", value: data.sources, tone: data.sources ? "warn" : "ok" },
@@ -283,7 +308,7 @@ export function OperationsDocV3({ customer, period }: { customer: Customer; peri
   if (error) return <ErrorBlock error={error} what="the operational health report" />;
   if (!data) return <LoadingBlock rows={6} />;
   return (
-    <ReportDoc kicker="Operational health" title={data.title} sub={`Last ${period} days · Splunk and infrastructure problems, from OpsX records`} csv={() => downloadCsv(`${customer.name}-operations.csv`, data.rows)}>
+    <ReportDoc kicker="Operational health" title={data.title} sub={`Last ${period} days · Splunk and infrastructure problems, from OpsX records`} csv={() => downloadCsv(`${customer.name}-operations.csv`, data.rows)} facts={{ customerId: customer.id, customer: customer.name, period: `Last ${period} days, to ${at(new Date().toISOString())}` }}>
       <Figures
         items={[
           { label: "Problems", value: data.problems, tone: data.problems ? "warn" : "ok" },

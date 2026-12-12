@@ -3,6 +3,7 @@ import { ArrowDown, ArrowUp, ArrowUpDown, Check, ChevronLeft, ChevronRight, Copy
 import { Button } from "@/components/ui/button";
 import { TableHead } from "@/components/ui/table";
 import { cn } from "@/lib/utils";
+import { ROWS_MAX, useWholeTable } from "./report/source";
 import { nextSort, pageOf, sortRows, type SortDir, type SortState, type SortValue } from "./table-logic";
 
 // Shared table behaviour for long V3 lists: sortable headers (real buttons with aria-sort), paging with a clear
@@ -18,7 +19,9 @@ export function useTable<T>(
   // A new filter or search starts at the first page.
   useEffect(() => setPage(0), resetOn); // eslint-disable-line react-hooks/exhaustive-deps
   const sorted = useMemo(() => sortRows(rows, sort, value), [rows, sort]); // eslint-disable-line react-hooks/exhaustive-deps
-  const view = pageOf(sorted, page, size);
+  // A report reads every filtered row, not the page on the screen.
+  const whole = useWholeTable();
+  const view = pageOf(sorted, whole ? 0 : page, whole ? ROWS_MAX + 1 : size);
   return {
     ...view,
     sorted,

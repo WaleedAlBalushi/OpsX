@@ -1,3 +1,4 @@
+import { capAll } from "../report/source";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { Link2, Plus, RotateCcw, Save, X } from "lucide-react";
@@ -177,7 +178,7 @@ function Inspector({ title, onClose, children }: { title: ReactNode; onClose: ()
   const wide = useWide();
   if (!wide)
     return (
-      <SidePanel open onClose={onClose} title={title}>
+      <SidePanel open onClose={onClose} title={title} report={{ title: typeof title === "string" ? title : "Resource", kind: "Map: one resource", filters: [] }}>
         {children}
       </SidePanel>
     );
@@ -631,7 +632,7 @@ export function DependenciesPage() {
               </select>
             </div>
             <ul className="max-h-[60vh] divide-y overflow-y-auto border-t">
-              {filtered.slice(0, RESOURCE_CAP).map((n) => (
+              {filtered.slice(0, capAll(RESOURCE_CAP)).map((n) => (
                 <li key={n.key}>
                   <button type="button" aria-pressed={n.key === key} onClick={() => select(n.key)} className={cn("flex w-full flex-col px-5 py-2 text-left transition-colors hover:bg-accent", n.key === key && "bg-accent")}>
                     <span className="text-sm break-words">{n.name}</span>

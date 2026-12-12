@@ -1,3 +1,4 @@
+import { openReport } from "../app/report/generate";
 import { useState, type ReactNode } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { api } from "../api";
@@ -208,9 +209,9 @@ export function ChangeDetail() {
           <button
             type="button"
             className="btn cm-print"
-            onClick={() => window.print()}
+            onClick={() => openReport()}
           >
-            Print
+            Report
           </button>
           {can("edit") && (
             <Link className="btn" to={`/changes/${c.id}/edit`}>

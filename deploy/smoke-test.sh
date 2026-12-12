@@ -342,6 +342,8 @@ LIM=$(call "$JAR2" GET /customers)
 if [[ "$LIM" == *Cedar* && "$LIM" != *"Other Customer"* ]]; then check "they see only that customer" x x; else check "they see only that customer" 'Cedar only' "$LIM"; fi
 check "another customer is refused" 'HTTP403' "$(call "$JAR2" GET "/customers/$OTHER")"
 check "an undeclared page is refused, not leaked" 'limited to some customers' "$(call "$JAR2" GET /situations)"
+check "a limited user can't make a report of every customer" 'HTTP403' "$(call "$JAR2" POST /reports/documents '{"audience":"internal","doc":{"title":"x","sections":[]}}')"
+check "a limited user makes one of their customer" '"ref":"RPT-' "$(call "$JAR2" POST /reports/documents "{\"audience\":\"internal\",\"customerId\":\"$CID\",\"doc\":{\"title\":\"x\",\"sections\":[]}}")"
 check "the limit is lifted again" '"ok":true' "$(call "$JAR" PATCH "/users/$EID" '{"customers":null}')"
 check "and the page opens" 'HTTP200' "$(call "$JAR2" GET /situations)"
 
@@ -601,6 +603,19 @@ check "the manager finds it in Shared with me" 'Restart smoke Splunk' "$(call "$
 check "shared evidence holds no secret" '0' "$(dc exec -T db psql -tA -U opsx -d opsx -c "SELECT count(*) FROM change_shares WHERE evidence::text LIKE '%smoke-secret-value-2%'")"
 check "sending is recorded too" 'change.shared' "$(dc exec -T db psql -tA -U opsx -d opsx -c "SELECT action FROM audit_log WHERE action = 'change.shared' LIMIT 1")"
 check "change history lists changes only" 'HTTP200' "$(call "$JAR" GET '/activity?kind=changes&from=2000-01-01T00:00:00Z' | grep -o 'HTTP200')"
+
+echo "Reports from any page (final improvements part 6): cleaned, signed, recorded"
+RDOC='{"title":"Smoke report","sections":[{"title":"S","blocks":[{"k":"text","text":"i-0abc12345678 at 10.9.8.7, password=smoke-secret-value-3"},{"k":"code","text":"index=smoke"}]}]}'
+RPREV=$(call "$JAR" POST /reports/documents/preview "{\"audience\":\"customer\",\"customerId\":\"$CID\",\"doc\":$RDOC}")
+check "a customer copy holds no address, AWS identifier, secret or search" '0' "$(grep -cE '10\.9\.8\.7|i-0abc|smoke-secret|index=smoke' <<<"$RPREV" || true)"
+check "a customer copy needs a customer" 'HTTP400' "$(call "$JAR" POST /reports/documents/preview "{\"audience\":\"customer\",\"doc\":$RDOC}")"
+check "a report holds known content only" 'HTTP400' "$(call "$JAR" POST /reports/documents/preview '{"doc":{"title":"x","sections":[{"blocks":[{"k":"html"}]}]}}')"
+RID=$(call "$JAR" POST /reports/documents "{\"audience\":\"internal\",\"customerId\":\"$CID\",\"doc\":$RDOC}" | sed -E 's/^\{"id":"([^"]+)".*/\1/')
+check "a recorded report opens intact with a valid signature" '"intact":true,"signatureValid":true' "$(call "$JAR" GET "/reports/documents/$RID")"
+check "another engineer can't open it" 'HTTP404' "$(call "$JAR2" GET "/reports/documents/$RID")"
+check "making a report is in the activity log, not in change history" 'report.generated' "$(dc exec -T db psql -tA -U opsx -d opsx -c "SELECT action FROM audit_log WHERE action LIKE 'report%' GROUP BY 1")"
+dc exec -T db psql -q -U opsx -d opsx -c "UPDATE report_documents SET payload = replace(payload, 'Smoke', 'Other') WHERE id = '$RID'"
+check "a changed report is caught" '"intact":false,"signatureValid":false' "$(call "$JAR" GET "/reports/documents/$RID")"
 
 echo "Recovery workspace (ADR-0026 am. 1): honest empty state, validation, signatures"
 check "workspace: OpsX itself listed, not saved, storage not set up" '"key":"opsx:self"' "$(call "$JAR" GET /recovery/workspace)"

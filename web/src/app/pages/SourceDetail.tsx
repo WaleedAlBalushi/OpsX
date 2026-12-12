@@ -13,6 +13,7 @@ import { Legend, LineChart } from "../charts";
 import { EmptyNote, ErrorBlock, Kpi, LinkTabs, LoadingBlock, MoreLink, Section, V3Page, KpiStrip } from "../page";
 import { ago, agoText, StatusBadge, StatusIcon, toneOf, type Tone } from "../status";
 import { useCrumb } from "../crumbs";
+import { useAllTabs, useBlock, useReportFacts } from "../report/source";
 import { sizeOfBytes } from "../../console/deck";
 import { categoryOf, everyText, RHYTHM } from "../logtype-words";
 import { factText, type HostProfile, type ProfileFact } from "./Telemetry";
@@ -191,9 +192,40 @@ export function SourceDetailPage() {
   const [levelFor, setLevelFor] = useState<LevelItem | null>(null);
   const editLevel = canLevel && d ? (i: Item) => setLevelFor(levelItemOf(i, d.customer.name)) : null;
   const main = watched.find((i) => i.kind === `telemetry_${type}`) ?? null;
+  // A report holds every view of the source, whichever is open; Delivery check is a form, so its own proofs stay there.
+  const all = useAllTabs();
+  const bad = watched.filter((i) => ["broken", "degraded"].includes(stateOf(i)));
+  const unseen = watched.filter((i) => stateOf(i) === "unknown");
+  const alarms = d?.issues.filter((i) => !i.closed_at) ?? [];
+  useReportFacts(
+    d
+      ? {
+          title: `${TYPE_WORD[d.type]} ${name}`,
+          kind: "Source report",
+          resource: `${TYPE_WORD[d.type]} ${name}`,
+          customerId: d.customer.id,
+          customer: d.customer.name,
+          timeZone: d.customer.timezone,
+          period: `Last ${hours === 168 ? "7 days" : `${hours} hours`}: ${clock(new Date(Date.now() - hours * 3_600_000).toISOString(), d.customer.timezone)} to ${clock(new Date().toISOString(), d.customer.timezone)}`,
+          filters: [],
+          summary: { text: meaning(d, watched), s: watched.length ? toneOfState(worst) : "unk" },
+          before: () => [
+            {
+              title: "Findings",
+              blocks: [
+                ...bad.map((i) => ({ k: "finding" as const, status: "confirmed" as const, text: `${labelOf(i)}: ${wordOf(stateOf(i)).toLowerCase()}. ${i.explanation ?? ""}`, basis: [i.actual, i.evaluated_at && `checked ${clock(i.evaluated_at, d.customer.timezone)}`].filter(Boolean).join(" · ") })),
+                ...unseen.map((i) => ({ k: "finding" as const, status: "unknown" as const, text: `${labelOf(i)}: OpsX couldn't evaluate it, so it is unknown, not healthy.`, basis: i.actual ?? undefined })),
+                ...alarms.slice(0, 5).map((i) => ({ k: "finding" as const, status: "confirmed" as const, text: `Open alarm: ${i.title}`, basis: `since ${clock(i.started_at, d.customer.timezone)}` })),
+                ...(bad.length || alarms.length ? [{ k: "finding" as const, status: "unknown" as const, text: "Why it stopped isn't shown by these checks: the source, its forwarder or the network may have stopped. The problem's own report holds the investigation." }] : []),
+              ],
+            },
+          ],
+        }
+      : null,
+  );
   return (
     <V3Page>
-      <div className="flex flex-wrap items-start gap-4">
+      <div data-no-report className="flex flex-wrap items-start gap-4">
         <span aria-hidden className="flex size-12 shrink-0 items-center justify-center rounded-lg bg-primary/15 font-heading text-lg font-medium text-primary">
           {TYPE_WORD[type as SourceType]?.[0] ?? "S"}
         </span>
@@ -226,7 +258,7 @@ export function SourceDetailPage() {
             </p>
           )}
         </div>
-        <div role="group" aria-label="Window" className="flex h-8 rounded-md border p-0.5">
+        <div role="group" aria-label="Window" className="ox-segs h-8">
           {[6, 24, 168].map((h) => (
             <button key={h} type="button" aria-pressed={hours === h} onClick={() => setHours(h)} className="ox-seg h-full px-2.5 text-xs">
               {h === 168 ? "7 d" : `${h} h`}
@@ -239,17 +271,17 @@ export function SourceDetailPage() {
       {!d && !error && <LoadingBlock rows={8} />}
       {d && (
         <>
-          <p className="flex items-start gap-2 text-base text-foreground">
+          <p data-no-report className="flex items-start gap-2 text-base text-foreground">
             <StatusIcon tone={watched.length ? toneOfState(worst) : "unk"} className="mt-1" />
             {meaning(d, watched)}
           </p>
-          {tab === "overview" && <Overview d={d} watched={watched} base={base} onLevel={editLevel} />}
-          {tab === "logtypes" && <LogTypes d={d} onLevel={editLevel} />}
-          {tab === "history" && <History d={d} watched={watched} />}
-          {tab === "volume" && <Volume d={d} />}
+          {(all || tab === "overview") && <Overview d={d} watched={watched} base={base} onLevel={editLevel} />}
+          {(all ? type === "host" : tab === "logtypes") && <LogTypes d={d} onLevel={editLevel} />}
+          {(all || tab === "history") && <History d={d} watched={watched} />}
+          {(all || tab === "volume") && <Volume d={d} />}
           {tab === "delivery" && <Delivery d={d} onDone={reload} />}
-          {tab === "issues" && <Issues d={d} />}
-          {tab === "related" && <Related d={d} />}
+          {(all || tab === "issues") && <Issues d={d} />}
+          {(all || tab === "related") && <Related d={d} />}
         </>
       )}
       <LevelSheet item={levelFor} onClose={() => setLevelFor(null)} onSaved={() => { setLevelFor(null); reload(); }} />
@@ -477,9 +509,20 @@ function HistoryRows({ d, watched, compact }: { d: Detail; watched: Item[]; comp
   const buckets = Array.from({ length: hours }, (_, i) => new Date(end - (hours - 1 - i) * 3_600_000).toISOString());
   const at = new Map(d.history.map((h) => [`${h.id}|${new Date(h.at).toISOString()}`, h.condition]));
   const list = compact ? watched.filter((i) => i.kind.startsWith("telemetry_")).slice(0, 6) : watched;
+  const data = useBlock(() =>
+    compact && d.hours === hours && watched.length <= 6
+      ? null // The full history follows with the same rows.
+      : {
+          k: "lanes",
+          label: `Hourly results, last ${hours === 168 ? "7 days" : `${hours} hours`} (worst result in each hour)`,
+          times: buckets,
+          rows: list.map((i) => ({ label: labelOf(i), cells: buckets.map((b) => { const c = at.get(`${i.id}|${b}`); return c ? toneOfState(c) : null; }) })),
+          legend: [{ name: "Reporting", s: "ok" }, { name: "Late or partial", s: "warn" }, { name: "Not reporting", s: "bad" }, { name: "Couldn't evaluate", s: "unk" }],
+        },
+  );
   if (list.length === 0) return <p className="text-sm text-muted-foreground">No approved check, so no history.</p>;
   return (
-    <div className="space-y-1.5">
+    <div ref={data} className="space-y-1.5">
       {list.map((i) => (
         <div key={i.id} className="grid grid-cols-[minmax(110px,200px)_1fr] items-center gap-3">
           <span className="truncate text-xs" title={i.subject}>{labelOf(i)}</span>

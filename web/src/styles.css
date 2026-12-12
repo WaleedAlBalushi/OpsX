@@ -671,20 +671,30 @@ tr.group th {
   opacity: 0.6;
 }
 
-/* Reports print as a clean document: no navigation, no controls. */
+/* Reports are documents of their own (app/report). This is only for the browser menu's Print on a page without one:
+   the light theme, whatever the app is in, and no navigation, so text is never white on white. */
 @media print {
-  .sidebar,
-  .topbar,
-  .no-print,
-  .page-head .btn {
-    display: none !important;
+  :root, :root[data-theme] {
+    --k: 0.78;
+    --line: 22 30 50;
+    --bg: rgb(243 245 249);
+    --canvas: rgb(250 251 253);
+    --card: rgb(255 255 255);
+    --muted: rgb(232 236 243);
+    --fg: rgb(22 30 50);
+    --fg-2: rgb(50 60 86);
+    --muted-fg: rgb(84 94 118);
+    --dim: rgb(122 131 151);
+    /* The brand teal as ink on white must reach 4.5:1; the same hue, darker. */
+    --primary: #00838a;
+    --primary-fg: #ffffff;
+    /* Light needs firmer lines: on white a field's edge has to stay visible. */
+    --border: rgb(var(--line) / 10%);
+    --border-strong: rgb(var(--line) / 24%);
+    color-scheme: light;
   }
-  body,
-  .card {
-    background: #fff;
-    color: #000;
-    border: 0;
-  }
+  .topbar, .no-print, [data-sidebar="sidebar"], [data-slot="sidebar-gap"], #root header { display: none !important; }
+  * { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
 }
 .grid2 {
   display: grid;

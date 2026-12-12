@@ -18,7 +18,9 @@ import { StatusBadge, type Tone } from "./status";
 // approves or runs anything (POST /api/change-history/share).
 
 export interface ShareTarget {
-  kind: "done" | "proposed";
+  kind: "done" | "proposed" | "report";
+  /** A generated report (report/generate.tsx): the manager opens it from Reports. */
+  reportId?: string;
   /** A recorded change: the audit entry the API returned (X-OpsX-Change), or an activity log row. */
   auditId?: string;
   activityId?: string;
@@ -55,7 +57,8 @@ export function SendToManagerButton({ target, label = "Send to manager", size = 
 
 interface Evidence {
   title: string;
-  kind: "done" | "proposed";
+  kind: "done" | "proposed" | "report";
+  report?: { id: string; ref: string; audience: string };
   action: string | null;
   result: string | null;
   when: string | null;
@@ -125,12 +128,12 @@ export function EvidenceView({ e, compact }: { e: Evidence; compact?: boolean })
   return (
     <div className="flex flex-col gap-3 text-sm">
       <div className="flex flex-wrap items-center gap-2">
-        <StatusBadge tone={e.kind === "proposed" ? "info" : (RESULT_TONE[e.result ?? ""] ?? "unk")} label={e.kind === "proposed" ? "Proposed, not done" : (e.result ?? "unknown")} />
+        <StatusBadge tone={e.kind !== "done" ? "info" : (RESULT_TONE[e.result ?? ""] ?? "unk")} label={e.kind === "report" ? `Report ${e.report?.ref ?? ""}` : e.kind === "proposed" ? "Proposed, not done" : (e.result ?? "unknown")} />
         <span className="font-medium text-foreground">{e.title}</span>
       </div>
       <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-[13px]">
         {e.action && (<><dt className="text-muted-foreground">Action</dt><dd className="font-mono text-xs [overflow-wrap:anywhere]">{e.action}</dd></>)}
-        {e.when && (<><dt className="text-muted-foreground">When</dt><dd>{new Date(e.when).toLocaleString()}</dd></>)}
+        {e.when && (<><dt className="text-muted-foreground">{e.kind === "report" ? "Generated" : "When"}</dt><dd>{new Date(e.when).toLocaleString()}</dd></>)}
         <dt className="text-muted-foreground">By</dt><dd>{e.actor ?? "—"}</dd>
         <dt className="text-muted-foreground">Customer</dt><dd>{e.customer ?? "Shared or none"}</dd>
         {e.resources.length > 0 && (<><dt className="text-muted-foreground">Resources</dt><dd className="font-mono text-xs [overflow-wrap:anywhere]">{e.resources.map((r) => r.name ?? r.id).join(", ")}</dd></>)}
@@ -143,6 +146,7 @@ export function EvidenceView({ e, compact }: { e: Evidence; compact?: boolean })
           <Values label="After" value={e.after} />
         </div>
       )}
+      {e.report && <p><Link to={`/reports?doc=${e.report.id}`} className="text-primary hover:underline">Open the report</Link> <span className="text-muted-foreground">· {e.report.audience === "customer" ? "customer copy" : "internal"}</span></p>}
       {e.open_problems.length > 0 && (
         <div>
           <p className="mb-1 text-xs font-medium text-muted-foreground">Open problems for {e.customer ?? "this customer"} now</p>
@@ -167,7 +171,7 @@ function ShareForm({ target, onClose }: { target: ShareTarget; onClose: () => vo
   const { pathname, search } = useLocation();
   const { scope } = useScope();
   const page = `${pathname}${search}`.slice(0, 300);
-  const body = { auditId: target.auditId, activityId: target.activityId, kind: target.kind, title: target.title, customerId: target.customerId ?? scope ?? undefined, context: target.context, page };
+  const body = { auditId: target.auditId, activityId: target.activityId, reportId: target.reportId, kind: target.kind, title: target.title, customerId: target.customerId ?? scope ?? undefined, context: target.context, page };
   const ev = useLoad(() => api.post<Evidence>("/change-history/evidence/preview", body), []);
   const managers = useLoad(() => api.get<Manager[]>("/change-history/managers"), []);
   const [to, setTo] = useState("");
@@ -198,7 +202,7 @@ function ShareForm({ target, onClose }: { target: ShareTarget; onClose: () => vo
     <>
       <SheetHeader>
         <SheetTitle>Send to manager</SheetTitle>
-        <SheetDescription>{proposed ? "Ask for a view before you do it. OpsX attaches what it knows; nothing is approved or run by sending." : "Share a change and its result. OpsX attaches the recorded evidence."}</SheetDescription>
+        <SheetDescription>{target.kind === "report" ? "They open the same recorded report in OpsX, under Reports." : proposed ? "Ask for a view before you do it. OpsX attaches what it knows; nothing is approved or run by sending." : "Share a change and its result. OpsX attaches the recorded evidence."}</SheetDescription>
       </SheetHeader>
       <div className="flex flex-col gap-5 px-4 pb-6">
         <ErrorBlock error={ev.error} what="the evidence" />

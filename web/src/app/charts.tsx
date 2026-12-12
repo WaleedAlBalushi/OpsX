@@ -1,6 +1,9 @@
 import { useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
 import type { Tone } from "./status";
+import { useBlock } from "./report/source";
+
+const inkOf = (t: Tone | "primary"): Tone => (t === "primary" ? "info" : t);
 
 /** A chart tooltip anchored above a horizontal position (0–100%). Kept inside the chart's edges. */
 export function ChartTip({ at, children }: { at: number; children: ReactNode }) {
@@ -76,8 +79,9 @@ export function BandBars({
   const pct = (v: number) => Math.min(100, (v / max) * 100);
   const w = 100 / Math.max(1, points.length);
   const { i: hot, handlers } = useSlots(points.length);
+  const data = useBlock(() => ({ k: "bars", label, points: points.map((p) => ({ l: p.tip, v: p.value, s: p.tone })), lines: lines.map((l) => ({ v: l.value, label: l.label, s: l.tone })), band, axis }));
   return (
-    <div className="space-y-1.5">
+    <div ref={data} className="space-y-1.5">
       <div role="group" className="relative rounded-sm outline-offset-2" {...handlers} aria-label={`${label}. Use the arrow keys to read each bar.`}>
         {hot !== null && points[hot] && <ChartTip at={(hot + 0.5) * w}>{points[hot].tip}</ChartTip>}
         <div role="img" aria-label={label} className="relative flex items-end gap-[3px] border-b border-border" style={{ height }}>
@@ -157,6 +161,7 @@ export function LineChart({
   // Crosshair: the nearest measured time under the pointer (or chosen with the arrow keys), every series at it.
   const times = [...new Set(all.filter((p) => p.v !== null).map((p) => p.t))].sort((a, b) => a - b);
   const [at, setAt] = useState<number | null>(null);
+  const data = useBlock(() => ({ k: "lines", label, unit, series: series.map((s) => ({ name: s.name, s: inkOf(s.tone), dash: s.dashed, pts: s.points.map((p) => [p.t, p.v] as [number, number | null]) })), limits: limits.map((l) => ({ v: l.value, label: l.label, s: l.tone })), marker }));
   if (!all.length || !all.some((p) => p.v !== null))
     return <p className="text-sm text-muted-foreground">Nothing measured in this period yet.</p>;
   const fmt = (t: number) => new Date(t).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
@@ -177,7 +182,7 @@ export function LineChart({
     setAt((v) => Math.min(times.length - 1, Math.max(0, (v ?? times.length - 1) + (e.key === "ArrowRight" ? 1 : -1))));
   };
   return (
-    <div className="space-y-1.5">
+    <div ref={data} className="space-y-1.5">
       <div
         role="group"
         tabIndex={0}
@@ -206,7 +211,7 @@ export function LineChart({
             })}
           </ChartTip>
         )}
-        <svg viewBox={`0 0 100 ${height}`} preserveAspectRatio="none" className="v3-fade w-full overflow-visible" style={{ height }} role="img" aria-label={label}>
+        <svg key={Math.round((t1 - t0) / 1_800_000)} viewBox={`0 0 100 ${height}`} preserveAspectRatio="none" className="v3-fade w-full overflow-visible" style={{ height }} role="img" aria-label={label}>
           {[0.25, 0.5, 0.75].map((f) => (
             <line key={f} x1="0" x2="100" y1={height * f} y2={height * f} stroke="var(--color-border)" strokeWidth="0.5" vectorEffect="non-scaling-stroke" />
           ))}
@@ -278,8 +283,9 @@ export function Runway({
 }) {
   const max = Math.max(allowance, licence ?? 0, estimate ?? 0, used ?? 0) * 1.08 || 1;
   const pct = (v: number) => `${(v / max) * 100}%`;
+  const data = useBlock(() => ({ k: "facts", items: [{ label: "Used today", value: { t: format(used), ...(used !== null && used > allowance ? { s: "warn" as const } : {}) } }, { label: "Estimate to midnight", value: format(estimate) }, { label: "Allowance", value: format(allowance) }, ...(licence !== null ? [{ label: "Splunk licence", value: format(licence) }] : [])] }));
   return (
-    <div className="space-y-1">
+    <div ref={data} className="space-y-1">
       <div className="relative h-3 w-full overflow-hidden rounded-full bg-muted" role="img" aria-label={`Used ${format(used)}, estimate ${format(estimate)}, allowance ${format(allowance)}`}>
         {estimate !== null && <div className="v3-grow-x absolute inset-y-0 left-0 bg-status-info/30" style={{ width: pct(estimate) }} />}
         {used !== null && <div className={cn("v3-grow-x absolute inset-y-0 left-0", used > allowance ? "bg-status-warn" : "bg-status-info")} style={{ width: pct(used) }} />}
@@ -300,7 +306,7 @@ export function Runway({
 
 export function Legend({ items }: { items: Array<{ name: string; tone: Tone | "primary"; kind?: "box" | "line" | "dash" | "limit" }> }) {
   return (
-    <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">
+    <div data-no-report className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">
       {items.map((i) => (
         <span key={i.name} className="inline-flex items-center gap-1.5">
           <span
