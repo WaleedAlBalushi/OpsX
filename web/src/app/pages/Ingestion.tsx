@@ -5,6 +5,8 @@ import { daysToFloor } from "../../forecast";
 import { crossingTime, licencePercent, size, sizeOfBytes } from "../../console/deck";
 import { useScope } from "../../scope";
 import { usePortfolio } from "../../portfolio";
+import { CustomerName } from "../customer-name";
+import { ingestionStatus, type IngestionKey } from "../ingestion-status";
 import { useLoad } from "../../ui";
 import type { UsageWhy } from "../../pages/Why";
 import { Button } from "@/components/ui/button";
@@ -13,7 +15,7 @@ import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { cn } from "@/lib/utils";
 import { Legend, LineChart, Runway } from "../charts";
-import { DayBars, EmptyNote, ErrorBlock, Kpi, LoadingBlock, Meter, MoreLink, PageHeader, Section, V3Page, KpiStrip, ViewTabs } from "../page";
+import { DayBars, EmptyNote, ErrorBlock, FilterChips, Kpi, LoadingBlock, Meter, MoreLink, PageHeader, Section, V3Page, KpiStrip, ViewTabs } from "../page";
 import { agoText, StatusBadge, StatusIcon, type Tone } from "../status";
 import { CustomerAllowancePanel } from "./CustomerAllowance";
 import { IngestionAnalysis } from "./IngestionAnalysis";
@@ -107,22 +109,31 @@ export function IngestionPage() {
   const rows = [...(data?.allowances ?? [])].sort((a, b) => riskOf(b) - riskOf(a) || (b.percent ?? -1) - (a.percent ?? -1));
   // Customers with no approved allowance are named too, so none silently drops out of the fleet view.
   const unset = (portfolio ?? []).filter((c) => (!scope || c.id === scope) && !rows.some((a) => a.customerId === c.id));
-  const over = rows.filter((r) => (r.percent ?? 0) >= 100).length;
-  const passing = rows.filter((r) => r.projection && r.projection.value > r.allowedMib && (r.percent ?? 0) < 100).length;
-  const abnormal = rows.filter((r) => r.signal === "high" || r.signal === "low").length;
+  const n = (k: IngestionKey) => rows.filter((r) => ingestionStatus(r).key === k).length;
+  const over = n("over");
+  const passing = n("may_pass");
+  const abnormal = n("watch");
+  const unread = n("unknown");
+  const [focus, setFocus] = useState("");
+  const [term, setTerm] = useState("");
+  const [limit, setLimit] = useState(25);
+  const q = term.trim().toLowerCase();
+  const list = rows.filter((r) => (!focus || ingestionStatus(r).key === focus) && (!q || r.customer.toLowerCase().includes(q)));
   const title = over
     ? `${over} over allowance today`
     : passing
       ? `${passing} may pass ${passing === 1 ? "its" : "their"} allowance today`
       : abnormal
-        ? `${abnormal} with unusual volume`
-        : data
-          ? "Ingestion within limits"
-          : "Ingestion & licensing";
+        ? `${abnormal} to watch: close to the allowance or unusual volume`
+        : unread
+          ? `${unread} of ${rows.length} without a recent reading`
+          : data && rows.length
+            ? "Ingestion within limits"
+            : "Ingestion & licence";
   return (
     <IngestionFrame
       title={title}
-      tone={data ? (over ? "bad" : passing || abnormal ? "warn" : rows.length ? "ok" : undefined) : undefined}
+      tone={data ? (over ? "bad" : passing || abnormal ? "warn" : unread ? "unk" : rows.length ? "ok" : undefined) : undefined}
       sub="How much data arrived today, where the day will end, and what is driving it. The customer allowance and the Splunk licence are separate limits."
     >
       <ErrorBlock error={error} what="ingestion" />
@@ -135,51 +146,71 @@ export function IngestionPage() {
       {/* Part 5: always the fleet summary. A customer opens its own Ingestion & licence section (the same page as from
           the customer), never a reduced copy here. */}
       {data && rows.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2">
+          <FilterChips
+            label="Show customers"
+            value={focus}
+            onChange={setFocus}
+            options={[
+              { key: "", label: "All", count: rows.length },
+              { key: "over", label: "Over", count: over, tone: over ? "bad" : undefined },
+              { key: "may_pass", label: "May pass today", count: passing, tone: passing ? "warn" : undefined },
+              { key: "watch", label: "Watch", count: abnormal, tone: abnormal ? "warn" : undefined },
+              { key: "unknown", label: "No recent reading", count: unread, tone: unread ? "unk" : undefined },
+              { key: "within", label: "Within", count: n("within") },
+            ]}
+          />
+          <Input type="search" aria-label="Find a customer" placeholder="Find a customer" className="ml-auto h-8 w-56" value={term} onChange={(e) => setTerm(e.target.value)} />
+        </div>
+      )}
+      {data && rows.length > 0 && (
         <Section title="Today across customers" description="Closest to its allowance first · solid = measured, light = estimate to midnight. Open a customer for its analysis." flush>
           <ul className="divide-y">
-            {rows.map((r) => {
-              const risk = riskOf(r);
-              const tone = riskTone(risk);
+            {list.slice(0, limit).map((r) => {
+              const st = ingestionStatus(r);
+              const tone = st.tone;
               const cross = crossingTime(r.usedMib, r.projection?.value ?? null, r.allowedMib, r.hoursElapsed);
               return (
-                <li key={r.id} className="grid grid-cols-1 items-center gap-3 px-5 py-3 md:grid-cols-[180px_1fr_110px_130px_110px_auto]">
+                <li key={r.id} className="grid grid-cols-1 items-center gap-3 px-5 py-3 md:grid-cols-[minmax(0,190px)_1fr_140px_130px_auto] xl:grid-cols-[minmax(0,220px)_1fr_140px_130px_112px_auto]">
                   <span className="min-w-0">
                     <Link to={customerIngestion(r.customerId)} state={{ from: FROM_INGESTION }} className="block truncate font-medium text-foreground hover:underline">{r.customer}</Link>
-                    <span className="block truncate text-xs text-muted-foreground">{whatOf(r)} · {SIGNAL[r.signal]}</span>
+                    <span className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground"><StatusBadge tone={st.tone} label={st.word} />{r.scope === "index" && <span className="truncate font-mono">index {r.index}</span>}</span>
                   </span>
                   <Runway used={r.usedMib} estimate={r.projection?.value ?? null} allowance={r.allowedMib} licence={null} format={size} legend={false} />
                   <span>
                     <span className={cn("block font-heading text-lg tabular-nums", tone === "bad" ? "text-status-bad" : tone === "warn" ? "text-status-warn" : "text-foreground")}>{r.percent === null ? "—" : `${Math.round(r.percent)}%`}</span>
-                    <span className="text-xs text-muted-foreground">{size(r.usedMib)} of {size(r.allowedMib)}</span>
+                    <span className="text-xs whitespace-nowrap text-muted-foreground">{size(r.usedMib)} of {size(r.allowedMib)}</span>
                   </span>
                   <span>
                     <span className="block font-heading text-lg tabular-nums text-foreground">{r.projection ? `≈ ${size(r.projection.value)}` : "—"}</span>
                     <span className="text-xs text-muted-foreground">{r.projection ? (cross ? `passes ≈ ${cross}` : "by midnight") : "too early to estimate"}</span>
                   </span>
-                  <Spark r={r} />
+                  <span className="hidden xl:block"><Spark r={r} /></span>
                   <MoreLink to={customerIngestion(r.customerId)} state={{ from: FROM_INGESTION }}>Analysis</MoreLink>
                 </li>
               );
             })}
           </ul>
+          {list.length === 0 && <p className="px-5 py-3 text-sm text-muted-foreground">No customer matches.</p>}
+          {list.length > limit && <div className="px-5 pt-2"><Button size="sm" variant="ghost" onClick={() => setLimit(limit + 50)}>Show {Math.min(50, list.length - limit)} more of {list.length - limit}</Button></div>}
           <div className="px-5 pt-3">
             <Legend items={[{ tone: "info", name: "Used so far" }, { tone: "info", name: "Estimate to midnight (light)" }, { tone: "bad", name: "Approved allowance", kind: "limit" }]} />
           </div>
-          {unset.length > 0 && (
-            <p className="mx-5 mt-3 border-t pt-3 text-sm text-muted-foreground">
-              No approved allowance, so no comparison: {unset.slice(0, 12).map((c, i) => (
-                <span key={c.id}>{i ? ", " : ""}<Link to={customerIngestion(c.id)} state={{ from: FROM_INGESTION }} className="text-foreground hover:underline">{c.name}</Link></span>
-              ))}{unset.length > 12 ? ` and ${unset.length - 12} more` : ""}.
-            </p>
-          )}
+        </Section>
+      )}
+      {data && unset.length > 0 && (
+        <Section title={`${unset.length} customer${unset.length === 1 ? "" : "s"} without an approved allowance`} description="Usage can't be compared until an allowance is approved. Each opens its own Ingestion & licence, with its usage history.">
+          <p className="text-sm text-muted-foreground">
+            {unset.slice(0, 24).map((c, i) => (
+              <span key={c.id}>{i ? ", " : ""}<Link to={customerIngestion(c.id)} state={{ from: FROM_INGESTION }} className="text-foreground hover:underline">{c.name}</Link></span>
+            ))}{unset.length > 24 ? ` and ${unset.length - 24} more` : ""}
+          </p>
         </Section>
       )}
       {data && rows.length > 0 && <CapacityTable capacity={data.capacity} />}
     </IngestionFrame>
   );
 }
-
-const whatOf = (r: Allowance) => (r.scope === "customer" ? "All data (customer allowance)" : `index ${r.index}`);
 
 // Optional limits for single indexes, inside the customer allowance (never added to it).
 function IndexAllowances({ rows: all, fleet, sel, setSel, compact }: { rows: Allowance[]; fleet: Fleet; sel: string | null; setSel: (id: string) => void; compact?: boolean }) {
@@ -252,7 +283,7 @@ export function AllowanceFocus({ r, licenceMib, compact }: { r: Allowance; licen
       action={
         <div role="group" aria-label="Group by" className="flex h-8 rounded-md border p-0.5">
           {(["sourcetypes", "hosts"] as const).map((k) => (
-            <button key={k} type="button" aria-pressed={by === k} onClick={() => setBy(k)} className={cn("rounded px-2.5 text-xs text-muted-foreground", by === k && "bg-accent text-foreground")}>
+            <button key={k} type="button" aria-pressed={by === k} onClick={() => setBy(k)} className="ox-seg h-full px-2.5 text-xs">
               {k === "sourcetypes" ? "Sourcetype" : "Host"}
             </button>
           ))}
@@ -482,7 +513,7 @@ function CapacityTable({ capacity }: { capacity: Capacity[] }) {
               {capacity.map((k) => (
                 <TableRow key={k.id}>
                   <TableCell className="pl-5">{k.name}</TableCell>
-                  <TableCell>{k.customer ?? "Shared"}</TableCell>
+                  <TableCell><CustomerName id={k.customerId} name={k.customer} section="telemetry?mode=ingestion" /></TableCell>
                   <TableCell>{k.quotaBytes !== null ? sizeOfBytes(k.quotaBytes) : <span className="text-muted-foreground">Not available</span>}</TableCell>
                   <TableCell>
                     {k.usedBytes !== null ? sizeOfBytes(k.usedBytes) : <span className="text-muted-foreground">Not available</span>}
@@ -602,7 +633,7 @@ export function CapacityPage() {
                 <ul className="space-y-3">
                   {passing.map((r) => (
                     <li key={r.id} className="text-sm">
-                      At the current measured pace, <span className="font-medium text-foreground">{r.customer}</span> may exceed today's approved allowance for {r.scope === "customer" ? "all its data" : <span className="font-mono text-xs">{r.index}</span>}.
+                      At the current measured pace, <CustomerName id={r.customerId} name={r.customer} section="telemetry?mode=ingestion" className="font-medium text-foreground hover:underline" /> may exceed today's approved allowance for {r.scope === "customer" ? "all its data" : <span className="font-mono text-xs">{r.index}</span>}.
                       <span className="block text-xs text-muted-foreground">
                         Estimate {size(r.projection!.value)} against {size(r.allowedMib)}, {r.projection!.confidence} confidence, from {Math.floor(r.hoursElapsed)} hours of today. Based on the pace so far, not on history.
                       </span>

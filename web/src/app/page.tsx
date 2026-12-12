@@ -427,10 +427,20 @@ export function ViewTabs() {
 
 /** Tabs that are links (the tab lives in the URL, so it can be shared and survives a reload). */
 export function LinkTabs({ tabs, label, variant = "tabs" }: { tabs: Array<{ label: string; to: string; active: boolean }>; label: string; variant?: "tabs" | "pills" }) {
+  // On a narrow window the row scrolls: the tab you are on is brought into view, sideways only.
+  const row = useRef<HTMLElement>(null);
+  const on = tabs.find((t) => t.active)?.to;
+  useLayoutEffect(() => {
+    const el = row.current;
+    const a = el?.querySelector<HTMLElement>("[aria-current]");
+    if (!el || !a) return;
+    const left = a.offsetLeft - el.offsetLeft;
+    if (left < el.scrollLeft || left + a.offsetWidth > el.scrollLeft + el.clientWidth) el.scrollLeft = left - (el.clientWidth - a.offsetWidth) / 2;
+  }, [on]);
   // A view inside a tab is a small pill group, never a second underlined tab row (one tab row per page).
   if (variant === "pills")
     return (
-      <nav aria-label={label} className="v3-noscrollbar flex max-w-full gap-1 overflow-x-auto rounded-lg border bg-card p-1 sm:w-fit">
+      <nav ref={row} aria-label={label} className="v3-noscrollbar flex max-w-full gap-1 overflow-x-auto rounded-lg border bg-card p-1 sm:w-fit">
         {tabs.map((t) => (
           <Link key={t.to} to={t.to} aria-current={t.active ? "page" : undefined} className="ox-seg">
             {t.label}
@@ -440,7 +450,7 @@ export function LinkTabs({ tabs, label, variant = "tabs" }: { tabs: Array<{ labe
     );
   // Part 5: "you are here" is drawn by .ox-tab / .ox-seg (app.css), the same as the sidebar's.
   return (
-    <nav aria-label={label} className="v3-noscrollbar -mx-1 flex gap-1 overflow-x-auto overflow-y-hidden border-b px-1">
+    <nav ref={row} aria-label={label} className="v3-noscrollbar -mx-1 flex gap-1 overflow-x-auto overflow-y-hidden border-b px-1">
       {tabs.map((t) => (
         <Link key={t.to} to={t.to} aria-current={t.active ? "page" : undefined} className="ox-tab">
           {t.label}

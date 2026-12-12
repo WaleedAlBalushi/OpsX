@@ -11,6 +11,7 @@ dc() { docker compose -p "$P" --env-file "$ENV" -f "$ROOT/deploy/docker-compose.
 # The collector and worker would replace fixture rows with failed reads (no AWS here).
 dc stop aws-collector worker >/dev/null 2>&1 || true
 dc exec -T db psql -q -v ON_ERROR_STOP=1 -U opsx -d opsx < "$ROOT/test/fixtures/ui/seed-ui.sql"
+dc exec -T db psql -q -v ON_ERROR_STOP=1 -U opsx -d opsx < "$ROOT/test/fixtures/ui/seed-ui-allowances.sql"
 JAR=$(mktemp); trap 'rm -f "$JAR"' EXIT
 curl -sS -c "$JAR" -H 'Content-Type: application/json' -H 'X-OpsX-Request: 1' -d "{\"username\":\"$USER_\",\"password\":\"$PASS_\"}" "$BASE/api/auth/login" >/dev/null
 [ "$(dc exec -T db psql -tA -U opsx -d opsx -c "SELECT count(*) FROM recovery_packages WHERE name LIKE 'opsx-recovery-fixture-%'")" != "0" ] ||

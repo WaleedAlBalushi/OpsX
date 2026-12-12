@@ -656,7 +656,7 @@ export class WorkspacesController {
   async forwarders(@Query("customerId") customerRaw?: string) {
     const only = customerRaw ? uuid(customerRaw) : null;
     return query(
-      `SELECT k.id AS connection_id, k.name AS connection, c.name AS customer, f.subject AS name, f.value, f.observed_at, f.first_seen,
+      `SELECT k.id AS connection_id, k.name AS connection, k.customer_id, c.name AS customer, f.subject AS name, f.value, f.observed_at, f.first_seen,
          b.id AS item_id, b.status::text AS status, r.condition::text AS condition, r.actual, r.evaluated_at
        FROM discovered_facts f JOIN connections k ON k.id = f.connection_id LEFT JOIN customers c ON c.id = k.customer_id
        LEFT JOIN baseline_items b ON b.customer_id = k.customer_id AND b.kind = 'telemetry_forwarder' AND b.subject = f.subject AND b.status IN ('approved', 'proposed')

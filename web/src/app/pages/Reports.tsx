@@ -112,7 +112,7 @@ export function ReportsPage() {
             {entry.period && (
               <div role="group" aria-label="Period" className="flex h-9 rounded-md border p-0.5">
                 {[7, 30].map((d) => (
-                  <button key={d} type="button" aria-pressed={period === d} onClick={() => set({ days: String(d) })} className={cn("rounded px-3 text-sm text-muted-foreground transition-colors hover:text-foreground", period === d && "bg-accent text-foreground")}>
+                  <button key={d} type="button" aria-pressed={period === d} onClick={() => set({ days: String(d) })} className="ox-seg h-full">
                     {d} days
                   </button>
                 ))}

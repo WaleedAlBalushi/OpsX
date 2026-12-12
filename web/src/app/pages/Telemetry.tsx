@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ChevronDown, Download, FileSpreadsheet, ImageDown, Printer } from "lucide-react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Link, useLocation, useNavigate } from "react-router-dom";
+import { CustomerName } from "../customer-name";
 import { api } from "../../api";
 import { TERMS } from "../../meaning";
 import { usePortfolio } from "../../portfolio";
@@ -820,6 +821,7 @@ interface VqItem {
   id: string;
   kind: string;
   subject: string;
+  customer_id: string;
   customer: string;
   condition: string | null;
   actual: string | null;
@@ -895,7 +897,7 @@ export function VolumeQualityPage() {
           <Section
             key={i.id}
             title={`${i.subject} · events per hour`}
-            description={`${i.customer} · hourly check · last ${span}. A missing bar means no measurement that hour, never zero events.`}
+            description={<><CustomerName id={i.customer_id} name={i.customer} section="telemetry?mode=volume" /> · hourly check · last {span}. A missing bar means no measurement that hour, never zero events.</>}
             action={<StatusBadge condition={st} label={!st || st === "unknown" ? "Not measured" : st === "healthy" ? "Normal volume" : "Unusual volume"} />}
             className={st === "broken" ? "border-status-bad/40" : st === "degraded" ? "border-status-warn/40" : undefined}
           >
@@ -941,7 +943,7 @@ export function VolumeQualityPage() {
           <Section
             key={i.id}
             title={`${i.subject} · on time and well-formed`}
-            description={i.customer}
+            description={<CustomerName id={i.customer_id} name={i.customer} section="telemetry?mode=volume" />}
             action={<StatusBadge condition={st} label={!st || st === "unknown" ? "Not measured" : st === "healthy" ? "On time" : "Arriving late"} />}
             className={st === "broken" ? "border-status-bad/40" : st === "degraded" ? "border-status-warn/40" : undefined}
           >
@@ -999,7 +1001,7 @@ interface Blind {
   noCheck: BlindItem[];
   cannotEvaluate: BlindItem[];
   waiting: BlindItem[];
-  metrics: Array<{ connectionId: string; connection: string; customer: string | null; what: string; why: string }>;
+  metrics: Array<{ connectionId: string; connection: string; customerId: string | null; customer: string | null; what: string; why: string }>;
   recorded: Array<{ id: string; name: string; kind: string; customer_id: string | null; customer: string | null }>;
   workerGaps: Array<{ from: string; to: string; minutes: number }>;
   integrationFailed: Array<{ customer: string; at: string; items: number }>;
@@ -1038,12 +1040,66 @@ const items = (list: BlindItem[], n = 6) => (
     {list.slice(0, n).map((i) => (
       <li key={i.id} className="truncate">
         <span className="font-mono text-xs text-foreground">{i.subject}</span>
-        <span className="text-muted-foreground"> · {i.customer}{i.evidence ? ` · ${i.evidence.replace("_", " ")}` : ""}{i.evaluatedAt ? ` · last check ${agoText(i.evaluatedAt)}` : ""}</span>
+        <span className="text-muted-foreground"> · <CustomerName id={i.customerId} name={i.customer} section="telemetry?mode=blindspots" className="hover:underline" />{i.evidence ? ` · ${i.evidence.replace("_", " ")}` : ""}{i.evaluatedAt ? ` · last check ${agoText(i.evaluatedAt)}` : ""}</span>
       </li>
     ))}
     {list.length > n && <li className="text-muted-foreground">{list.length - n} more</li>}
   </ul>
 );
+
+// Which customers the blind spots belong to, most first: the fleet question the category cards can't answer with many
+// customers. Each opens that customer's own Blind spots.
+export function blindByCustomer(d: Pick<Blind, "noCheck" | "cannotEvaluate" | "waiting" | "metrics">) {
+  const m = new Map<string, { id: string; name: string; noCheck: number; cannot: number; metrics: number; waiting: number }>();
+  const add = (list: Array<{ customerId: string | null; customer: string | null }>, k: "noCheck" | "cannot" | "metrics" | "waiting") => {
+    for (const i of list) {
+      if (!i.customerId) continue; // a shared Splunk's gap is nobody's row; it stays in its category below
+      const r = m.get(i.customerId) ?? { id: i.customerId, name: i.customer ?? "Customer", noCheck: 0, cannot: 0, metrics: 0, waiting: 0 };
+      r[k]++;
+      m.set(i.customerId, r);
+    }
+  };
+  add(d.noCheck, "noCheck");
+  add(d.cannotEvaluate, "cannot");
+  add(d.metrics, "metrics");
+  add(d.waiting, "waiting");
+  const blind = (r: { noCheck: number; cannot: number; metrics: number }) => r.noCheck + r.cannot + r.metrics;
+  return [...m.values()].sort((a, b) => blind(b) - blind(a) || b.waiting - a.waiting || a.name.localeCompare(b.name));
+}
+
+function BlindByCustomer({ data }: { data: Blind }) {
+  const [all, setAll] = useState(false);
+  const rows = blindByCustomer(data);
+  if (rows.length < 2) return null;
+  const n = (v: number) => <TableCell className={cn("text-right tabular-nums", !v && "text-muted-foreground")}>{v || "—"}</TableCell>;
+  return (
+    <Section title="By customer" description="Most unverified first. Open a customer for its own blind spots." flush>
+      <Table>
+        <TableHeader>
+          <TableRow>
+            <TableHead className="pl-5">Customer</TableHead>
+            <TableHead className="text-right">Nothing checks it</TableHead>
+            <TableHead className="text-right">No current evidence</TableHead>
+            <TableHead className="text-right">Splunk doesn't give</TableHead>
+            <TableHead className="pr-5 text-right">Waiting for a decision</TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {rows.slice(0, all ? undefined : 10).map((r) => (
+            <TableRow key={r.id}>
+              <TableCell className="pl-5"><CustomerName id={r.id} name={r.name} section="telemetry?mode=blindspots" className="font-medium text-foreground hover:underline" /></TableCell>
+              {n(r.noCheck)}
+              {n(r.cannot)}
+              {n(r.metrics)}
+              <TableCell className={cn("pr-5 text-right tabular-nums", !r.waiting && "text-muted-foreground")}>{r.waiting || "—"}</TableCell>
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
+      {rows.length > 10 && <div className="px-5 pt-3"><Button size="sm" variant="ghost" onClick={() => setAll(!all)}>{all ? "Show ten" : `Show all ${rows.length}`}</Button></div>}
+    </Section>
+  );
+}
 
 export function BlindSpotsPage() {
   const { scope } = useScope();
@@ -1060,6 +1116,7 @@ export function BlindSpotsPage() {
       {!data && !error && <LoadingBlock rows={6} />}
       {data && (
         <>
+          <BlindByCustomer data={data} />
           <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
             <Category title="Approved, but nothing is checking it" count={data.noCheck.length} why="Someone expects it, but no check result exists yet." fix="Wait one check cycle, then look at the item in Baselines." to="/connections/baselines">
               {items(data.noCheck)}
@@ -1069,9 +1126,10 @@ export function BlindSpotsPage() {
             </Category>
             <Category title="Measurements Splunk doesn't give OpsX" count={data.metrics.length} why="A permission, a failed read, or a feature this Splunk doesn't expose." fix="Give the OpsX role in Splunk the capability named below, then run the Connection Doctor." to="/connections/manage">
               <ul className="space-y-1 text-sm">
-                {data.metrics.map((m, i) => (
+                {data.metrics.slice(0, 8).map((m, i) => (
                   <li key={i}><span className="font-medium text-foreground">{m.what}</span> on {m.connection}: <span className="text-muted-foreground">{m.why}</span></li>
                 ))}
+                {data.metrics.length > 8 && <li className="text-muted-foreground">{data.metrics.length - 8} more{scope ? "" : "; open a customer for its own"}</li>}
               </ul>
             </Category>
             <Category title="Periods OpsX wasn't checking" count={data.workerGaps.length + data.integrationFailed.length} why="Last 7 days. Whatever happened then isn't in OpsX's evidence." fix="Check the OpsX worker and connections in Platform health." to="/admin/platform">

@@ -221,14 +221,14 @@ export function SourceDetailPage() {
           )}
           {d && (
             <p className="text-sm text-muted-foreground">
-              {TYPE_WORD[d.type]} · <Link to={`/customers/${d.customer.id}?tab=telemetry`} className="text-foreground hover:underline">{d.customer.name}</Link> ·{" "}
+              {TYPE_WORD[d.type]} · <Link to={`/customers/${d.customer.id}/telemetry`} className="text-foreground hover:underline">{d.customer.name}</Link> ·{" "}
               {d.connections.length ? d.connections.map((c) => (/^splunk\b/i.test(c.name) ? c.name : `Splunk ${c.name}`)).join(", ") : "No Splunk connected"} · times in {d.customer.timezone}
             </p>
           )}
         </div>
         <div role="group" aria-label="Window" className="flex h-8 rounded-md border p-0.5">
           {[6, 24, 168].map((h) => (
-            <button key={h} type="button" aria-pressed={hours === h} onClick={() => setHours(h)} className={cn("rounded px-2.5 text-xs text-muted-foreground", hours === h && "bg-accent text-foreground")}>
+            <button key={h} type="button" aria-pressed={hours === h} onClick={() => setHours(h)} className="ox-seg h-full px-2.5 text-xs">
               {h === 168 ? "7 d" : `${h} h`}
             </button>
           ))}

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link, Navigate, useSearchParams } from "react-router-dom";
+import { CustomerName } from "../customer-name";
 import { ChevronRight, Copy, ScrollText } from "lucide-react";
 import { api } from "../../api";
 import { useAuth } from "../../auth";
@@ -34,7 +35,7 @@ function Seg<T extends string>({ label, value, onChange, options }: { label: str
   return (
     <div role="group" aria-label={label} className="flex h-9 rounded-md border p-0.5">
       {options.map(([k, l]) => (
-        <button key={k} type="button" aria-pressed={value === k} onClick={() => onChange(k)} className={cn("rounded px-2.5 text-xs text-muted-foreground transition-colors duration-(--dur-1) hover:text-foreground", value === k && "bg-accent text-foreground")}>
+        <button key={k} type="button" aria-pressed={value === k} onClick={() => onChange(k)} className="ox-seg h-full px-2.5 text-xs">
           {l}
         </button>
       ))}
@@ -137,7 +138,7 @@ export function ServerPerformancePage() {
                           <button type="button" onClick={() => setSel(k.id)} className="text-left font-medium hover:underline">{k.name}</button>
                           <div className="font-mono text-xs text-muted-foreground">{h?.host ?? k.host}</div>
                         </TableCell>
-                        <TableCell className="text-sm">{k.customer_name ?? "Shared"}</TableCell>
+                        <TableCell className="text-sm" onClick={(ev) => ev.stopPropagation()}><CustomerName id={k.customer_id} name={k.customer_name} section="environment" /></TableCell>
                         <TableCell>
                           <div className="space-y-1"><Meter percent={h?.cpuPercent ?? null} tone={meterTone(h?.cpuPercent)} label="CPU" /><span className="text-xs tabular-nums">{h?.cpuPercent != null ? `${h.cpuPercent}%` : "—"}</span></div>
                         </TableCell>
@@ -215,6 +216,7 @@ function Explain({ text }: { text: string }) {
 interface FwdRow {
   connection_id: string;
   connection: string;
+  customer_id: string | null;
   customer: string | null;
   name: string;
   observed_at: string;
@@ -269,7 +271,7 @@ export function ForwardersPage() {
                     <TableRow key={`${f.connection_id}${f.name}`}>
                       <TableCell className="pl-5 font-mono text-xs">{f.name}</TableCell>
                       <TableCell><Link to={`/splunk/${f.connection_id}`} className="hover:underline">{f.connection}</Link></TableCell>
-                      <TableCell>{f.customer ?? "Shared"}</TableCell>
+                      <TableCell><CustomerName id={f.customer_id} name={f.customer} section="environment" /></TableCell>
                       <TableCell>
                         {f.condition ? (
                           <span className="flex flex-col gap-0.5"><StatusBadge condition={f.condition} />{f.actual && <span className="text-xs text-muted-foreground">{f.actual}</span>}</span>
@@ -397,7 +399,7 @@ export function ScheduledSearchesPage() {
                   <li key={x.id} className="flex flex-wrap items-start gap-3 px-5 py-2.5 text-sm">
                     <span className="min-w-40">
                       <Link to={`/splunk/${x.id}`} className="font-medium hover:underline">{x.name}</Link>
-                      <span className="block text-xs text-muted-foreground">{x.customer_name ?? "shared"}</span>
+                      <span className="block text-xs text-muted-foreground"><CustomerName id={x.customer_id} name={x.customer_name} none="shared" section="environment" className="hover:underline" /></span>
                     </span>
                     <StatusBadge condition={x.scheduler && fresh(x.observed_at) ? x.scheduler.condition : "unknown"} />
                     <span className="min-w-0 flex-1 text-muted-foreground">{x.scheduler ? firstSentence(x.scheduler.explanation) : "Not read yet."}</span>
@@ -452,7 +454,7 @@ export function ScheduledSearchesPage() {
                       <TableRow key={i.id}>
                         <TableCell className="max-w-80 pl-5 whitespace-normal">
                           <span className="font-mono text-xs">{searchName(i.subject)}</span>
-                          <div className="text-xs text-muted-foreground">{searchApp(i.subject)} · {i.customer_name} · every {duration(i.value)}</div>
+                          <div className="text-xs text-muted-foreground">{searchApp(i.subject)} · <CustomerName id={i.customer_id} name={i.customer_name} section="environment" className="hover:underline" /> · every {duration(i.value)}</div>
                         </TableCell>
                         <TableCell><StatusBadge condition={st(i)} /></TableCell>
                         <TableCell className="whitespace-normal">

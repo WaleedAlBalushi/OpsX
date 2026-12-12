@@ -179,7 +179,7 @@ export class SearchController {
             s.kind === "telemetry_index"
               ? `index · ${s.customer}`
               : `${KIND[s.kind]} in ${splitSource(s.subject).index} · ${s.customer}`,
-          to: `/customers/${s.customer_id}?tab=topology`,
+          to: `/customers/${s.customer_id}/map`,
           condition: null,
         })),
       ],

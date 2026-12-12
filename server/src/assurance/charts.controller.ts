@@ -896,7 +896,7 @@ export class ChartsController {
         : c.proposed
           ? {
               text: `Review ${c.proposed} proposed check${c.proposed > 1 ? "s" : ""}`,
-              to: `/customers/${c.id}?tab=setup`,
+              to: `/customers/${c.id}/telemetry?mode=baselines`, // Part 5: proposed checks are reviewed in its Baselines
             }
           : !c.approved
             ? { text: "Run discovery", to: "/connections/manage" }

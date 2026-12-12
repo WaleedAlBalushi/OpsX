@@ -9,7 +9,7 @@ import { useInScope } from "../../scope";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useCrumb } from "../crumbs";
-import { EmptyNote, ErrorBlock, FilterChips, InWorkspace, LinkTabs, LoadingBlock, PageHeader, Section, V3Page, ViewTabs } from "../page";
+import { EmptyNote, ErrorBlock, FilterChips, InWorkspace, LinkTabs, LoadingBlock, PageHeader, Section, StatStrip, V3Page, ViewTabs } from "../page";
 import { ActivityPage } from "./Operations";
 import { StatusBadge, StatusIcon, type Tone } from "../status";
 import { FileExplorer, type Target as ConfigTarget } from "./SplunkConfig";
@@ -101,7 +101,8 @@ function ServerCards({ rows, splunkOf, filesOf, showCustomer, title, from }: { r
   const list = rows.filter((s) => {
     const a = accessOf(s, filesOf(s));
     if (q && !`${s.name} ${s.customer_name ?? "shared"} ${s.address ?? ""} ${s.aws_instance_id ?? ""} ${splunkOf(s)?.name ?? ""}`.toLowerCase().includes(q)) return false;
-    if (focus === "shared") return !s.customer_id;
+    if (focus === "shared") return ownerOf(s) === "Shared";
+    if (focus === "internal") return !s.customer_id && ownerOf(s) !== "Shared";
     if (focus === "nofiles") return a.files.tone !== "ok";
     if (focus === "nocmd") return a.commands.tone !== "ok";
     if (focus === "splunk") return !!splunkOf(s);
@@ -122,13 +123,13 @@ function ServerCards({ rows, splunkOf, filesOf, showCustomer, title, from }: { r
             { key: "splunk", label: "With Splunk", count: count((s) => !!splunkOf(s)) },
             { key: "nofiles", label: "Files not readable", count: count((s) => accessOf(s, filesOf(s)).files.tone !== "ok"), tone: "unk" },
             { key: "nocmd", label: "No command route", count: count((s) => accessOf(s, filesOf(s)).commands.tone !== "ok"), tone: "unk" },
-            ...(showCustomer ? [{ key: "shared", label: "Shared", count: count((s) => !s.customer_id) }] : []),
+            ...(showCustomer ? [{ key: "shared", label: "Shared", count: count((s) => ownerOf(s) === "Shared") }, { key: "internal", label: "Internal", count: count((s) => !s.customer_id && ownerOf(s) !== "Shared") }] : []),
           ]}
         />
         <Input type="search" aria-label="Search servers" placeholder="Search name, address, instance" className="ml-auto h-8 w-60" value={term} onChange={(e) => setTerm(e.target.value)} />
         <div role="group" aria-label="Layout" className="inline-flex h-8 rounded-md border p-0.5">
-          <button type="button" aria-pressed={!compact} onClick={() => setCompact(false)} title="Cards" className={cn("grid w-8 place-items-center rounded text-muted-foreground hover:text-foreground", !compact && "bg-accent text-foreground")}><LayoutGrid className="size-4" /><span className="sr-only">Cards</span></button>
-          <button type="button" aria-pressed={compact} onClick={() => setCompact(true)} title="Compact list" className={cn("grid w-8 place-items-center rounded text-muted-foreground hover:text-foreground", compact && "bg-accent text-foreground")}><Rows3 className="size-4" /><span className="sr-only">Compact list</span></button>
+          <button type="button" aria-pressed={!compact} onClick={() => setCompact(false)} title="Cards" className="ox-seg h-full w-8 justify-center px-0"><LayoutGrid className="size-4" /><span className="sr-only">Cards</span></button>
+          <button type="button" aria-pressed={compact} onClick={() => setCompact(true)} title="Compact list" className="ox-seg h-full w-8 justify-center px-0"><Rows3 className="size-4" /><span className="sr-only">Compact list</span></button>
         </div>
       </div>
       {list.length === 0 && <p className="text-sm text-muted-foreground">No server matches.</p>}
@@ -215,6 +216,8 @@ export function ServersPage() {
   // The header's customer filters the list: that customer's servers and the shared ones.
   const inScope = useInScope();
   const list = (servers.data ?? []).filter((s) => inScope(s.customer_id));
+  const noFiles = list.filter((s) => accessOf(s, filesOf(s)).files.tone !== "ok").length;
+  const noCmd = list.filter((s) => accessOf(s, filesOf(s)).commands.tone !== "ok").length;
   return (
     <V3Page>
       <PageHeader
@@ -231,7 +234,17 @@ export function ServersPage() {
         </EmptyNote>
       )}
       {ready && list.length > 0 && (
-        <ServerCards rows={list} splunkOf={splunkOf} filesOf={filesOf} showCustomer from={FROM_SERVER_LIST} />
+        <>
+          <StatStrip
+            items={[
+              { label: "Customers served", value: new Set(list.filter((s) => s.customer_id).map((s) => s.customer_id)).size, note: `${list.filter((s) => s.customer_id).length} servers of their own` },
+              { label: "Shared and internal", value: list.filter((s) => !s.customer_id).length, note: "never counted as one customer's" },
+              { label: "Files not readable", value: noFiles, tone: noFiles ? "unk" : "ok", note: "no reader, or not for your role" },
+              { label: "No command route", value: noCmd, tone: noCmd ? "unk" : "ok", note: "a separate set-up from reading files" },
+            ]}
+          />
+          <ServerCards rows={list} splunkOf={splunkOf} filesOf={filesOf} showCustomer from={FROM_SERVER_LIST} />
+        </>
       )}
     </V3Page>
   );

@@ -93,7 +93,8 @@ export function CustomersPage() {
   const [sort, setSort] = useState<SortKey>("worst");
   const matrix = (id: string) => ov.data?.matrix.find((x) => x.id === id) ?? null;
   // A table by default (one row per customer, every area side by side); cards are one click away.
-  const view = layout ?? "cards"; // the owner prefers cards; the table is one click away
+  // The owner prefers cards; past 24 customers the table keeps the portfolio on a screen or two (Part 5).
+  const view = layout ?? ((rows?.length ?? 0) > 24 ? "table" : "cards");
   const q = text.trim().toLowerCase();
   const list = (rows ?? [])
     .filter((r) => state === "all" || (r.overall ?? "unknown") === state)
@@ -195,10 +196,7 @@ export function CustomersPage() {
                     type="button"
                     aria-pressed={view === k}
                     onClick={() => setLayout(k)}
-                    className={cn(
-                      "rounded px-2.5 text-xs text-muted-foreground",
-                      view === k && "bg-accent text-foreground",
-                    )}
+                    className="ox-seg h-full px-2.5 text-xs"
                   >
                     {k === "cards" ? "Cards" : "Table"}
                   </button>
@@ -479,8 +477,24 @@ export function CustomerPage() {
   const section = kind ? "environment" : sec;
   const canEdit = useCanEdit();
   const customer = useLoad(() => api.get<CustomerRecord>(`/customers/${id}`), [id]);
-  // With a resource open, the resource names the trail (customer › Environment › resource).
-  useCrumb(rid ? false : customer.data?.id === id ? customer.data.name : null);
+  // The trail names the customer, then the section and view you are in (Part 5); with a resource open, the resource
+  // names the trail itself (customer › Environment › resource).
+  const [crumbParams] = useSearchParams();
+  const sectionLabel = SECTIONS.find(([k]) => k === section)?.[1];
+  const modeLabel = MODES[section]?.find(([k]) => k === (crumbParams.get("mode") ?? ""))?.[1];
+  const named = customer.data?.id === id ? customer.data.name : null;
+  useCrumb(
+    rid
+      ? false
+      : !named
+        ? null
+        : !section || !sectionLabel
+          ? named
+          : [
+              { label: named, to: `/customers/${id}` },
+              ...(crumbParams.get("mode") && modeLabel ? [{ label: sectionLabel, to: `/customers/${id}/${section}` }, { label: modeLabel }] : [{ label: sectionLabel }]),
+            ],
+  );
   const [params] = useSearchParams();
   const navigate = useNavigate();
   const { rows: all, reload: reloadPortfolio } = usePortfolio();

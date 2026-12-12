@@ -224,7 +224,7 @@ function AllowanceDetail({ a, customer, onEdit }: { a: LicenceAllowance; custome
           action={
             <div role="group" aria-label="Days shown" className="flex h-8 rounded-md border p-0.5">
               {([7, 30] as const).map((k) => (
-                <button key={k} type="button" aria-pressed={span === k} onClick={() => setSpan(k)} className={cn("rounded px-2.5 text-xs text-muted-foreground", span === k && "bg-accent text-foreground")}>
+                <button key={k} type="button" aria-pressed={span === k} onClick={() => setSpan(k)} className="ox-seg h-full px-2.5 text-xs">
                   {k} d
                 </button>
               ))}

@@ -14,9 +14,46 @@ breadcrumbs (`crumbsFor`), search (`searchPages`) and old addresses (`REDIRECTS`
 
 If this file and `nav.ts` disagree, `nav.ts` is right, and you update this file in the same change.
 
+## 00. Final improvements part 5 (12 Dec 2026): Customers is the one portfolio workspace
+
+**This section is the current structure.** It revises part 4 (§0) on two points: the Services section is gone, and a
+customer's own server or Splunk is again inside that customer, now at one address with its own breadcrumb.
+
+**Sidebar:** Workspace Home · Customers · Search — Problems Queue · Situations & maintenance — Infrastructure Cloud ·
+Fleet map · Recovery & Portability — Changes Change history — Automation Workflows — Reporting Reports — Settings.
+
+**Customers' tab row (`nav.ts` `tabRow`), fleet summaries across every customer:** Customers · Servers · Splunk
+(Environments, Server performance, Scheduled searches, Forwarders) · Telemetry (Overview, Volume & quality, Blind spots) ·
+Ingestion & licence (All customers, Capacity warnings) · Baselines. They summarise, compare and filter; they never hold
+a customer's detail.
+
+| From the summary | Opens (the same page as from the customer) |
+|---|---|
+| Ingestion & licence, Capacity warnings | `/customers/:id/telemetry?mode=ingestion` |
+| Telemetry · its Matrix / History / Delivery buttons | `/customers/:id/telemetry[?mode=matrix\|history\|delivery]` |
+| Volume & quality · Blind spots · Baselines | `/customers/:id/telemetry?mode=volume\|blindspots\|baselines` |
+| Servers | `/customers/:id/environment/server/:rid?tab=files\|logs\|activity` |
+| Splunk | `/customers/:id/environment/splunk/:rid?tab=performance\|health\|control\|diagnostics\|config` |
+| Server performance, Scheduled searches, Forwarders (customer name) | `/customers/:id/environment` |
+
+- **Whose resource decides its address, never the path taken.** A customer's: inside the customer. Shared, internal or
+  unassigned: `/servers/:id`, `/splunk/:id`, under the matching summary. `/servers/:id` and `/splunk/:id` of a customer's
+  resource forward to the customer; a resource opened under the wrong customer goes to its real home.
+- One implementation each: `ServerWorkspace` and `SplunkWorkspace` (`inCustomer` only changes the frame and the row style).
+- Breadcrumb: Customers › Aster Finance › Environment › aster-splunk; Customers › Aster Finance › Telemetry › Ingestion
+  & licence. A link from a summary carries "Back to Ingestion & licence · all customers".
+- The header's customer narrows a summary; it never moves you into a customer. On Ingestion it no longer draws a reduced
+  copy of the customer's page. Customers without an approved allowance are listed; no recent reading is unknown, never
+  "within allowance" (`ingestion-status.ts`).
+- Above 24 customers or Splunks the lists start as a table.
+
+**Selected tab:** one look, from tokens `--nav-active-line`, `--nav-active-bg`, `--nav-active-fg` (`app.css`): the sidebar,
+`.ox-tab` (a page's one primary row) and `.ox-seg` (secondary rows and small switches). Drawn by `LinkTabs`; a hand-made
+`role="tab"` group uses the same class. Don't style a selected tab in a page.
+
 ## 0. Final improvements part 4 (12 Dec 2026): one workspace per resource
 
-This section is the current structure. The older sections below are history where they differ (the sidebar in §2b, the
+Revised by §00 where they differ (the Services section, where a customer's server and Splunk open). The older sections below are history where they differ (the sidebar in §2b, the
 Customers tab row, "a customer's server opens inside the customer").
 
 ### What was wrong (audit of the running platform)

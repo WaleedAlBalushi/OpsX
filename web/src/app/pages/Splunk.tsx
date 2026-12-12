@@ -80,7 +80,7 @@ export function EnvironmentsPage() {
   const [mode, setMode] = useState<"cards" | "table" | null>(null);
   const [filter, setFilter] = useState<"all" | "attention" | "unreachable">("all");
   const [text, setText] = useState("");
-  const shown = mode ?? "cards"; // cards by default (owner); the table is one click away
+  const shown = mode ?? (list.length > 24 ? "table" : "cards"); // cards by default (owner); a table for a large fleet
   const bad = list.filter((e) => rank(e) < 4).length;
   const unreachable = list.filter((e) => !e.reachable).length;
   const appWarn = list.filter((e) => e.reachable && e.health !== "healthy").length;
@@ -128,7 +128,7 @@ export function EnvironmentsPage() {
             <Input type="search" aria-label="Find an environment" placeholder="Find environment or customer" className="h-9 min-w-60 flex-1" value={text} onChange={(e) => setText(e.target.value)} />
             <div role="group" aria-label="Layout" className="flex h-9 rounded-md border p-0.5">
               {(["cards", "table"] as const).map((m) => (
-                <button key={m} type="button" aria-pressed={shown === m} aria-label={m === "cards" ? "Cards" : "Table"} title={m === "cards" ? "Cards" : "Table"} onClick={() => setMode(m)} className={cn("rounded px-2 text-muted-foreground transition-colors hover:text-foreground", shown === m && "bg-accent text-foreground")}>
+                <button key={m} type="button" aria-pressed={shown === m} aria-label={m === "cards" ? "Cards" : "Table"} title={m === "cards" ? "Cards" : "Table"} onClick={() => setMode(m)} className="ox-seg h-full w-8 justify-center px-0">
                   {m === "cards" ? <LayoutGrid className="size-4" /> : <Rows3 className="size-4" />}
                 </button>
               ))}
@@ -638,7 +638,7 @@ function Seg<T extends string>({ label, value, onChange, options }: { label: str
   return (
     <div role="group" aria-label={label} className="flex h-8 rounded-md border p-0.5">
       {options.map(([k, l]) => (
-        <button key={k} type="button" aria-pressed={value === k} onClick={() => onChange(k)} className={cn("rounded px-2.5 text-xs text-muted-foreground transition-colors duration-(--dur-1) hover:text-foreground", value === k && "bg-accent text-foreground")}>
+        <button key={k} type="button" aria-pressed={value === k} onClick={() => onChange(k)} className="ox-seg h-full px-2.5 text-xs">
           {l}
         </button>
       ))}

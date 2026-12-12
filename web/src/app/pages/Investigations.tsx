@@ -146,7 +146,7 @@ export function AlarmsPage() {
                   type="button"
                   aria-pressed={state === s}
                   onClick={() => setState(s)}
-                  className={cn("rounded px-3 text-sm text-muted-foreground transition-colors duration-(--dur-1) hover:text-foreground", state === s && "bg-accent text-foreground")}
+                  className="ox-seg h-full"
                 >
                   {STATE_LABEL[s]}{" "}
                   <span className="tabular-nums" title={count(s) > counted(s) ? `${counted(s)} counted, plus ${count(s) - counted(s)} shared or AWS listed but not counted` : undefined}>

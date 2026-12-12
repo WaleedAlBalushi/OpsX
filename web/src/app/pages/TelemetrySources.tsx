@@ -298,7 +298,7 @@ export function TelemetrySourcesPage() {
               <div className="flex justify-end">
                 <div role="group" aria-label="Layout" className="flex h-8 rounded-md border p-0.5">
                   {(["cards", "table"] as const).map((k) => (
-                    <button key={k} type="button" aria-pressed={view2 === k} onClick={() => setLayout(k)} className={cn("rounded px-2.5 text-xs text-muted-foreground", view2 === k && "bg-accent text-foreground")}>
+                    <button key={k} type="button" aria-pressed={view2 === k} onClick={() => setLayout(k)} className="ox-seg h-full px-2.5 text-xs">
                       {k === "cards" ? "Cards" : "Table"}
                     </button>
                   ))}
