@@ -1,0 +1,22 @@
+%% Purpose: who does what in a backup. OpsX directs; the data goes straight from the server to S3.
+flowchart TB
+  subgraph opsx["OpsX"]
+    sel["Selection and schedules"]
+    plan["Planner: what exactly,<br/>deterministic"]
+    job["Signed plan + sealed session"]
+    ver["Verification and upkeep"]
+  end
+  subgraph srv["Customer server"]
+    agent["opsx-recover<br/>checks the signature"]
+    dump["Consistent dumps<br/>pg_dump, mysqldump, splunk backup"]
+    files["Folders and settings"]
+    restic["Restic: split, deduplicate,<br/>compress, encrypt"]
+  end
+  subgraph s3["S3 bucket · versioned, not public"]
+    repo[("repos/customer/server/application")]
+    esc["escrow/customer/server/application.age"]
+  end
+  sel --> plan --> job -->|"SSM or SSH: no data, only ciphertext"| agent
+  agent --> dump & files --> restic -->|"TLS, one-hour writer session"| repo
+  opsx -->|"password for the recovery keys"| esc
+  ver <-->|"reader session: read back, compare"| repo

@@ -1,0 +1,21 @@
+%% Purpose: the roles the connection command creates and who may assume each.
+flowchart LR
+  inst["OpsX server's<br/>instance role"]
+  subgraph acc["Connected account · CloudFormation stacks"]
+    mon["Monitoring role<br/>read-only, generated from the collectors"]
+    bill["Billing role<br/>Cost Explorer, Budgets"]
+    chg["Change role per tier<br/>routine, modify, build"]
+    dep["Deploy role<br/>used by CloudFormation only"]
+    ssm["SSM documents OpsX-*<br/>fixed content"]
+  end
+  subgraph bk["Backup account · stack OpsX-Backup-Storage"]
+    w["Writer: one application's folder,<br/>no delete"]
+    r["Reader: one application's folder"]
+    m["Maintainer: init, prune, check"]
+  end
+  inst -->|"AssumeRole + external id"| mon & bill
+  inst ==>|"operator only"| chg
+  chg -->|"iam:PassRole"| dep
+  mon -->|"SendCommand on tagged instances"| ssm
+  inst -->|"AssumeRole + customer and server tags"| w & r
+  inst -->|"AssumeRole"| m

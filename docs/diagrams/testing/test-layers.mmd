@@ -1,0 +1,10 @@
+%% Purpose: which test proves what, from fastest to closest to reality.
+flowchart TB
+  u["Unit tests, vitest<br/>rules without database or network"]
+  t["Types, unused code<br/>tsc strict"]
+  a["Agent tests, bash and Python<br/>the real programs on a throwaway system"]
+  s["Smoke test<br/>whole stack from empty, over the API"]
+  f["Recovery flow test<br/>agent, MinIO, Restic, OpsX"]
+  b["Page comparison<br/>every page in a real browser, on fixtures"]
+  l["Lab<br/>real Splunk and AWS, by the owner"]
+  t --> u --> a --> s --> f --> b --> l

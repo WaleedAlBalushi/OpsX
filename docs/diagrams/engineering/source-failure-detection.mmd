@@ -1,0 +1,28 @@
+%% Purpose: one silence check, from the search to the verdict.
+flowchart TB
+  q["| tstats max(_time)<br/>for the index, host or log type"]
+  a{"Did Splunk answer?"}
+  n{"Any event in 24 h?"}
+  l{"Newest event older<br/>than the limit?"}
+  t{"Older than the<br/>Late threshold?"}
+  unk["Unknown<br/>evidence: integration failed.<br/>Never Broken"]
+  brk["Broken<br/>not reporting"]
+  deg["Degraded<br/>Late: on screen only"]
+  ok["Healthy<br/>evidence: fresh"]
+  q --> a
+  a -->|"no"| unk
+  a -->|"yes"| n
+  n -->|"no"| brk
+  n -->|"yes"| l
+  l -->|"yes"| brk
+  l -->|"no"| t
+  t -->|"yes"| deg
+  t -->|"no"| ok
+  classDef bad fill:#fdeceb,stroke:#b42318
+  classDef warn fill:#fff8e6,stroke:#e0b54a
+  classDef good fill:#e6f3f2,stroke:#0b7a75
+  classDef q fill:#f5f7fb,stroke:#8f9bb3,stroke-dasharray:4 3
+  class brk bad
+  class deg warn
+  class ok good
+  class unk q

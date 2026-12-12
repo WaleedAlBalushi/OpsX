@@ -1,0 +1,22 @@
+%% Purpose: how one host and log type becomes an expectation, or deliberately doesn't.
+flowchart TB
+  h["14 days of hourly counts<br/>for one host + log type"]
+  d{"Seen on fewer<br/>than 2 days?"}
+  s{"Events in at least<br/>95% of hours?"}
+  r{"On 85% of days, regular gaps<br/>of 2 h or more?"}
+  m{"Events in 30% of hours<br/>and on 70% of days?"}
+  learn["Learning<br/>no proposal"]
+  steady["Steady<br/>the level's limit, Late from its own rhythm"]
+  batch["Regular batch<br/>1.5 × longest gap + 1 h, at most 24 h"]
+  mostly["Mostly steady<br/>longest pause + 25%, at least 1 h, at most 96 h"]
+  event["Event-driven<br/>silence proves nothing: never a limit"]
+  prop(["Proposed for a person to approve.<br/>Provisional until 7 days are seen"])
+  h --> d
+  d -->|"yes"| learn
+  d -->|"no"| s
+  s -->|"yes"| steady --> prop
+  s -->|"no"| r
+  r -->|"yes"| batch --> prop
+  r -->|"no"| m
+  m -->|"yes"| mostly --> prop
+  m -->|"no"| event

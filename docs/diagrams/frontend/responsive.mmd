@@ -1,0 +1,8 @@
+%% Purpose: what changes with the width of the window.
+flowchart LR
+  w1["1280 px and more<br/>sidebar open, side panel beside the list"]
+  w2["768 to 1279 px<br/>figures wrap, wide rows drop columns,<br/>tables scroll inside their own box"]
+  w3["Below 768 px<br/>sidebar as a drawer, one column,<br/>tab rows scroll sideways"]
+  rule["The page itself never scrolls sideways"]
+  w1 --> w2 --> w3
+  rule -.- w2

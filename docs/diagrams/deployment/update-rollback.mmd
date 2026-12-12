@@ -1,0 +1,16 @@
+%% Purpose: updating without losing anything, and going back.
+flowchart TB
+  b["cli/opsxctl backup"]
+  p["git fetch, check out<br/>the new tag"]
+  s["cli/opsxctl start<br/>both images built before anything stops"]
+  m{"migrate ok?"}
+  h{"doctor healthy?"}
+  ok(["Done"])
+  r["Check out the previous tag,<br/>cli/opsxctl start"]
+  db["Only if data is damaged:<br/>pg_restore the dump"]
+  b --> p --> s --> m
+  m -->|"yes"| h
+  m -->|"no: rolled back by itself"| r
+  h -->|"yes"| ok
+  h -->|"no"| r
+  r -.-> db

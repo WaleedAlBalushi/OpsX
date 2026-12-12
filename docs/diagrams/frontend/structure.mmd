@@ -1,0 +1,19 @@
+%% Purpose: the layers of the web app and which may use which.
+flowchart TB
+  main["main.tsx<br/>routes, sign-in gate"]
+  shell["app/AppShell.tsx<br/>sidebar, header, context bar"]
+  nav["app/nav.ts<br/>the one navigation registry"]
+  pages["app/pages/*<br/>one file per workspace"]
+  kit["Design system: page, workspace, status,<br/>table, matrix, charts, panel"]
+  old["pages/*, console/*<br/>first-generation parts still embedded"]
+  report["app/report/*<br/>reads a page into a document"]
+  state["State: auth, scope, portfolio,<br/>problems-context"]
+  api["api.ts<br/>fetch, errors, change note"]
+  ui["components/ui<br/>Radix base components"]
+  main --> shell --> pages
+  nav --> shell & main
+  pages --> kit --> ui
+  pages --> old
+  pages --> state --> api
+  report --> pages
+  shell --> report

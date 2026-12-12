@@ -1,0 +1,19 @@
+%% Purpose: an automatic investigation, from the problem to its conclusion.
+sequenceDiagram
+  autonumber
+  participant W as Worker (runner)
+  participant P as Playbook
+  participant S as Customer Splunk
+  participant D as Database
+  actor E as Engineer
+  W->>D: problem opened or got worse
+  W->>P: choosePlaybook(kind)
+  loop every step of the playbook
+    P->>S: one read-only search or REST read
+    S-->>P: answer, or why there is none
+    P->>P: step result: ok, finding, or unknown
+  end
+  P->>P: pure function draws the conclusion
+  P->>D: steps with their searches, probable cause, ruled out, next checks
+  E->>D: opens the problem
+  Note over E,D: the cause stays a hypothesis until a person confirms it after recovery

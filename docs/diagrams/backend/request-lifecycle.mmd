@@ -1,0 +1,27 @@
+%% Purpose: what happens to one request, and where it can be refused.
+sequenceDiagram
+  autonumber
+  actor U as Browser
+  participant N as nginx (web)
+  participant G as AuthGuard
+  participant R as ChangeRecorder
+  participant H as Controller
+  participant D as PostgreSQL
+  U->>N: POST /api/… with cookie and X-OpsX-Request: 1
+  N->>G: proxied
+  alt write without the header
+    G-->>U: 403 Missing request header
+  end
+  G->>D: session by SHA-256 of the cookie, then the user
+  alt no session, expired or disabled
+    G-->>U: 401 Sign in required
+  else temporary password, wrong role, or customer not in scope
+    G-->>U: 403 with the reason
+  end
+  G->>R: request with user, role, customer scope
+  R->>H: handler runs
+  H->>H: validate.ts checks every field
+  H->>D: change and audit entry
+  H-->>R: result or error
+  R->>D: writes a generic audit entry only if the handler wrote none
+  R-->>U: JSON, and X-OpsX-Change with the audit id

@@ -1,0 +1,17 @@
+%% Purpose: the states of a problem. Acknowledged is not recovered.
+stateDiagram-v2
+  state "Open" as open
+  state "Acknowledged" as ack
+  state "Recovering" as rec
+  state "Closed: verified recovery" as closed
+  state "Closed: no longer watched" as nowatch
+  [*] --> open: first result that isn't Healthy
+  open --> ack: a person takes it
+  open --> rec: one healthy check
+  ack --> rec: one healthy check
+  rec --> open: not healthy again
+  rec --> closed: 3 healthy in a row (12 for Splunk health and other platform conditions)
+  open --> nowatch: check removed or customer paused
+  closed --> [*]
+  nowatch --> [*]
+  note right of nowatch: never called a recovery

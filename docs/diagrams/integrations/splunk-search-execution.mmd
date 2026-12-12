@@ -1,0 +1,22 @@
+%% Purpose: what a person's search goes through before and while it runs.
+sequenceDiagram
+  autonumber
+  actor E as Engineer
+  participant A as Search Studio API
+  participant S as Splunk
+  participant D as Database
+  E->>A: SPL, parameters, window, Splunks (at most 10)
+  A->>A: each {{parameter}} checked and quoted
+  A->>S: read this Splunk's own macros
+  A->>A: expand macros (depth 10), then check every command
+  alt a command isn't on the allow-list, or too heavy for the role
+    A-->>E: refused, with the command named
+  end
+  A->>D: spl_runs row per Splunk (at most 2 running each)
+  A->>S: asynchronous job: 120 s, 5,000 rows
+  loop every 1.5 s
+    A->>S: job state
+  end
+  S-->>A: results
+  A->>D: rows up to 1 MB, kept 7 days, SPL hash
+  A-->>E: one result per Splunk, never mixed

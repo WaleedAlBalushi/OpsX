@@ -17,8 +17,8 @@ delivering what we promised — and what evidence proves it?"**
 - Acknowledged ≠ recovered. Recovery needs fresh evidence.
 - No AI decides health. AI may draft, never decide.
 
-## v2 build rules
-- v1 lives only in git tag `v1-prototype`; everything in the tree is v2. One branch: `main`.
+## Build rules
+- One branch: `main`. Earlier generations live only in archive tags (`docs/HISTORY.md`).
 - **No fake data in the product.** Fake data lives only in tests (`test/fixtures/`).
 - Every page needs: empty, loading, error, stale and "not connected" states.
 - Production-ready from day 1: auth + roles + audit log (no MFA for now, owner's decision: ADR-0017), encrypted secrets.
@@ -31,7 +31,7 @@ delivering what we promised — and what evidence proves it?"**
 - Never commit, push or open a PR unless you say so.
 - Never reset Splunk data, Docker volumes, BOTSv3 or lab queues.
 - Ask before deleting or overwriting anything.
-- Team workflow: [TBD — branches, tickets, reviews, who approves merges]
+- Team workflow: short branch from `main`, checks, pull request, review by another person (`CONTRIBUTING.md`).
 
 ## Skills — use at the right moment only
 
@@ -62,10 +62,10 @@ delivering what we promised — and what evidence proves it?"**
 | `opsx-assurance-check` | Adding a check or changing how status is decided |
 | `opsx-ui-page` | Building or changing any page |
 | `opsx-migration` | Any database change |
-| `opsx-install-cli` | `install.sh` or `opsxctl` work |
-| `opsx-release` | Versioning, images, upgrade/rollback |
+| `opsx-install-cli` | `opsxctl`, compose or connection command work |
+| `opsx-release` | Versioning, checks, tag |
 
-If two skills fit, use the OpsX one first. Each recipe in `docs/CODE_MAP.md` §5 names the skill for that step.
+If two skills fit, use the OpsX one first. The recipes in `docs/CODE_MAP.md` name the skill for a step.
 
 ## Commands
 ```bash
@@ -76,11 +76,8 @@ deploy/smoke-test.sh                       # end-to-end on a throwaway stack
 ```
 - Layout: `server/` (NestJS API + worker, `migrations/*.sql`), `web/` (React), `cli/opsxctl`, `deploy/`, `docs/`.
 - Every route is denied unless marked `@Public()`; writes need header `X-OpsX-Request: 1`; use `@Roles()` for permissions.
-- A milestone is not done until its docs are written (`docs/progress/`, `docs/runbooks/`).
+- Work is not done until its docs are right: the area's guide, `CHANGELOG.md`, the generated references, `node docs/tools/check.mjs`.
 
 ## Where to change things (read this before searching)
-**Open [`docs/CODE_MAP.md`](docs/CODE_MAP.md) first.** §0 says which section and which one doc fit the task; §2–§4 give
-URL → page → API → server file; §5 has step-by-step recipes. Search the repo only if the map doesn't answer, and update
-the map in the same commit when a file is added or moved.
-
-After a change: see CODE_MAP §5.9 (definition of done, history row, roadmap).
+**Open [`docs/CODE_MAP.md`](docs/CODE_MAP.md) first:** task → files → the one guide to read, and step-by-step recipes.
+Search the repo only if it doesn't answer.

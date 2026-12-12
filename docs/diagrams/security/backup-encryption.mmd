@@ -1,0 +1,19 @@
+%% Purpose: the keys of a backup: who can read it, and how it opens without OpsX.
+flowchart TB
+  subgraph owner["Recovery key owner, offline"]
+    priv["age private key<br/>AGE-SECRET-KEY-…"]
+  end
+  subgraph opsx["OpsX"]
+    pub["age public key"]
+    pw["Random password<br/>per repository, sealed"]
+    pwfile["Encrypts the password<br/>to every active public key"]
+  end
+  subgraph s3["S3 bucket, versioned"]
+    esc["escrow/…/application.age"]
+    repo[("Restic repository<br/>AES-256, authenticated")]
+  end
+  server["Agent on the server<br/>encrypts before upload"]
+  pub --> pwfile
+  pw --> pwfile --> esc
+  pw -->|"sealed to the agent's key, one job"| server --> repo
+  priv -.->|"opens"| esc -.->|"gives the password"| repo

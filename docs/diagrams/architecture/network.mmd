@@ -1,0 +1,25 @@
+%% Purpose: ports and directions for a network or firewall review. Nothing connects to OpsX from a customer network.
+flowchart TB
+  pc(["Engineer's computer"])
+  subgraph opsxnet["OpsX server"]
+    tunnel["SSH or SSM tunnel"]
+    nginx["web 127.0.0.1:5180"]
+    inner["api 3100 · db 5432<br/>inside the Docker network"]
+  end
+  subgraph cust["Customer network or VPC"]
+    s8089["Splunk management<br/>TCP 8089"]
+    ssh["sshd TCP 22"]
+    lo["127.0.0.1:8089 on the server<br/>reached through the same SSH"]
+  end
+  subgraph public["Internet or VPC endpoints"]
+    aws443["AWS endpoints<br/>TCP 443"]
+    mail["Mail server<br/>587, 465 or 443"]
+    gh["GitHub<br/>signed connection files"]
+  end
+  pc -->|"22 or SSM"| tunnel --> nginx --> inner
+  inner -->|"TLS, pinned fingerprint"| s8089
+  inner -->|"host key pinned"| ssh --> lo
+  inner -->|"TLS"| aws443
+  inner -->|"TLS"| mail
+  cust -->|"443, only while a person runs the connection command"| gh
+  cust -->|"443, backups"| aws443

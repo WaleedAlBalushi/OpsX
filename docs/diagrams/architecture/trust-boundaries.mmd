@@ -1,0 +1,31 @@
+%% Purpose: where trust changes, and the control at each crossing.
+flowchart TB
+  subgraph b1["Boundary 1 · the person's browser"]
+    br["Browser<br/>HttpOnly cookie, no token in scripts"]
+  end
+  subgraph b2["Boundary 2 · the OpsX server"]
+    guard["Global guard<br/>deny by default, CSRF header, role, customer scope"]
+    app["API and processes"]
+    sealed[("Database<br/>secrets sealed")]
+    key["Master key<br/>deploy/.env, not in the database"]
+  end
+  subgraph b3["Boundary 3 · a customer's server"]
+    fixed["Fixed program<br/>checks paths, hides secrets, drops rights"]
+    data["Files, Splunk, data"]
+  end
+  subgraph b4["Boundary 4 · AWS"]
+    read["Monitoring role<br/>Describe, List, Get"]
+    change["Change role<br/>catalogued actions, one tier"]
+    bucket[("Backup bucket<br/>ciphertext only")]
+  end
+  subgraph b5["Boundary 5 · offline"]
+    recovery["Recovery key owner<br/>the only private key"]
+  end
+  br -->|"session, X-OpsX-Request: 1"| guard --> app
+  app --> sealed
+  key -.-> app
+  app -->|"one verb, one argument"| fixed --> data
+  app -->|"instance role or AssumeRole"| read
+  app -->|"operator only, after approval"| change
+  data -->|"encrypted on the server"| bucket
+  recovery -.->|"opens the escrowed passwords"| bucket

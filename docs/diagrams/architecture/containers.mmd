@@ -1,0 +1,27 @@
+%% Purpose: the containers of one installation, what each runs, and which volumes hold state.
+flowchart TB
+  browser(["Browser<br/>or opsxctl"])
+  subgraph host["One server · docker compose project opsx-v2"]
+    web["web<br/>nginx 1.27, built React app<br/>127.0.0.1:5180 → 8080"]
+    api["api<br/>dist/main.js, port 3100<br/>REST API under /api"]
+    worker["worker<br/>dist/worker.js<br/>checks, situations, discovery"]
+    runner["workflow-runner<br/>dist/workflow-runner.js<br/>1 CPU, 512 MB"]
+    collector["aws-collector<br/>dist/aws-collector.js<br/>0.5 CPU, 384 MB"]
+    operator["operator<br/>dist/operator.js<br/>0.5 CPU, 256 MB"]
+    migrate["migrate<br/>runs once, then exits"]
+    db[("db<br/>PostgreSQL 17<br/>127.0.0.1:5440 → 5432")]
+    vdb[("volume db_data<br/>all state")]
+    vrec[("volume recovery_store<br/>older packages, work files")]
+    env["deploy/.env<br/>mode 600: database password,<br/>master key, setup token"]
+  end
+  browser -->|"HTTP"| web
+  web -->|"/api proxied"| api
+  api & worker & runner & collector & operator -->|"SQL"| db
+  migrate -->|"applies server/migrations/*.sql"| db
+  db --- vdb
+  api & worker --- vrec
+  env -.->|"environment variables"| api
+  classDef change fill:#fdeceb,stroke:#b42318,color:#131c2e
+  classDef once fill:#f5f7fb,stroke:#8f9bb3,stroke-dasharray:4 3
+  class operator change
+  class migrate once

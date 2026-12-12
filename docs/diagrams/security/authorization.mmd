@@ -1,0 +1,43 @@
+%% Purpose: the checks between a request and its handler, in order.
+flowchart TB
+  r(["Request"])
+  w{"Write method?"}
+  h{"X-OpsX-Request: 1?"}
+  p{"Route marked @Public?"}
+  s{"Valid session,<br/>user not disabled?"}
+  t{"Temporary password<br/>still set?"}
+  ro{"Role in @Roles?"}
+  sc{"Account limited<br/>to some customers?"}
+  d{"Route declared<br/>@CustomerScope?"}
+  own{"Customer in the<br/>person's list?"}
+  ok(["Handler runs"])
+  no1["403 Missing request header"]
+  no2["401 Sign in required"]
+  no3["403 Finish signing in first"]
+  no4["403 Your role does not allow this"]
+  no5["403 Not available to limited accounts"]
+  no6["403 Your account doesn't include this customer"]
+  r --> w
+  w -->|"yes"| h
+  w -->|"no"| p
+  h -->|"no"| no1
+  h -->|"yes"| p
+  p -->|"yes"| ok
+  p -->|"no"| s
+  s -->|"no"| no2
+  s -->|"yes"| t
+  t -->|"yes, and not @AnyStage"| no3
+  t -->|"no"| ro
+  ro -->|"no"| no4
+  ro -->|"yes, or no roles named"| sc
+  sc -->|"no"| ok
+  sc -->|"yes"| d
+  d -->|"no: fails closed"| no5
+  d -->|"global or filtered"| ok
+  d -->|"a route parameter"| own
+  own -->|"no"| no6
+  own -->|"yes"| ok
+  classDef stop fill:#fdeceb,stroke:#b42318
+  classDef go fill:#e6f3f2,stroke:#0b7a75
+  class no1,no2,no3,no4,no5,no6 stop
+  class ok go

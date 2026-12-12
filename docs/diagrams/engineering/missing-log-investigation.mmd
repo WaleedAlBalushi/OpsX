@@ -1,0 +1,23 @@
+%% Purpose: what the Data Pipeline playbook asks, in order, when an expected log type stops.
+flowchart TB
+  s["A log type stopped<br/>firewall · traffic logs"]
+  q1{"Does the host still send<br/>other log types?"}
+  q2{"Is the same log type missing<br/>on other hosts?"}
+  q3{"Did a new log type appear<br/>on the host after it?"}
+  q4{"Parsing warnings, blocked queues<br/>or a lost forwarder?"}
+  c1["The whole host is silent:<br/>device, agent or network"]
+  c2["A shared cause:<br/>profile, add-on or collector"]
+  c3["Possibly renamed:<br/>add-on update or parsing change"]
+  c4["Splunk or the forwarder<br/>is on the path"]
+  c5["Not visible from Splunk:<br/>check the device's log settings"]
+  o(["Probable cause, what was ruled out,<br/>the next step, and every search used"])
+  s --> q1
+  q1 -->|"no"| c1
+  q1 -->|"yes"| q2
+  q2 -->|"yes"| c2
+  q2 -->|"no"| q3
+  q3 -->|"yes"| c3
+  q3 -->|"no"| q4
+  q4 -->|"yes"| c4
+  q4 -->|"no"| c5
+  c1 & c2 & c3 & c4 & c5 --> o

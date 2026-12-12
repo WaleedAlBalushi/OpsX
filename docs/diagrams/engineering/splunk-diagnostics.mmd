@@ -1,0 +1,15 @@
+%% Purpose: turning splunkd.log into the few lines worth a look.
+flowchart TB
+  raw["_internal sourcetype=splunkd<br/>WARN, ERROR, FATAL"]
+  pat["Grouped into patterns<br/>numbers and ids removed"]
+  noise{"On the known<br/>noise list?"}
+  cls{"First seen in 24 h, or 3 ×<br/>the daily average?"}
+  fold["Folded under Known noise<br/>still visible"]
+  look["Worth a look<br/>errors always; warnings if new or rising"]
+  steady["Background, steady"]
+  mean["What the component does,<br/>and what it can harm"]
+  raw --> pat --> noise
+  noise -->|"yes"| fold
+  noise -->|"no"| cls
+  cls -->|"yes, or an error"| look --> mean
+  cls -->|"no"| steady

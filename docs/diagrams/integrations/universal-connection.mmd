@@ -1,0 +1,22 @@
+%% Purpose: Add connection: one button, one command, then everything is found and verified.
+sequenceDiagram
+  autonumber
+  actor A as Admin
+  participant O as OpsX
+  participant G as GitHub release
+  participant E as CloudShell or the server
+  participant X as AWS, server, Splunk
+  A->>O: Add connection, copy the command
+  O->>O: session with its own keys, code valid 1 hour
+  A->>E: paste the command
+  E->>G: download the signed files
+  E->>E: check SHA-256 and RSA signature before running anything
+  E->>X: look only: account, servers, Splunk, bucket
+  E-->>A: what was found, and everything it would change
+  A->>E: continue? yes
+  E->>X: roles, documents, agents, read-only Splunk user
+  E-->>O: what was made: SSM parameter, or one line the person pastes
+  loop steps: identify, configure, connect, verify
+    O->>X: checks each part itself
+  end
+  O-->>A: Connected, 5 of 5, or what needs a person

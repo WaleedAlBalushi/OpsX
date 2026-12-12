@@ -1,0 +1,15 @@
+%% Purpose: what the recovery agent finds on a server, and how unknown things are shown.
+flowchart LR
+  ag["opsx-recover discover<br/>lists and measures, changes nothing"]
+  subgraph f["Found"]
+    sys["System, disks, users, packages"]
+    app["Applications: Splunk, PostgreSQL,<br/>MySQL, Wazuh, nginx, Redis…"]
+    ct["Docker projects, containers, volumes"]
+    dirs["Folders and services"]
+  end
+  sig["Signatures: built-in<br/>and added by an admin"]
+  page["Inventory in pages,<br/>SHA-256 checked"]
+  tree["Environment tree:<br/>customer → server → item"]
+  unk["Not recognised: listed,<br/>with what is missing"]
+  ag --> f --> sig --> page --> tree
+  sig -.-> unk --> tree

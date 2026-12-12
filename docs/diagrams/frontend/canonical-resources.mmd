@@ -1,0 +1,21 @@
+%% Purpose: one address per resource, and how related resources link to each other.
+flowchart LR
+  cust["Customer"]
+  splunk["Splunk"]
+  server["Server"]
+  aws["AWS resource<br/>/aws/resource/:id"]
+  source["Data source"]
+  problem["Problem<br/>/issues/:id"]
+  sit["Situation<br/>/issues/situations/:id"]
+  app["Saved item<br/>/recovery"]
+  change["Change"]
+  cust --- splunk & server
+  server ---|"hosts"| splunk
+  server ---|"EC2 instance id"| aws
+  splunk --- source
+  source --- problem --- sit
+  sit ---|"evidence, related"| server
+  aws ---|"AWS condition"| problem
+  server --- app
+  change --- server
+  change --- problem

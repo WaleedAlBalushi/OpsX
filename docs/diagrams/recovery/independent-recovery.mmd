@@ -1,0 +1,16 @@
+%% Purpose: reading a backup with AWS and a recovery key only: no OpsX, no database, no server of ours.
+sequenceDiagram
+  autonumber
+  actor P as Person with a recovery key
+  participant C as Any Linux computer or CloudShell
+  participant S as S3 bucket
+  P->>C: AWS sign-in that may read the bucket
+  C->>S: list escrow/ and repos/
+  C->>S: get escrow/…/application.age
+  P->>C: age private key (offline copy)
+  C->>C: age --decrypt: the repository's password
+  C->>S: restic snapshots
+  S-->>C: what exists, when, from which host
+  C->>S: restic restore snapshot into an empty folder
+  S-->>C: files, restic checks every hash
+  P->>C: follow APPLICATION.md and SERVER.md in the backup

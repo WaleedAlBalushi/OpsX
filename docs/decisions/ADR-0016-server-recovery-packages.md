@@ -131,7 +131,7 @@ independently.
 
 ## Amendment 4 (8 Dec 2026, backups to S3 with Restic; owner's choices)
 
-Assessment: [`docs/rebuild/PHASE6_S3_RESTIC_ASSESSMENT.md`](../rebuild/PHASE6_S3_RESTIC_ASSESSMENT.md).
+Assessment: `docs/rebuild/PHASE6_S3_RESTIC_ASSESSMENT.md` (in the archive tag).
 
 1. **One engine: Restic** (pinned version, SHA-256 checked) does chunking, deduplication, compression, encryption,
    retention and integrity checks. OpsX's adapters still decide what to back up and how to make it consistent; the

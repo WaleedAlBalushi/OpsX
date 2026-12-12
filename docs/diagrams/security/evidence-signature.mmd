@@ -1,0 +1,19 @@
+%% Purpose: how a proof or report is signed, and how anyone checks it without OpsX.
+sequenceDiagram
+  participant O as OpsX API
+  participant K as Signing key
+  participant D as Database
+  participant V as Anyone with OpenSSL
+  O->>O: canonical(answer): keys sorted, stable JSON
+  O->>O: fingerprint = SHA-256 of that text
+  K->>K: Ed25519 key derived from the master key
+  O->>K: sign the canonical text
+  K-->>O: signature and key id
+  O->>D: store answer, fingerprint, signature, key id
+  O-->>V: signed file: text, signature, public key
+  V->>V: openssl pkeyutl -verify -rawin
+  alt one character changed
+    V-->>V: Signature Verification Failure
+  else unchanged
+    V-->>V: Signature Verified Successfully
+  end

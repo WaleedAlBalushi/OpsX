@@ -1,0 +1,18 @@
+%% Purpose: where the facts about a server's health come from, and how they meet.
+flowchart LR
+  subgraph s1["Splunk says"]
+    hr["Health report<br/>features and reasons"]
+    intr["_introspection<br/>CPU, memory, disk, processes"]
+  end
+  subgraph s2["AWS says"]
+    st["Status checks"]
+    cw["CloudWatch alarms and metrics"]
+    ct["CloudTrail and configuration changes"]
+  end
+  subgraph s3["The server says"]
+    svc["Service state, splunkd.log"]
+    fs["Filesystem use, files"]
+  end
+  match["Matched by address or EC2 instance id.<br/>No clear match: kept apart"]
+  out["One workspace per server:<br/>state, cause candidates, recent changes,<br/>each fact with its source and age"]
+  s1 & s2 & s3 --> match --> out

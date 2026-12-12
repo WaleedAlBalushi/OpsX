@@ -1,11 +1,11 @@
-# OpsX — Contributor and Coding-Agent Instructions (v2)
+# OpsX — Contributor and Coding-Agent Instructions
 
 Applies to every human and AI contributor. **Start with [`docs/CODE_MAP.md`](docs/CODE_MAP.md)**: it says which
 files and which single doc belong to your task. Read only those, plus the code you change. Don't read the whole
 repo or every doc.
 
-> v1 (prototype) is preserved in git tag `v1-prototype` only; it is not in the tree. Everything in this
-> repository is v2. `docs/progress/` notes are history; the other docs describe the current product.
+> Earlier generations are only in archive tags (`docs/HISTORY.md`); nothing of them is in the tree. Every document
+> describes the current product. Generated ones say so at the top and are never edited by hand.
 
 ## Product invariant
 
@@ -68,7 +68,7 @@ dependency context → explainable result → investigation → verified recover
 2. Say what is implemented, planned or unverified — never invent capabilities.
 3. Smallest change that solves it. Add tests with the change.
 4. Run backend build, frontend build, tests and a manual route check.
-5. Update docs that the change makes wrong.
+5. Update docs that the change makes wrong; run the generators and `node docs/tools/check.mjs` (`docs/tools/README.md`).
 6. Review the diff for secrets, generated files and lab data.
 7. Ask before committing or pushing unless explicitly authorized.
 
