@@ -32,7 +32,7 @@ import {
   type Status,
 } from "./change-lifecycle";
 
-// Change Management (docs/CHANGE_MANAGEMENT_PLAN.md). An engineer describes the change, picks the affected resources
+// Change Management (docs/automation/change-management.md). An engineer describes the change, picks the affected resources
 // from what OpsX knows and sends it; another person decides. Approval never executes anything and never mutes alerts
 // by itself: muting is an explicit choice, limited to chosen checks and the approved window. The person who did the
 // work records it; OpsX verifies only what it can check.
@@ -158,15 +158,6 @@ export async function buildReport(
   return { report: { why, impact, during, proof }, assetName };
 }
 
-type Stage =
-  | "waiting"
-  | "changes_requested"
-  | "scheduled"
-  | "window"
-  | "verifying"
-  | "closed"
-  | "rejected";
-
 const TARGET_KINDS = [
   "customer",
   "splunk_environment",
@@ -189,8 +180,6 @@ interface TargetIn {
   detail: Record<string, unknown>;
 }
 
-const isLead = (role: string) => role === "admin" || role === "soc_lead";
-
 // Resources OpsX knows, for one target kind (reuses the Workflow Studio target registry; services from the catalog).
 async function knownTargets(kind: TargetKind): Promise<TargetIn[]> {
   // Any AWS resource OpsX discovered (Stage D): one row per resource, the account's only customer when there is one.
@@ -207,8 +196,8 @@ async function knownTargets(kind: TargetKind): Promise<TargetIn[]> {
       customer_name: string | null;
     }>(
       `SELECT r.id, r.type, r.resource_id, r.name, r.state, r.region, COALESCE(a.account_id, k.name) AS account,
-         (SELECT CASE WHEN count(*) = 1 THEN min(ac.customer_id::text) END FROM aws_account_customers ac WHERE ac.account_id = a.id) AS customer_id,
-         (SELECT CASE WHEN count(*) = 1 THEN min(c.name) END FROM aws_account_customers ac JOIN customers c ON c.id = ac.customer_id WHERE ac.account_id = a.id) AS customer_name
+         (SELECT min(ac.customer_id::text) FROM aws_account_owners ac WHERE ac.account_id = a.id) AS customer_id,
+         (SELECT min(c.name) FROM aws_account_owners ac JOIN customers c ON c.id = ac.customer_id WHERE ac.account_id = a.id) AS customer_name
        FROM aws_resources r JOIN aws_accounts a ON a.id = r.account_id JOIN connections k ON k.id = a.connection_id
        WHERE r.gone_at IS NULL AND r.type NOT LIKE '%_finding' AND r.type NOT IN ('health_event', 'iam_credentials', 'aws_other')
        ORDER BY r.type, COALESCE(r.name, r.resource_id) LIMIT 1000`,
@@ -544,6 +533,7 @@ export class ChangesController {
     };
   }
 
+  // What a change can be about: customers, Splunk servers, hosts, indexes, services, AWS resources that OpsX knows.
   @Get("targets")
   async targets(@Query("kind") kind?: string) {
     if (!TARGET_KINDS.includes(kind as TargetKind))
@@ -559,6 +549,7 @@ export class ChangesController {
     );
   }
 
+  // Save change settings: retention, the address used in links, the sending mailbox.
   @Put("settings")
   @Roles("admin")
   async saveSettings(
@@ -683,6 +674,7 @@ export class ChangesController {
     res.end("\ufeff" + lines.join("\r\n"));
   }
 
+  // The approved checks that belong to the chosen targets: what alert muting can be limited to.
   @Post("checks")
   @Roles("admin", "soc_lead", "engineer")
   async checks(@Body() body: Record<string, unknown>) {
@@ -723,6 +715,7 @@ export class ChangesController {
     ).report;
   }
 
+  // Change requests by section (waiting, scheduled, decided), with counts.
   @Get()
   async list(@Query() q: Record<string, string>) {
     const st = q.status && /^[a-z_]{2,30}$/.test(q.status) ? q.status : null;
@@ -759,6 +752,7 @@ export class ChangesController {
     return { requests };
   }
 
+  // One change request with its targets, versions, events, checks and what you may do next.
   @Get(":id")
   async get(@Param("id") id: string, @Req() req: AuthedRequest) {
     const r = await one<Row & Record<string, unknown>>(
@@ -775,7 +769,7 @@ export class ChangesController {
       [uuid(id)],
     );
     if (!r) throw new NotFoundException();
-    const [targets, events, checks] = await Promise.all([
+    const [targets, events, checks, operations] = await Promise.all([
       query(
         "SELECT kind, ref, name, customer_id, customer_name, state, detail, picked_at FROM change_targets WHERE change_id = $1 ORDER BY picked_at",
         [id],
@@ -790,6 +784,12 @@ export class ChangesController {
             [r.suppress_items],
           )
         : Promise.resolve([]),
+      // Operations (AWS or Splunk, ADR-0010/0011) that name this change request as their authority.
+      query(
+        `SELECT o.id, o.number, o.action, o.target_kind, o.resource_name, o.status, o.requested_at, o.finished_at, o.error, u.name AS requester
+         FROM operations o JOIN users u ON u.id = o.requested_by WHERE o.change_ref = $1 ORDER BY o.requested_at DESC LIMIT 20`,
+        [id],
+      ),
     ]);
     const me = { id: req.auth.user.id, role: req.auth.user.role };
     const allowed = (
@@ -819,6 +819,7 @@ export class ChangesController {
       targets,
       events,
       suppressChecks: checks,
+      operations,
       allowed,
     };
   }
@@ -1070,6 +1071,7 @@ export class ChangesController {
     return { ok: true };
   }
 
+  // Add a comment to a change request's timeline.
   @Post(":id/comment")
   @Roles("admin", "soc_lead", "engineer")
   async comment(
@@ -1135,7 +1137,7 @@ export class ChangesController {
 }
 
 // One transition, in one transaction with the row locked: status, version, who, notes, side effects, event, audit.
-// Every channel (screen, email, Slack) ends here, so two decisions can never both win.
+// Every channel (screen, email) ends here, so two decisions can never both win.
 export async function transition(
   id: string,
   action: Action,

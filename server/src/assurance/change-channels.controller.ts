@@ -17,8 +17,6 @@ import type { Response } from "express";
 import { audit, clientIp } from "../audit";
 import { one, query } from "../db";
 import { AuthedRequest, Roles } from "../auth/guard";
-import { postSlack, slackUrl } from "../notify";
-import { open } from "../security/secretbox";
 import { email as emailIn, oneOf, text, uuid } from "../validate";
 import {
   account as mailAccount,
@@ -33,14 +31,13 @@ import {
 } from "./change-mail";
 import { transition } from "./changes.controller";
 
-// Approval channels (Change Management C5). The request always waits in OpsX; email and Slack only bring the approver
+// Approval channels. The request always waits in OpsX; email only brings the approver
 // to it. Email decision links are single-use, bound to one approver and one request version, expire after 72 h and
-// grant nothing alone: the page needs a signed-in OpsX session (password + MFA) as that approver, and the decision runs
+// grant nothing alone: the page needs a signed-in OpsX session as that approver, and the decision runs
 // through the same transition as the screen (row lock, status, version), so it can't be decided twice.
 
 const LINK_HOURS = 72;
 const hash = (t: string) => createHash("sha256").update(t).digest("hex");
-const ref = (n: number) => `CHG-${String(n).padStart(3, "0")}`;
 
 async function settings() {
   return (
@@ -162,7 +159,7 @@ async function senders(userId: string) {
 
 // The sender to use: the one asked for, else the request's saved one, else the organization default. A personal
 // mailbox sends only for its owner.
-async function resolveSender(
+export async function resolveSender(
   key: string | null,
   userId: string,
 ): Promise<Sender> {
@@ -233,7 +230,7 @@ function senderKey(raw: unknown): string | null {
 interface Approver {
   id: string;
   name: string;
-  email: string;
+  email: string | null;
   role: string;
   disabled: boolean;
 }
@@ -245,6 +242,8 @@ export function approverProblem(a: Approver | null, requester: string | null) {
     return `${a.name} isn't a SOC lead or admin, so can't approve.`;
   if (a.id === requester)
     return "The requester can't approve their own request.";
+  if (!a.email)
+    return `${a.name} has no email address in OpsX. They can decide in OpsX; to email them, an admin adds an address in Users & roles.`;
   return null;
 }
 const approverById = (id: string) =>
@@ -343,7 +342,7 @@ async function sendApproval(
       }
     : null;
   const m = approvalEmail(c, links, expires);
-  const to = [approver.email.toLowerCase()];
+  const to = [approver.email!.toLowerCase()]; // approverProblem refused an approver without one
   try {
     const result = await sender.send({ to, cc: [], ...m });
     await record(c, req, {
@@ -463,7 +462,7 @@ async function buildPreview(
   const approval =
     approver && !ap
       ? {
-          to: [approver.email],
+          to: [approver.email!],
           ...approvalEmail(
             c,
             sample
@@ -479,7 +478,7 @@ async function buildPreview(
         }
       : null;
   // Same split as the send: the approver gets only their own email.
-  const skip = approval ? approver!.email.toLowerCase() : "";
+  const skip = approval ? approver!.email!.toLowerCase() : "";
   const nTo = to.filter((x) => x !== skip);
   const nCc = cc.filter((x) => x !== skip && !nTo.includes(x));
   const [t, k] = nTo.length ? [nTo, nCc] : [nCc, []];
@@ -496,13 +495,6 @@ export class ChangeChannelsController {
   async status() {
     const st = await settings();
     const mail = await mailConnection(st.mail_connection_id);
-    const slack = await query<{
-      id: string;
-      name: string;
-      status: string | null;
-    }>(
-      "SELECT id, name, status::text AS status FROM connections WHERE kind = 'slack' ORDER BY name",
-    );
     return {
       publicUrl: st.public_url,
       mail: mail
@@ -514,7 +506,6 @@ export class ChangeChannelsController {
             status: mail.status,
           }
         : null,
-      slack,
     };
   }
 
@@ -607,7 +598,7 @@ export class ChangeChannelsController {
     const sender = await resolveSender(c.mail_sender, req.auth.user.id);
     const results = [];
     if (approver) results.push(await sendApproval(c, approver, sender, req));
-    const skip = approver ? approver.email.toLowerCase() : "";
+    const skip = approver ? approver.email!.toLowerCase() : "";
     const to = c.notify_to.filter((x) => x !== skip);
     const cc = c.notify_cc.filter((x) => x !== skip && !to.includes(x));
     if (to.length || cc.length)
@@ -681,68 +672,7 @@ export class ChangeChannelsController {
     return { ok: true, to: approver!.email, links: r.links };
   }
 
-  // Post the request to a configured Slack channel with a link to it in OpsX (deciding happens in OpsX).
-  @Post(":id/send/slack")
-  @Roles("admin", "soc_lead", "engineer")
-  async slack(
-    @Param("id") id: string,
-    @Body() body: Record<string, unknown>,
-    @Req() req: AuthedRequest,
-  ) {
-    const c = await mailChange(uuid(id));
-    if (!c) throw new NotFoundException();
-    if (c.status !== "requested")
-      throw new BadRequestException(
-        "Only a submitted request waiting for a decision can be sent.",
-      );
-    const k = await one<{ name: string; ciphertext: string | null }>(
-      "SELECT k.name, s.ciphertext FROM connections k LEFT JOIN secrets s ON s.id = k.secret_id WHERE k.id = $1 AND k.kind = 'slack'",
-      [uuid(String(body?.connectionId ?? ""))],
-    );
-    const url = k?.ciphertext ? slackUrl(open(k.ciphertext)) : null;
-    if (!k || !url)
-      throw new BadRequestException(
-        "Choose a Slack connection with a valid webhook.",
-      );
-    const base = (await settings()).public_url?.replace(/\/+$/, "");
-    const msg = [
-      `:clipboard: *Approval requested · ${ref(c.number)} ${c.title}*`,
-      `Type ${c.change_type ?? "—"} · risk *${c.risk ?? "—"}* · ${c.customer_name ?? "no single customer"} · ${c.targets.map((t) => t.name).join(", ") || "no resource"}`,
-      c.window_start && c.window_end
-        ? `Window ${new Date(c.window_start).toUTCString()} → ${new Date(c.window_end).toUTCString()}`
-        : "Window: not scheduled yet",
-      `Requested by ${c.requested_by_name ?? "—"} · evidence ${c.evidence.length}`,
-      base
-        ? `<${base}/changes/${c.id}|Review and decide in OpsX> (sign-in required)`
-        : "Review and decide in OpsX › Change Management › Pending approvals.",
-    ].join("\n");
-    const r = await postSlack(url, msg);
-    await logSent(
-      c.id,
-      req,
-      r.ok
-        ? `Posted to Slack (${k.name}).`
-        : `Slack (${k.name}) failed: ${r.detail}`,
-      {
-        channel: "slack",
-        to: k.name,
-        ok: r.ok,
-        ...(r.ok ? {} : { error: r.detail }),
-      },
-    );
-    if (!r.ok)
-      throw new BadRequestException(`Slack refused the message: ${r.detail}`);
-    await audit(
-      req.auth.user,
-      "change.sent_slack",
-      { type: "change_request", id: c.id },
-      { connection: k.name },
-      clientIp(req),
-    );
-    return { ok: true };
-  }
-
-  // Open a decision link. The guard already requires a full sign-in (password + MFA); here: it must be the approver
+  // Open a decision link. The guard already requires a full sign-in; here: it must be the approver
   // the link was sent to, the link unused and unexpired, and the request still the version that was sent.
   @Get("decide/:token")
   async open(@Param("token") token: string, @Req() req: AuthedRequest) {
@@ -751,6 +681,8 @@ export class ChangeChannelsController {
     return { change: c, linkFor: l.approver_name, expires: l.expires_at };
   }
 
+  // Decide a change from an email link. The link alone is never enough: the signed-in person must be the approver it
+  // was sent to.
   @Post("decide/:token/confirm")
   @Roles("admin", "soc_lead")
   async confirm(

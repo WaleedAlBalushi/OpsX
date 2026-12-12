@@ -15,8 +15,8 @@ import { one, query } from "../db";
 import { uuid } from "../validate";
 import { verifyAll } from "./ingest";
 
-// Unified Activity Log API (Cloud Operations Phase 1). Read-only. Sign-in and user-management activity and source IPs
-// are shown to SOC leads and admins only (same rule as Admin › Audit and CloudTrail IPs).
+// Unified Activity Log API. Read-only. Sign-in and user-management activity and source IPs
+// are shown to SOC leads and admins only (same rule as Settings › Audit log and CloudTrail IPs).
 
 export const RETENTION_DAYS = 365;
 const isLead = (r: AuthedRequest) =>
@@ -40,6 +40,27 @@ const COLS = `e.id::text AS id, e.occurred_at, e.observed_at, e.source, e.source
   e.approval_ref, e.run_id, e.evidence, e.hash, ${CHANGE_MATCH} AS change`;
 
 type Q = Record<string, string | undefined>;
+
+// Routine AWS calls: agents and services checking in, not someone changing something. On the lab, 98 of
+// the last 100 AWS events were ssm:UpdateInstanceInformation. With ?routine=hide they are left out of the list and
+// counted by GET /activity/routine; the rows themselves are kept for forensic use.
+export const ROUTINE_ACTIONS: Record<string, string> = {
+  "ssm:UpdateInstanceInformation": "SSM agent check-in",
+  "ssm:UpdateInstanceAssociationStatus": "SSM agent association status",
+  "ssm:PutInventory": "SSM agent inventory upload",
+  "ssm:PutComplianceItems": "SSM agent compliance upload",
+  "ec2messages:AcknowledgeMessage": "SSM agent message",
+  "ec2messages:DeleteMessage": "SSM agent message",
+  "ec2messages:SendReply": "SSM agent message",
+  "ssmmessages:CreateControlChannel": "SSM session channel",
+  "ssmmessages:OpenControlChannel": "SSM session channel",
+  "logs:PutLogEvents": "Log delivery",
+  "logs:CreateLogStream": "Log delivery",
+  "monitoring:PutMetricData": "Metric upload",
+  "cloudwatch:PutMetricData": "Metric upload",
+};
+const ROUTINE_LIST = Object.keys(ROUTINE_ACTIONS);
+
 const SOURCES = [
   "opsx",
   "aws_cloudtrail",
@@ -96,6 +117,14 @@ export function filters(
   const cat = pick(q.category, CATEGORIES, "category");
   if (cat.length) add("e.category = ANY(?)", cat);
   if (!lead) w.push("e.category <> 'access'");
+  // Change History: changes only, not resources looked at or sign-ins and sign-outs.
+  if (q.kind === "changes") w.push("e.category <> 'view' AND e.action NOT LIKE 'auth.%'");
+  else if (q.kind) throw new BadRequestException("kind is changes.");
+  // One recorded OpsX action by its audit entry (the id the change recorder returns in X-OpsX-Change).
+  if (q.audit) {
+    if (!/^\d{1,18}$/.test(q.audit)) throw new BadRequestException("Invalid audit id.");
+    add("e.source = 'opsx' AND e.source_event_id = ?", q.audit);
+  }
   const res = pick(q.result, RESULTS, "result");
   if (res.length) add("e.result = ANY(?)", res);
   if (q.platform)
@@ -121,6 +150,9 @@ export function filters(
       `(e.action ILIKE ${n} OR e.actor ILIKE ${n} OR e.resources::text ILIKE ${n} OR e.customer ILIKE ${n})`,
     );
   }
+  if (q.routine === "hide") add("NOT (e.action = ANY(?))", ROUTINE_LIST);
+  else if (q.routine === "only") add("e.action = ANY(?)", ROUTINE_LIST);
+  else if (q.routine) throw new BadRequestException("routine is hide or only.");
   if (q.approval === "none")
     w.push(
       `e.category = 'aws_call' AND e.result = 'succeeded' AND (e.evidence->>'operation') IS NULL AND (${CHANGE_MATCH}) IS NULL`,
@@ -176,6 +208,8 @@ export function csvCell(v: unknown): string {
 @Controller("activity")
 @Roles("engineer", "soc_lead", "admin")
 export class ActivityController {
+  // The activity log, newest first, with filters (kind, category, result, customer, actor, time). Sign-ins and source
+  // IPs only for SOC leads and admins.
   @Get()
   async list(@Query() q: Q, @Req() req: AuthedRequest) {
     const lead = isLead(req);
@@ -204,6 +238,23 @@ export class ActivityController {
     return { rows: out, next: more && last ? `${last.k}|${last.id}` : null };
   }
 
+  // Routine calls for the same filters, as one count per call (what the list hides with ?routine=hide).
+  @Get("routine")
+  async routine(@Query() q: Q, @Req() req: AuthedRequest) {
+    const { where, params } = filters({ ...q, routine: "only" }, isLead(req));
+    const rows = await query<{ action: string; n: number; last: string; resources: number }>(
+      `SELECT e.action, count(*)::int AS n, max(e.occurred_at) AS last,
+         count(DISTINCT e.resources::text)::int AS resources
+       FROM activity_events e ${where} GROUP BY e.action ORDER BY n DESC LIMIT 50`,
+      params,
+    );
+    return {
+      total: rows.reduce((m, r) => m + r.n, 0),
+      calls: rows.map((r) => ({ ...r, what: ROUTINE_ACTIONS[r.action] ?? "Routine call" })),
+    };
+  }
+
+  // The filter values that exist in the log, with counts.
   @Get("facets")
   async facets(@Req() req: AuthedRequest) {
     const lead = isLead(req);
@@ -272,6 +323,7 @@ export class ActivityController {
     };
   }
 
+  // Walk the whole hash chain and say whether any entry was edited or removed.
   @Get("verify")
   @Roles("soc_lead", "admin")
   async verify(@Req() req: AuthedRequest) {
@@ -286,6 +338,7 @@ export class ActivityController {
     return v;
   }
 
+  // The filtered activity log as CSV; cells that a spreadsheet would run as formulas are neutralised.
   @Get("export")
   async export(@Query() q: Q, @Req() req: AuthedRequest, @Res() res: Response) {
     const lead = isLead(req);
@@ -331,6 +384,7 @@ export class ActivityController {
     res.end(lines.join("\n"));
   }
 
+  // One activity entry with its before/after detail and related entries.
   @Get(":id")
   async detail(@Param("id") id: string, @Req() req: AuthedRequest) {
     if (!/^\d+$/.test(id)) throw new BadRequestException("Invalid id.");

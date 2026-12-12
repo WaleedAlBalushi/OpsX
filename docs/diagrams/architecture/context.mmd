@@ -1,0 +1,32 @@
+%% Purpose: who uses OpsX and which outside systems it talks to, with the direction of each connection.
+flowchart LR
+  subgraph people["People"]
+    viewer["Viewer<br/>reads"]
+    engineer["Engineer<br/>investigates, requests"]
+    lead["SOC lead<br/>approves"]
+    admin["Admin<br/>connects, sets up"]
+  end
+  opsx["OpsX<br/>one server, Docker Compose"]
+  subgraph customers["Customer environments"]
+    splunk[("Splunk Enterprise<br/>REST 8089")]
+    servers["Linux servers<br/>fixed OpsX programs only"]
+  end
+  subgraph aws["AWS accounts"]
+    awsapi["AWS APIs<br/>EC2, IAM, CloudTrail, Cost Explorer…"]
+    ssm["Systems Manager<br/>OpsX-* documents"]
+    s3[("S3 backup bucket<br/>Restic repositories")]
+  end
+  mail["Mail<br/>SMTP, Microsoft 365, Gmail"]
+  http["Other HTTP APIs<br/>approved packages"]
+  viewer & engineer & lead & admin -->|"HTTPS or SSH tunnel"| opsx
+  opsx -->|"read-only token, pinned certificate"| splunk
+  opsx -->|"SSH, forced command"| servers
+  opsx -->|"SDK, read-only role"| awsapi
+  opsx -->|"SendCommand, one document per purpose"| ssm
+  ssm --> servers
+  opsx -->|"sign sessions, verify, upkeep"| s3
+  servers -->|"Restic, encrypted, one-hour session"| s3
+  opsx -->|"notices, approval links"| mail
+  opsx -->|"GET, or declared read-only POST"| http
+  classDef main fill:#e6f3f2,stroke:#0b7a75,color:#131c2e
+  class opsx main

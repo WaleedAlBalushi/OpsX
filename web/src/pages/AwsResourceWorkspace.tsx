@@ -112,9 +112,12 @@ const BY_STATE: Record<string, string[]> = {
 export function ResourceWorkspace({
   x,
   evidenceLink,
+  bare,
 }: {
   x: R360;
   evidenceLink: string;
+  /** Inside the V3 page, which shows the title, status and view switch itself: only the quick actions here. */
+  bare?: boolean;
 }) {
   const { hours, scope, customer } = useScope();
   const r = x.resource;
@@ -285,7 +288,7 @@ export function ResourceWorkspace({
   return (
     <div className="ws2">
       <header className="ws2-head">
-        <div className="ws2-title">
+        {!bare && <div className="ws2-title">
           <p className="ox-muted ws2-kind">
             {typeLabel(r.type)}
             {r.config.instanceType ? ` · ${r.config.instanceType}` : ""} ·{" "}
@@ -311,7 +314,7 @@ export function ResourceWorkspace({
                 : "not monitored by OpsX"}
             </span>
           </p>
-        </div>
+        </div>}
         <div className="ws2-actions">
           {quick.map((a, i) => (
             <button
@@ -328,10 +331,10 @@ export function ResourceWorkspace({
                 .replace("Change instance type", "Resize")}
             </button>
           ))}
-          <span className="ws2-mode" role="group" aria-label="View">
+          {!bare && <span className="ws2-mode" role="group" aria-label="View">
             <span className="on">Workspace</span>
             <Link to={evidenceLink}>Evidence</Link>
-          </span>
+          </span>}
         </div>
       </header>
       {quick.length > 0 && quick.every((a) => !usable(a)) && (
@@ -373,7 +376,37 @@ export function ResourceWorkspace({
             onSelect={setSel}
           />
         </div>
-        <Inspector x={x} sel={sel} onSelect={setSel} groups={groups} />
+        <Inspector
+          x={x}
+          sel={sel}
+          onSelect={setSel}
+          groups={groups}
+          // Actions in place (redesign): what you can do to this resource sits beside the map, not at the page end.
+          operate={
+            <section className="ws2-operate" aria-label="Operate">
+              <h3>Operate {r.name}</h3>
+              {!cat.data ? (
+                <p className="ox-muted">Loading…</p>
+              ) : (
+                <OperateGroups actions={cat.data.actions} usable={usable} blockedWhy={blockedWhy} onPick={setRequest} state={r.type === "ec2_instance" ? r.state : null} />
+              )}
+              {(ops.data ?? []).length > 0 && (
+                <Fold label={`Recent operations (${ops.data!.length})`}>
+                  <ul className="ox-evidence">
+                    {ops.data!.slice(0, 6).map((o) => (
+                      <li key={o.id}>
+                        <button type="button" className="aws-link" onClick={() => setOp(o.id)}>
+                          #{o.number} {o.action}
+                        </button>{" "}
+                        {o.status} · {sinceAgo(o.requested_at)}
+                      </li>
+                    ))}
+                  </ul>
+                </Fold>
+              )}
+            </section>
+          }
+        />
       </section>
 
       {isInstance && <HealthCharts x={x} hours={hours} />}
@@ -447,32 +480,6 @@ export function ResourceWorkspace({
             </p>
           )}
         </section>
-        <section className="ws2-panel" aria-label="Operate">
-          <h2>Operate</h2>
-          {!cat.data ? (
-            <p className="ox-muted">Loading…</p>
-          ) : (
-            <OperateGroups actions={cat.data.actions} usable={usable} blockedWhy={blockedWhy} onPick={setRequest} state={r.type === "ec2_instance" ? r.state : null} />
-          )}
-          {(ops.data ?? []).length > 0 && (
-            <Fold label={`Recent operations (${ops.data!.length})`}>
-              <ul className="ox-evidence">
-                {ops.data!.slice(0, 6).map((o) => (
-                  <li key={o.id}>
-                    <button
-                      type="button"
-                      className="aws-link"
-                      onClick={() => setOp(o.id)}
-                    >
-                      #{o.number} {o.action}
-                    </button>{" "}
-                    {o.status} · {sinceAgo(o.requested_at)}
-                  </li>
-                ))}
-              </ul>
-            </Fold>
-          )}
-        </section>
       </div>
 
       {request && (
@@ -504,11 +511,14 @@ function Inspector({
   sel,
   onSelect,
   groups,
+  operate,
 }: {
   x: R360;
   sel: string;
   onSelect: (id: string) => void;
   groups: NonNullable<R360["network"]>["securityGroups"];
+  /** The resource's own actions, always shown under the selected part. */
+  operate?: ReactNode;
 }) {
   const r = x.resource;
   const backup = new Map((x.backup?.volumes ?? []).map((v) => [v.volume, v]));
@@ -787,6 +797,7 @@ function Inspector({
       </p>
       <h2>{title}</h2>
       {body}
+      {operate}
     </aside>
   );
 }

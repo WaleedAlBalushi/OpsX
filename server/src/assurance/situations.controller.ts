@@ -14,6 +14,7 @@ import { one, query, tx } from "../db";
 import { correlate, SITUATION_LOCK } from "./correlate";
 import { worstOf } from "./situations";
 import { CAUSE_LIST, CauseSide, sideOf } from "./known";
+import { PROBLEM_DEFINITION, problemSummary } from "./problems";
 import { AuthedRequest, Roles } from "../auth/guard";
 import { req as reqText, text, uuid } from "../validate";
 
@@ -22,7 +23,7 @@ import { req as reqText, text, uuid } from "../validate";
 // recovery. Acknowledged ≠ recovered.
 // Maintenance windows mute notifications for a customer or server; evidence and issues are still recorded.
 
-// Confirmed causes, by whose side they are (R3, 2026-11-05). Values recorded before R3 stay as they were.
+// Confirmed causes, by whose side they are. Values recorded before R3 stay as they were.
 export const CAUSES = CAUSE_LIST.map((c) => c.cause);
 
 // A confirmed cause from the request: one of the list, whose side (defaults to the cause's side), what was done.
@@ -77,6 +78,14 @@ async function groupOf(
 
 const SITUATION_COLS = `s.id, s.title, s.condition::text AS condition, s.customer_id, c.name AS customer_name,
   s.connection_id, k.name AS connection_name, s.opened_at, s.closed_at, s.root_issue_id, s.root_level, s.analysis`;
+// The list (/situations) carries only the analysis fields lists and counters use; the causal chain, ruled-out causes,
+// evidence and affected sources stay on GET /situations/:id. This was most of a 1.6 MB answer read every minute.
+const LIST_COLS = SITUATION_COLS.replace(
+  "s.analysis",
+  `jsonb_strip_nulls(jsonb_build_object('cause', s.analysis->'cause', 'summary', s.analysis->'summary', 'level', s.analysis->'level',
+     'closedBy', s.analysis->'closedBy', 'impact', s.analysis->'impact',
+     'potential', CASE WHEN s.analysis ? 'potential' THEN jsonb_build_object('total', s.analysis->'potential'->'total') END)) AS analysis`,
+);
 const SITUATION_FROM = `FROM situations s LEFT JOIN customers c ON c.id = s.customer_id
   LEFT JOIN connections k ON k.id = s.connection_id`;
 
@@ -178,14 +187,21 @@ function issueIds(body: Record<string, unknown>): string[] {
 
 @Controller()
 export class SituationsController {
+  // The open-problem count every client uses: web, opsxctl and integrations read the same number.
+  @Get("problems/summary")
+  async problemsSummary() {
+    return { definition: PROBLEM_DEFINITION, ...(await problemSummary()), checkedAt: new Date().toISOString() };
+  }
+
+  // Open and recently resolved situations with their cause, effects and owner.
   @Get("situations")
   async situations() {
     const open = await query<Row>(
-      `SELECT ${SITUATION_COLS} ${SITUATION_FROM} WHERE s.closed_at IS NULL
+      `SELECT ${LIST_COLS} ${SITUATION_FROM} WHERE s.closed_at IS NULL
        ORDER BY CASE s.condition WHEN 'broken' THEN 0 WHEN 'degraded' THEN 1 ELSE 2 END, s.opened_at`,
     );
     const resolved = await query<Row>(
-      `SELECT ${SITUATION_COLS} ${SITUATION_FROM}
+      `SELECT ${LIST_COLS} ${SITUATION_FROM}
        WHERE s.closed_at > NOW() - interval '7 days' AND s.merged_into IS NULL
        ORDER BY s.closed_at DESC LIMIT 100`,
     );
@@ -222,7 +238,29 @@ export class SituationsController {
          AND customer_id IS NOT DISTINCT FROM $2 ORDER BY opened_at`,
       [row.id, row.customer_id],
     );
-    return { ...s, merged_into: row.merged_into, others, causes: CAUSE_LIST };
+    // Actions taken for this problem (a Splunk restart from its page, ADR-0011): part of how it unfolded.
+    const actions = await query(
+      `SELECT o.id, o.number, o.action, o.target_kind, o.resource_name, o.status, o.requested_at, o.finished_at, o.error, u.name AS requester
+         FROM operations o JOIN users u ON u.id = o.requested_by WHERE o.situation_ref = $1 ORDER BY o.requested_at DESC LIMIT 20`,
+      [row.id],
+    );
+    // Searches run from this problem in Search studio (ADR-0012): what was looked at, where, and what came back.
+    const searches = await query(
+      `SELECT r.id, r.batch_id, r.search_name, r.connection_name, r.state, r.result_count, r.requested_at, r.finished_at, u.name AS requester
+         FROM spl_runs r JOIN users u ON u.id = r.requested_by WHERE r.situation_ref = $1 ORDER BY r.requested_at DESC LIMIT 20`,
+      [row.id],
+    );
+    // Configuration and file excerpts saved as evidence from the explorers: what a file said, when, where.
+    const evidence = await query(
+      `SELECT e.id, e.kind, e.source, e.target_id, e.target_name, e.path, e.conf, e.stanza, e.app, e.lines, e.file_mtime, e.file_sha256,
+         e.content, e.content_sha256, e.hidden, e.note, e.captured_at, u.name AS captured_by,
+         e.server_id, v.name AS server_name, e.customer_id, cu.name AS customer_name
+       FROM situation_evidence e JOIN users u ON u.id = e.captured_by
+       LEFT JOIN servers v ON v.id = e.server_id LEFT JOIN customers cu ON cu.id = e.customer_id
+       WHERE e.situation_id = $1 ORDER BY e.captured_at DESC LIMIT 30`,
+      [row.id],
+    );
+    return { ...s, merged_into: row.merged_into, others, causes: CAUSE_LIST, actions, searches, evidence };
   }
 
   // A person's correction: these issues are a different problem. They move to a new situation and stay there.
@@ -366,6 +404,103 @@ export class SituationsController {
     return { ok: true };
   }
 
+  // IA restructure S3: every piece of evidence collected in one customer's investigations, newest first, for the
+  // customer workspace's Evidence section. Same access as an investigation's own page; read only (evidence is
+  // immutable). The content itself stays on the investigation page; this lists what, where, when, who and the hashes.
+  @Get("customers/:id/evidence")
+  async customerEvidence(@Param("id") id: string) {
+    // The customer's own investigations, plus evidence recorded for this customer in a shared investigation (S4:
+    // each record names its customer and server).
+    return query(
+      `SELECT e.id, e.kind, e.source, e.target_name, e.path, e.conf, e.stanza, e.app, e.lines, e.file_mtime, e.file_sha256,
+         e.content_sha256, e.hidden, e.note, e.captured_at, u.name AS captured_by, s.id AS situation_id, s.title AS situation_title,
+         e.server_id, v.name AS server_name
+       FROM situation_evidence e JOIN situations s ON s.id = e.situation_id JOIN users u ON u.id = e.captured_by
+       LEFT JOIN servers v ON v.id = e.server_id
+       WHERE s.customer_id = $1 OR e.customer_id = $1 ORDER BY e.captured_at DESC LIMIT 200`,
+      [uuid(id)],
+    );
+  }
+
+  /**
+   * IA restructure S4 (docs/frontend/navigation.md): what is related to an investigation, for its Related panel. The server
+   * its Splunk runs on, the sending host's server for host and log-type problems, the Splunk service as Splunk Control
+   * last read it, and operations on that Splunk in the last 14 days. Leads to look at, never a cause. Read only.
+   */
+  @Get("situations/:id/related")
+  async related(@Param("id") id: string) {
+    const s = await one<{ id: string; customer_id: string | null; connection_id: string | null; root_issue_id: string | null; connection_name: string | null }>(
+      `SELECT s.id, s.customer_id, s.connection_id, s.root_issue_id, k.name AS connection_name
+       FROM situations s LEFT JOIN connections k ON k.id = s.connection_id WHERE s.id = $1`,
+      [uuid(id)],
+    );
+    if (!s) throw new NotFoundException();
+    const root = s.root_issue_id
+      ? await one<{ kind: string | null; subject: string | null }>(
+          "SELECT b.kind, b.subject FROM issues i LEFT JOIN baseline_items b ON b.id = i.baseline_item_id WHERE i.id = $1",
+          [s.root_issue_id],
+        )
+      : null;
+    type ServerRef = { id: string; name: string; customer_id: string | null; customer_name: string | null };
+    const serverCols = "v.id, v.name, v.customer_id, cu.name AS customer_name";
+    // Where the Splunk runs: the server Splunk Control or the configuration reader is set up on (never a guess by name).
+    const splunkServer = s.connection_id
+      ? await one<ServerRef>(
+          `SELECT ${serverCols} FROM servers v LEFT JOIN customers cu ON cu.id = v.customer_id
+           WHERE v.deleted_at IS NULL AND v.id = COALESCE(
+             (SELECT server_id FROM splunk_controls WHERE splunk_connection_id = $1),
+             (SELECT server_id FROM splunk_config_access WHERE splunk_connection_id = $1))`,
+          [s.connection_id],
+        )
+      : null;
+    // The sending host, for "host keeps sending" and "expected log type" problems: subject "index/host" or
+    // "index/host|sourcetype"; a registered server whose Splunk host name (or name) is that host.
+    let hostServer: ServerRef | null = null;
+    if (root?.subject && (root.kind === "telemetry_host" || root.kind === "telemetry_logtype")) {
+      const at = root.subject.indexOf("/");
+      const host = (at >= 0 ? root.subject.slice(at + 1) : root.subject).split("|")[0];
+      if (host)
+        hostServer = await one<ServerRef>(
+          `SELECT ${serverCols} FROM servers v LEFT JOIN customers cu ON cu.id = v.customer_id
+           WHERE v.deleted_at IS NULL AND lower(COALESCE(v.splunk_host, v.name)) = lower($1) LIMIT 1`,
+          [host],
+        );
+    }
+    const control = s.connection_id
+      ? await one<{ last_status: Record<string, unknown> | null; last_status_at: string | null; environment: string; enabled: boolean }>(
+          "SELECT last_status, last_status_at, environment, enabled FROM splunk_controls WHERE splunk_connection_id = $1",
+          [s.connection_id],
+        )
+      : null;
+    const changes = s.connection_id
+      ? await query(
+          `SELECT o.id, o.number, o.action, o.status, o.resource_name, o.requested_at, o.finished_at, u.name AS requester
+           FROM operations o JOIN users u ON u.id = o.requested_by
+           WHERE o.target_kind = 'splunk' AND o.resource_id = $1 AND o.requested_at > NOW() - interval '14 days'
+           ORDER BY o.requested_at DESC LIMIT 10`,
+          [s.connection_id],
+        )
+      : [];
+    return {
+      kind: root?.kind ?? null,
+      subject: root?.subject ?? null,
+      splunk: s.connection_id ? { id: s.connection_id, name: s.connection_name } : null,
+      splunkServer,
+      hostServer,
+      control: control
+        ? {
+            state: (control.last_status?.state as string | undefined) ?? null,
+            pid: (control.last_status?.pid as string | undefined) ?? null,
+            since: (control.last_status?.since as string | undefined) ?? null,
+            readAt: control.last_status_at,
+            environment: control.environment,
+            enabled: control.enabled,
+          }
+        : null,
+      changes,
+    };
+  }
+
   // People who can own an issue (engineers and above), for the Assign list.
   @Get("people")
   people() {
@@ -374,6 +509,7 @@ export class SituationsController {
     );
   }
 
+  // Acknowledge a situation: someone has it. It isn't recovery.
   @Post("situations/:id/acknowledge")
   @Roles("admin", "soc_lead", "engineer")
   async acknowledge(@Param("id") id: string, @Req() req: AuthedRequest) {
@@ -392,6 +528,7 @@ export class SituationsController {
     return { ok: true, issues: ids.length };
   }
 
+  // Assign a situation to an engineer, or to nobody.
   @Post("situations/:id/assign")
   @Roles("admin", "soc_lead", "engineer")
   async assign(
@@ -425,6 +562,7 @@ export class SituationsController {
     return { ok: true };
   }
 
+  // Add a note to a situation.
   @Post("situations/:id/notes")
   @Roles("admin", "soc_lead", "engineer")
   async note(
@@ -477,6 +615,7 @@ export class SituationsController {
     return { ok: true };
   }
 
+  // Start a maintenance window for a customer or a Splunk: notifications are muted, evidence is still recorded.
   @Post("maintenance")
   @Roles("admin", "soc_lead")
   async startMaintenance(
@@ -515,6 +654,7 @@ export class SituationsController {
     return row;
   }
 
+  // End a maintenance window now.
   @Post("maintenance/:id/end")
   @Roles("admin", "soc_lead")
   async endMaintenance(@Param("id") id: string, @Req() req: AuthedRequest) {

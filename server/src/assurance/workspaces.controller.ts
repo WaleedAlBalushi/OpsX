@@ -19,7 +19,6 @@ import {
 const MATRIX_HOSTS = 200;
 const MATRIX_TYPES = 40;
 const HISTORY_ROWS = 120;
-const CHANGED_ROWS = 200;
 const HOURS = [6, 24, 168];
 const hoursOf = (raw?: string) =>
   HOURS.includes(Number(raw)) ? Number(raw) : 24;
@@ -38,6 +37,8 @@ export class WorkspacesController {
       pattern: string | null;
       role: string | null;
       events: number | null;
+      host_types: number | null;
+      provisional: boolean | null;
       item_id: string | null;
       status: string | null;
       condition: string | null;
@@ -46,7 +47,8 @@ export class WorkspacesController {
     }>(
       `WITH seen AS (
          SELECT DISTINCT ON (f.subject) f.subject, f.value->>'pattern' AS pattern, f.value->>'role' AS role,
-           (f.value->>'events24h')::float8 AS events
+           (f.value->>'events24h')::float8 AS events, (f.value->>'hostTypes')::int AS host_types,
+           (f.value->>'provisional')::boolean AS provisional
          FROM discovered_facts f JOIN connections k ON k.id = f.connection_id
          WHERE k.customer_id = $1 AND f.kind = 'logtype_pattern' ORDER BY f.subject, f.observed_at DESC),
        items AS (
@@ -54,7 +56,7 @@ export class WorkspacesController {
          FROM baseline_items b WHERE b.customer_id = $1 AND b.kind = 'telemetry_logtype' AND b.status IN ('approved', 'proposed')
          ORDER BY b.subject, (b.status = 'approved') DESC)
        SELECT COALESCE(s.subject, i.subject) AS subject, COALESCE(i.log_pattern, s.pattern) AS pattern,
-         COALESCE(i.log_role, s.role) AS role, s.events, i.id AS item_id, i.status,
+         COALESCE(i.log_role, s.role) AS role, s.events, s.host_types, s.provisional, i.id AS item_id, i.status,
          r.condition::text AS condition, r.actual,
          COALESCE(r.evaluated_at < NOW() - make_interval(mins => $2), false) AS stale
        FROM seen s FULL JOIN items i ON i.subject = s.subject
@@ -69,8 +71,9 @@ export class WorkspacesController {
         index,
         host: value.slice(0, bar),
         type: value.slice(bar + 1),
-        state: matrixCell(r),
+        state: matrixCell({ ...r, hostTypes: r.host_types }),
         pattern: r.pattern,
+        provisional: r.provisional === true,
         role: r.role,
         actual: r.actual,
         itemId: r.item_id,
@@ -90,13 +93,98 @@ export class WorkspacesController {
     const types = order(typeScore);
     const shownHosts = new Set(hosts.slice(0, MATRIX_HOSTS));
     const shownTypes = new Set(types.slice(0, MATRIX_TYPES));
+    // What each host is (host profiles from discovery), and every host OpsX knows of with its host check, so hosts
+    // that stopped (no log type in 14 days) still show as missing instead of disappearing.
+    const profiles = await query<{ host: string; value: Record<string, unknown> }>(
+      `SELECT DISTINCT ON (f.subject) f.subject AS host, f.value FROM discovered_facts f JOIN connections k ON k.id = f.connection_id
+       WHERE k.customer_id = $1 AND f.kind = 'host_profile' ORDER BY f.subject, f.observed_at DESC`,
+      [customerId],
+    );
+    const watched = await query<{ host: string; condition: string | null; stale: boolean | null; status: string }>(
+      `SELECT DISTINCT ON (host) host, condition, stale, status FROM (
+         SELECT substring(b.subject from position('/' in b.subject) + 1) AS host, b.status::text AS status,
+           r.condition::text AS condition, r.evaluated_at < NOW() - make_interval(mins => $2) AS stale
+         FROM baseline_items b LEFT JOIN LATERAL (SELECT condition, evaluated_at FROM assurance_results
+           WHERE baseline_item_id = b.id ORDER BY evaluated_at DESC LIMIT 1) r ON true
+         WHERE b.customer_id = $1 AND b.kind = 'telemetry_host' AND b.status IN ('approved', 'proposed')
+         UNION ALL
+         SELECT substring(f.subject from position('/' in f.subject) + 1), 'none', NULL, NULL
+         FROM discovered_facts f JOIN connections k ON k.id = f.connection_id
+         WHERE k.customer_id = $1 AND f.kind = 'host_activity') x
+       ORDER BY host, (status = 'approved') DESC, (status = 'proposed') DESC`,
+      [customerId, STALE_MINUTES],
+    );
+    const hostState = (w: (typeof watched)[number]) =>
+      w.status !== "approved" ? "not_watched" : !w.condition || w.stale || w.condition === "unknown" ? "unknown" : w.condition === "healthy" ? "reporting" : "missing";
+    const states = watched.map((w) => ({ host: w.host, state: hostState(w) }));
+    const count = (s: string) => states.filter((x) => x.state === s).length;
+    const items = cells.filter((c) => c.itemId);
     return {
       totalHosts: hosts.length,
       totalTypes: types.length,
       hosts: hosts.slice(0, MATRIX_HOSTS),
       types: types.slice(0, MATRIX_TYPES),
       cells: cells.filter((c) => shownHosts.has(c.host) && shownTypes.has(c.type)),
+      profiles: Object.fromEntries(profiles.map((p) => [p.host, p.value])),
+      // Every host OpsX has discovered for this customer, by its host check.
+      hostStates: states,
+      hostSummary: { known: states.length, reporting: count("reporting"), missing: count("missing"), unknown: count("unknown"), notWatched: count("not_watched") },
+      // Whether log-type monitoring is set up at all: without approved log types, "nothing lost" means nothing.
+      monitoring: {
+        approved: items.filter((c) => c.state !== "waiting_approval").length,
+        proposed: items.filter((c) => c.state === "waiting_approval").length,
+        learning: cells.filter((c) => c.state === "learning").length,
+        hostCheck: cells.filter((c) => c.state === "host_check").length,
+        provisional: cells.filter((c) => c.provisional).length,
+      },
     };
+  }
+
+  // Telemetry · Fleet. One row per customer
+  // from recorded results only: approved hosts and log types by their latest result (reporting / missing or lost /
+  // can't evaluate, a stale or absent result counts as can't evaluate, never as fine), what waits for approval, the
+  // first few missing names, and when the last result arrived. Customers needing attention sort first.
+  @Get("telemetry/fleet")
+  async fleet() {
+    const rows = await query<{
+      id: string; name: string; status: string;
+      hosts: number; hosts_ok: number; hosts_bad: number;
+      types: number; types_ok: number; types_bad: number;
+      proposed: number; last_at: string | null;
+      missing_hosts: string[] | null; missing_types: string[] | null;
+    }>(
+      `WITH latest AS (
+         SELECT b.customer_id, b.kind, b.subject, r.condition::text AS condition, r.evaluated_at,
+           (r.evaluated_at IS NULL OR r.evaluated_at < NOW() - make_interval(mins => $1) OR r.condition::text = 'unknown') AS blind
+         FROM baseline_items b
+         LEFT JOIN LATERAL (SELECT condition, evaluated_at FROM assurance_results
+           WHERE baseline_item_id = b.id ORDER BY evaluated_at DESC LIMIT 1) r ON true
+         WHERE b.status = 'approved' AND b.kind IN ('telemetry_host', 'telemetry_logtype'))
+       SELECT c.id, c.name, c.status::text AS status,
+         count(l.kind) FILTER (WHERE l.kind = 'telemetry_host')::int AS hosts,
+         count(*) FILTER (WHERE l.kind = 'telemetry_host' AND NOT l.blind AND l.condition = 'healthy')::int AS hosts_ok,
+         count(*) FILTER (WHERE l.kind = 'telemetry_host' AND NOT l.blind AND l.condition <> 'healthy')::int AS hosts_bad,
+         count(l.kind) FILTER (WHERE l.kind = 'telemetry_logtype')::int AS types,
+         count(*) FILTER (WHERE l.kind = 'telemetry_logtype' AND NOT l.blind AND l.condition = 'healthy')::int AS types_ok,
+         count(*) FILTER (WHERE l.kind = 'telemetry_logtype' AND NOT l.blind AND l.condition <> 'healthy')::int AS types_bad,
+         (SELECT count(*)::int FROM baseline_items p WHERE p.customer_id = c.id AND p.status = 'proposed'
+            AND p.kind IN ('telemetry_host', 'telemetry_logtype')) AS proposed,
+         max(l.evaluated_at) AS last_at,
+         (array_agg(substring(l.subject from position('/' in l.subject) + 1) ORDER BY l.subject)
+            FILTER (WHERE l.kind = 'telemetry_host' AND NOT l.blind AND l.condition <> 'healthy'))[1:5] AS missing_hosts,
+         (array_agg(replace(substring(l.subject from position('/' in l.subject) + 1), '|', ' · ') ORDER BY l.subject)
+            FILTER (WHERE l.kind = 'telemetry_logtype' AND NOT l.blind AND l.condition <> 'healthy'))[1:5] AS missing_types
+       FROM customers c LEFT JOIN latest l ON l.customer_id = c.id
+       GROUP BY c.id ORDER BY lower(c.name)`,
+      [STALE_MINUTES],
+    );
+    return rows.map((r) => ({
+      ...r,
+      hosts_blind: r.hosts - r.hosts_ok - r.hosts_bad,
+      types_blind: r.types - r.types_ok - r.types_bad,
+      missing_hosts: r.missing_hosts ?? [],
+      missing_types: r.missing_types ?? [],
+    }));
   }
 
   // Telemetry · History: when each source was fine, late, silent or unverifiable.
@@ -176,6 +264,7 @@ export class WorkspacesController {
     const only = customerRaw ? uuid(customerRaw) : null;
     const allowances = await query<{
       id: string;
+      kind: string;
       customer_id: string;
       customer: string;
       timezone: string;
@@ -183,11 +272,12 @@ export class WorkspacesController {
       allowed: number;
       hours_elapsed: number;
     }>(
-      `SELECT b.id, b.customer_id, c.name AS customer, c.timezone, b.subject, b.expected_value::float8 AS allowed,
+      `SELECT b.id, b.kind, b.customer_id, c.name AS customer, c.timezone, b.subject, b.expected_value::float8 AS allowed,
          extract(epoch FROM (NOW() AT TIME ZONE c.timezone) - date_trunc('day', NOW() AT TIME ZONE c.timezone)) / 3600 AS hours_elapsed
        FROM baseline_items b JOIN customers c ON c.id = b.customer_id
-       WHERE b.kind = 'ingestion_allowance' AND b.status = 'approved' AND ($1::uuid IS NULL OR b.customer_id = $1)
-       ORDER BY lower(c.name), b.subject`,
+       WHERE b.kind IN ('customer_allowance', 'ingestion_allowance') AND b.status = 'approved'
+         AND ($1::uuid IS NULL OR b.customer_id = $1)
+       ORDER BY lower(c.name), b.kind = 'customer_allowance' DESC, b.subject`,
       [only],
     );
     const ids = allowances.map((a) => a.id);
@@ -243,8 +333,12 @@ export class WorkspacesController {
             STALE_MINUTES * 60_000;
         return {
           id: a.id,
+          // "customer": the customer allowance (all its data, ADR-0025); "index": an optional index allowance.
+          scope: a.kind === "customer_allowance" ? "customer" : "index",
           customerId: a.customer_id,
           customer: a.customer,
+          // The days below are this customer's days (midnight in this time zone), not UTC days.
+          timezone: a.timezone,
           index: a.subject,
           allowedMib: a.allowed,
           usedMib: today,
@@ -385,62 +479,6 @@ export class WorkspacesController {
     };
   }
 
-  // Issues · What changed: one timeline across monitoring, OpsX and people's actions. For troubleshooting, not change control.
-  @Get("console/changed")
-  async changed(
-    @Query("customerId") customerRaw?: string,
-    @Query("hours") hoursRaw?: string,
-  ) {
-    const only = customerRaw ? uuid(customerRaw) : null;
-    const hours = hoursOf(hoursRaw);
-    const rows = await query<{
-      at: string;
-      source: string;
-      what: string;
-      detail: string | null;
-      customer: string | null;
-      to: string | null;
-    }>(
-      `SELECT * FROM (
-         SELECT i.opened_at AS at, 'Monitoring' AS source, 'Issue opened' AS what, i.title AS detail, c.name AS customer, '/issues/' || i.id AS to
-         FROM issues i LEFT JOIN customers c ON c.id = i.customer_id
-         WHERE i.opened_at > NOW() - make_interval(hours => $2) AND ($1::uuid IS NULL OR i.customer_id = $1)
-         UNION ALL
-         SELECT i.closed_at, 'Monitoring', 'Recovery verified', i.title, c.name, '/issues/' || i.id
-         FROM issues i LEFT JOIN customers c ON c.id = i.customer_id
-         WHERE i.closed_at > NOW() - make_interval(hours => $2) AND ($1::uuid IS NULL OR i.customer_id = $1)
-         UNION ALL
-         SELECT f.first_seen, 'Splunk', 'New ' || replace(replace(f.kind, '_activity', ''), '_pattern', ''), f.subject, c.name, NULL
-         FROM discovered_facts f JOIN connections k ON k.id = f.connection_id LEFT JOIN customers c ON c.id = k.customer_id
-         WHERE f.first_seen > NOW() - make_interval(hours => $2) AND f.kind IN ('index_activity', 'host_activity', 'logtype_pattern', 'forwarder', 'saved_search')
-           AND f.first_seen > k.created_at + interval '1 day' AND ($1::uuid IS NULL OR k.customer_id = $1)
-         UNION ALL
-         SELECT r.requested_at, 'Change approval', 'CR-' || r.number || ' requested', r.title, c.name, '/changes?id=' || r.id
-         FROM change_requests r LEFT JOIN customers c ON c.id = r.customer_id
-         WHERE r.requested_at > NOW() - make_interval(hours => $2) AND ($1::uuid IS NULL OR r.customer_id = $1)
-         UNION ALL
-         SELECT r.done_at, 'Change approval', 'CR-' || r.number || ' done', r.title, c.name, '/changes?id=' || r.id
-         FROM change_requests r LEFT JOIN customers c ON c.id = r.customer_id
-         WHERE r.done_at > NOW() - make_interval(hours => $2) AND ($1::uuid IS NULL OR r.customer_id = $1)
-         UNION ALL
-         SELECT m.starts_at, 'Maintenance', 'Maintenance window', m.reason, c.name, NULL
-         FROM maintenance_windows m LEFT JOIN customers c ON c.id = m.customer_id
-         WHERE m.starts_at > NOW() - make_interval(hours => $2) AND ($1::uuid IS NULL OR m.customer_id = $1 OR m.customer_id IS NULL)
-         UNION ALL
-         SELECT a.at, 'OpsX', replace(a.action, '.', ' · '), a.actor_label, c.name, NULL
-         FROM audit_log a LEFT JOIN customers c ON c.id::text = COALESCE(a.detail->>'customerId', CASE WHEN a.target_type = 'customer' THEN a.target_id END)
-         WHERE a.at > NOW() - make_interval(hours => $2)
-           AND (a.action LIKE 'baseline.%' OR a.action LIKE 'topology.%' OR a.action LIKE 'connection.%' OR a.action LIKE 'customer.%')
-           AND ($1::uuid IS NULL OR c.id = $1)
-       ) t ORDER BY at DESC LIMIT ${CHANGED_ROWS}`,
-      [only, hours],
-    );
-    const connected = await one<{ n: number }>(
-      "SELECT count(*)::int AS n FROM connections WHERE kind = 'aws'",
-    );
-    return { hours, rows, limit: CHANGED_ROWS, awsConnected: (connected?.n ?? 0) > 0 };
-  }
-
   // Investigation: aligned evidence around a problem, and the same check before and after it.
   @Get("issues/:id/evidence")
   async issueEvidence(@Param("id") id: string) {
@@ -561,7 +599,7 @@ export class WorkspacesController {
   async forwarders(@Query("customerId") customerRaw?: string) {
     const only = customerRaw ? uuid(customerRaw) : null;
     return query(
-      `SELECT k.id AS connection_id, k.name AS connection, c.name AS customer, f.subject AS name, f.value, f.observed_at, f.first_seen,
+      `SELECT k.id AS connection_id, k.name AS connection, k.customer_id, c.name AS customer, f.subject AS name, f.value, f.observed_at, f.first_seen,
          b.id AS item_id, b.status::text AS status, r.condition::text AS condition, r.actual, r.evaluated_at
        FROM discovered_facts f JOIN connections k ON k.id = f.connection_id LEFT JOIN customers c ON c.id = k.customer_id
        LEFT JOIN baseline_items b ON b.customer_id = k.customer_id AND b.kind = 'telemetry_forwarder' AND b.subject = f.subject AND b.status IN ('approved', 'proposed')

@@ -1,0 +1,21 @@
+%% Purpose: which email OpsX sends, through which sender, and that an email never decides anything.
+flowchart LR
+  subgraph why["Reasons"]
+    s1["Situation opened, worse, resolved"]
+    s2["Change request to an approver"]
+    s3["Send to manager"]
+    s4["Backup failed"]
+  end
+  subgraph snd["Sender"]
+    org["Organization: SMTP<br/>or Microsoft 365"]
+    own["Person's own mailbox:<br/>Gmail or Microsoft 365, OAuth"]
+  end
+  who["SOC leads and admins,<br/>or the chosen person"]
+  link["Link: single use, 72 h,<br/>one approver, one version"]
+  page["OpsX page: sign in,<br/>then decide"]
+  log[("notification_log<br/>change_messages")]
+  s1 & s4 & s3 --> org --> who
+  s2 --> org & own
+  own --> who
+  who --> link --> page
+  snd --> log

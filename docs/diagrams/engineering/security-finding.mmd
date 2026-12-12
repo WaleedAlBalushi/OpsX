@@ -1,0 +1,20 @@
+%% Purpose: from AWS configuration to a finding, with what it does and doesn't prove.
+flowchart TB
+  cfg["Configuration read from AWS"]
+  subgraph path["Exposure needs all four"]
+    ip["Public address"]
+    rt["Route to an internet gateway"]
+    acl["Network ACL allows the port"]
+    sg["Security group allows it from anywhere"]
+  end
+  hyg["Settings: root MFA, old keys,<br/>public buckets, encryption, logging"]
+  aws["Findings of AWS itself<br/>GuardDuty, Security Hub, Inspector"]
+  c1["Exposure path<br/>configured, never tested"]
+  c2["Configuration fact"]
+  c3["Reported by AWS"]
+  unread["Not read: Unknown,<br/>with the missing permission"]
+  g["Grouped by root cause: what it means,<br/>how sure, what to do, how to verify"]
+  cfg --> path --> c1 --> g
+  cfg --> hyg --> c2 --> g
+  aws --> c3 --> g
+  cfg -.->|"denied or failing"| unread --> g

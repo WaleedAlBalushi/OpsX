@@ -1,0 +1,410 @@
+/* OpsX V3 design system: Tailwind v4 + shadcn/ui on the OpsX palette and fonts.
+   Layer order: the old stylesheets (styles.css, console/*.css, pages/aws.css) sit in "legacy", the lowest layer,
+   so the design system always wins over the first-generation components (pages/, console/) it still embeds. Tailwind only scans the new
+   code (components/, app/, hooks/, lib/), so no utility class can leak into an embedded component. */
+@layer legacy, theme, base, components, utilities;
+
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities) source(none);
+@import "tw-animate-css";
+
+@source "../components";
+@source "../app";
+@source "../hooks";
+@source "../lib";
+
+/* The theme switch sets data-theme on <html> (theme-init.js, useTheme). Dark is the default. */
+@custom-variant dark (&:where(:root:not([data-theme="light"]), :root:not([data-theme="light"]) *));
+
+/* shadcn tokens, defined from the existing OpsX tokens (styles.css), so both themes follow one source. */
+:root {
+  --background: var(--bg);
+  --foreground: var(--fg);
+  --card-foreground: var(--fg);
+  --popover: var(--card);
+  --popover-foreground: var(--fg);
+  --primary-foreground: var(--primary-fg);
+  --secondary: var(--muted);
+  --secondary-foreground: var(--fg);
+  --muted-foreground: var(--muted-fg);
+  --accent: rgb(var(--line) / 7%);
+  --accent-foreground: var(--fg);
+  --destructive: var(--bad);
+  --input: var(--border-strong);
+  --ring: var(--primary);
+  --sidebar: var(--canvas);
+  --sidebar-foreground: var(--fg-2);
+  --sidebar-primary: var(--primary);
+  --sidebar-primary-foreground: var(--primary-fg);
+  --sidebar-accent: rgb(var(--line) / 7%);
+  --sidebar-accent-foreground: var(--fg);
+  --sidebar-border: var(--border);
+  --sidebar-ring: var(--primary);
+  --chart-1: var(--primary);
+  --chart-2: var(--info);
+  --chart-3: var(--ok);
+  --chart-4: var(--warn);
+  --chart-5: var(--bad);
+  /* Where you are: one look for every navigation and choice. A 2 px teal line, a soft teal light that rises
+     from it, and the strongest text. The same tokens draw the sidebar, tab rows, view rows, switches and filters. */
+  --nav-active-line: var(--primary);
+  --nav-active-light: color-mix(in oklab, var(--primary) 20%, transparent);
+  --nav-active-base: color-mix(in oklab, var(--primary) 5%, transparent);
+  --nav-active-fg: var(--fg);
+  --nav-hover-bg: color-mix(in oklab, var(--fg) 5%, transparent);
+}
+
+/* The rail: the one committed surface of the shell, deep ink in both themes, so the page itself stays neutral. Its
+   own text, hairline and hover values are set here because the page's are computed for the page's ground. */
+[data-sidebar="sidebar"] {
+  --sidebar: var(--rail);
+  --sidebar-foreground: rgb(200 208 226);
+  --sidebar-accent: rgb(255 255 255 / 8%);
+  --sidebar-accent-foreground: rgb(244 246 250);
+  --sidebar-border: rgb(255 255 255 / 8%);
+  --sidebar-primary: #00b0b9;
+  --sidebar-primary-foreground: #06191b;
+  --foreground: rgb(244 246 250);
+  --muted-foreground: rgb(152 163 190);
+  --accent: rgb(255 255 255 / 8%);
+  --accent-foreground: rgb(244 246 250);
+  --border: rgb(255 255 255 / 8%);
+  --color-border: rgb(255 255 255 / 8%);
+  --input: rgb(255 255 255 / 14%);
+  --primary: #00b0b9;
+  --ring: #00b0b9;
+  --nav-active-line: #22c3cc;
+  --nav-active-light: rgb(34 195 204 / 20%);
+  --nav-active-base: rgb(34 195 204 / 5%);
+  --nav-active-fg: rgb(248 250 252);
+  --nav-hover-bg: rgb(255 255 255 / 4.5%);
+  color-scheme: dark;
+}
+
+/* One "you are here" for the whole app. The shapes differ by job, the selected look does not:
+   .ox-tab   the page's primary row (.ox-tabs: a row on a hairline)
+   .ox-seg   views inside it, and switches (.ox-segs: a small box)
+   .ox-chip  a filter with a count
+   .ox-nav-item the sidebar (further down: the same, turned on its side)
+   Old embedded pages' tabs and switches get the same look here. The line is ::after, so motion.ts can slide it. */
+@layer components {
+  .ox-tabs { display: flex; gap: 4px; overflow: auto hidden; border-bottom: 1px solid var(--border); }
+  .ox-segs { display: flex; gap: 2px; width: fit-content; max-width: 100%; overflow: auto hidden; padding: 2px; border: 1px solid var(--border); border-radius: 8px; background: var(--card); }
+  .ox-tab, .ox-seg, .ox-chip {
+    position: relative; display: inline-flex; flex: none; align-items: center; white-space: nowrap; font-size: 14px;
+    color: var(--muted-foreground); border-radius: 6px;
+    transition: color var(--dur-1) var(--ease-out), background-color var(--dur-1) var(--ease-out), border-color var(--dur-1) var(--ease-out);
+  }
+  .ox-tab { height: 38px; padding-inline: 12px; border-radius: 6px 6px 0 0; }
+  .ox-seg { height: 30px; gap: 5px; padding-inline: 12px; }
+  .ox-segs.h-8 .ox-seg { height: 100%; }
+  .ox-chip { height: 32px; gap: 6px; padding-inline: 12px; border: 1px solid var(--border); }
+  @media (hover: hover) and (pointer: fine) {
+    :is(.ox-tab, .ox-seg, .ox-chip):hover { color: var(--foreground); background-color: var(--nav-hover-bg); }
+  }
+  :is(.ox-tab, .ox-seg, .ox-chip):focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
+  :is(.ox-tab, .ox-seg, .ox-chip, .legacy :is(.seg, .cx-seg, .ds-quick, .ds-tabs, .dk-toggle, .ws2-mode, [role="tablist"]) > :is(a, button)):is([aria-current="page"], [aria-selected="true"], [aria-pressed="true"], [aria-checked="true"], [data-state="active"], .on, .active) {
+    position: relative; color: var(--nav-active-fg); font-weight: 500; border-color: var(--border);
+    background: linear-gradient(to top, var(--nav-active-light), var(--nav-active-base) 85%);
+  }
+  :is(.ox-tab, .ox-seg, .ox-chip, .legacy :is(.seg, .cx-seg, .ds-quick, .ds-tabs, .dk-toggle, .ws2-mode, [role="tablist"]) > :is(a, button)):is([aria-current="page"], [aria-selected="true"], [aria-pressed="true"], [aria-checked="true"], [data-state="active"], .on, .active)::after {
+    content: ""; position: absolute; inset: auto 8px 0; height: 2px; border-radius: 2px 2px 0 0; background: var(--nav-active-line); transform-origin: 0 50%;
+  }
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+  /* One status palette for every page (Healthy / Degraded / Broken / Unknown / info). */
+  --color-status-ok: var(--ok);
+  --color-status-warn: var(--warn);
+  --color-status-bad: var(--bad);
+  --color-status-unknown: var(--dim);
+  --color-status-info: var(--info);
+  /* Probable causes and suspected links: a hypothesis until a person confirms it (docs/frontend/design-language.md). */
+  --color-hypothesis: var(--shadow);
+  --font-sans: var(--font);
+  --font-heading: var(--font-head);
+  --font-mono: var(--mono);
+  --radius-sm: calc(var(--radius) - 6px);
+  --radius-md: calc(var(--radius) - 4px);
+  --radius-lg: calc(var(--radius) - 2px);
+  --radius-xl: var(--radius);
+}
+
+/* Motion. One timing scale for the whole app, so every hover, panel and chart moves alike. Motion only explains a
+   change (something opened, arrived, grew, is selected); nothing loops except a flow along a highlighted path.
+   prefers-reduced-motion turns all of it off. */
+:root {
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --dur-1: 120ms; /* hover, press */
+  --dur-2: 200ms; /* open, close, page enter */
+  --dur-panel: 260ms; /* a sheet or panel that travels */
+  --dur-3: 420ms; /* charts growing in */
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+}
+/* The page keeps its width whether it scrolls or not: changing pages never nudges the shell sideways. */
+html { scrollbar-gutter: stable; }
+@layer base {
+  /* Press: every button, tab, switch and pressable row gives a little. */
+  :where(.v3, .ox-report, [data-slot$="-content"], [data-sidebar="sidebar"]) :where(button, [role="button"], a[data-slot="button"], .ox-tab, .ox-seg, .ox-chip):active:not(:disabled) { transform: scale(0.97); }
+  :where(.v3) :where(li, tr, td) > button:active, .ox-nav-item:active { transform: none; }
+}
+@layer components {
+  /* A section that arrives after its data was read fades in once, where it will stay. */
+  .v3 > *, .v3 [data-slot="card"] { animation: v3-fade-in var(--dur-2) var(--ease-out); }
+  /* A card that leads somewhere answers as a whole, not only its link. */
+  @media (hover: hover) and (pointer: fine) {
+    :is(article, [data-slot="card"]):has(> * > a[data-no-report], > a[data-no-report]):hover { border-color: color-mix(in oklab, var(--primary) 38%, var(--border)); }
+  }
+  :is(article, [data-slot="card"]) { transition: border-color var(--dur-2) var(--ease-out), background-color var(--dur-2) var(--ease-out); }
+  /* The note after a recorded change, and the line under an export, come from where they stay. */
+  .ox-note { transition: opacity var(--dur-2) var(--ease-out), transform var(--dur-panel) var(--ease-drawer); @starting-style { opacity: 0; transform: translateY(14px); } }
+  .ox-note > svg:first-child, .ox-done > svg { animation: ox-settle 320ms var(--ease-out) both; }
+  /* Real progress slides to its new place; work without a known total only says that it is working. */
+  .ox-progress { transform-origin: 0 50%; transition: transform 600ms var(--ease-out); }
+  .ox-working { background: linear-gradient(90deg, transparent, color-mix(in oklab, var(--info) 75%, transparent), transparent) 0 0 / 40% 100% no-repeat; animation: ox-working 1.5s var(--ease-in-out) infinite; }
+}
+/* Reduced motion: work without a known total is a plain band, so it can't be read as "40% done". */
+@media (prefers-reduced-motion: reduce) { .ox-working { background: color-mix(in oklab, var(--info) 35%, transparent); } }
+@keyframes ox-settle { from { opacity: 0; transform: scale(0.7); } }
+@keyframes ox-working { from { background-position: -60% 0; } to { background-position: 160% 0; } }
+@keyframes v3-collapse-down {
+  from { height: 0; opacity: 0; }
+  to { height: var(--radix-collapsible-content-height); opacity: 1; }
+}
+@keyframes v3-collapse-up {
+  from { height: var(--radix-collapsible-content-height); opacity: 1; }
+  to { height: 0; opacity: 0; }
+}
+@keyframes v3-grow-x { from { transform: scaleX(0); } }
+@keyframes v3-grow-y { from { transform: scaleY(0); } }
+@keyframes v3-fade-in { from { opacity: 0; } }
+@keyframes v3-flow { to { stroke-dashoffset: -18; } }
+@keyframes v3-ring {
+  0% { opacity: 0.55; transform: scale(1); }
+  100% { opacity: 0; transform: scale(1.9); }
+}
+/* Design language primitives (docs/frontend/design-language.md–7): status shapes, the freshness beat, a flow
+   dot on a healthy path, the dashed hypothesis link, bars growing in. Only these move continuously. */
+@layer components {
+  .ox-pip { display: inline-block; flex: none; width: 10px; height: 10px; }
+  .ox-pip[data-s="broken"] { width: 9px; height: 9px; background: var(--bad); transform: rotate(45deg); border-radius: 2px; }
+  .ox-pip[data-s="degraded"] { background: var(--warn); clip-path: polygon(50% 4%, 100% 96%, 0 96%); }
+  .ox-pip[data-s="unknown"] { border: 1.6px dashed var(--muted-fg); border-radius: 50%; }
+  .ox-pip[data-s="healthy"] { background: var(--ok); border-radius: 50%; }
+  .ox-pip[data-s="recovering"] { border: 2px solid var(--ok); border-left-color: transparent; border-radius: 50%; animation: ox-spin 2.2s linear infinite; }
+  .ox-pip[data-s="none"] { background: var(--border-strong); border-radius: 50%; }
+
+  .ox-grow { transform-origin: bottom; animation: ox-grow var(--dur-3) var(--ease-out) both; }
+  .ox-rise { animation: ox-rise 0.45s var(--ease-out) both; }
+
+  .ox-spine-unknown { background: repeating-linear-gradient(180deg, var(--muted-fg) 0 4px, transparent 4px 7px); }
+  .ox-hatch { background: repeating-linear-gradient(135deg, var(--primary) 0 4px, color-mix(in oklab, var(--primary) 45%, transparent) 4px 8px); }
+}
+/* Browser surfaces carry the palette too (checkboxes showed the browser's blue). Every native
+   checkbox, radio, range and progress takes the brand teal; text selection, the caret and scrollbars come from the
+   ramp. A checkbox or radio sits on its label's first line instead of floating above it. */
+@layer components {
+  :root { accent-color: var(--primary); caret-color: var(--primary); scrollbar-color: color-mix(in oklab, var(--fg) 22%, transparent) transparent; }
+  ::selection { background: color-mix(in oklab, var(--primary) 32%, transparent); color: var(--fg); }
+  /* The old global input rule (38 px tall, 12 px side padding) also hit checkboxes and pushed their labels off line. */
+  input[type="checkbox"], input[type="radio"] { accent-color: var(--primary); width: 16px; height: 16px; min-width: 0; padding: 0; margin: 0; border-radius: 4px; flex: none; vertical-align: -3px; cursor: pointer; }
+  label:has(> input[type="checkbox"], > input[type="radio"]) { display: inline-flex; flex-direction: row; align-items: center; gap: 8px; cursor: pointer; }
+  input[type="checkbox"]:disabled, input[type="radio"]:disabled { cursor: not-allowed; }
+}
+/* The rail. Static muted headings, every working destination visible, one icon
+   column; Settings folds at the bottom. Where you are: the app's one selected look turned on its side, the
+   line on the left edge and a teal icon. Hover is a smaller surface step. Rows are 32 px
+   with 2 px between them; a heading sits closer to its own links than to the group above. Unlayered on purpose: it
+   must beat the sidebar component's own utility classes. */
+  .ox-nav-heading { height: 24px; padding-inline: 10px; font-size: 11px; font-weight: 500; letter-spacing: 0.02em; color: rgb(152 163 190 / 70%); }
+  [data-sidebar="sidebar"] .ox-nav-item { position: relative; height: 32px; gap: 10px; padding-inline: 10px; border-radius: 6px; font-size: 13.5px; color: rgb(200 208 226 / 86%); }
+  [data-sidebar="sidebar"] .ox-nav-item > svg { width: 16px; height: 16px; stroke-width: 1.75; color: rgb(140 151 178); transition: color var(--dur-1) var(--ease-out); }
+  @media (hover: hover) and (pointer: fine) {
+    [data-sidebar="sidebar"] .ox-nav-item:hover { background: var(--nav-hover-bg); color: rgb(240 243 248); }
+    [data-sidebar="sidebar"] .ox-nav-item:hover > svg { color: rgb(208 215 230); }
+  }
+  [data-sidebar="sidebar"] .ox-nav-item:focus-visible { outline: 2px solid rgb(0 176 185 / 70%); outline-offset: -2px; }
+  [data-sidebar="sidebar"] .ox-nav-item[data-active="true"] { background: linear-gradient(to right, var(--nav-active-light), var(--nav-active-base) 85%); color: var(--nav-active-fg); font-weight: 500; }
+  [data-sidebar="sidebar"] .ox-nav-item[data-active="true"]::after {
+    content: ""; position: absolute; inset: 8px auto 8px 0; width: 2px; border-radius: 0 2px 2px 0; background: var(--nav-active-line);
+  }
+  [data-sidebar="sidebar"] .ox-nav-item[data-active="true"] > svg { color: var(--nav-active-line); }
+  /* Settings: the folding row, its chevron, and its pages indented on a hairline guide. */
+  .ox-nav-chevron { width: 14px !important; height: 14px !important; margin-left: auto; transition: transform var(--dur-1) var(--ease-out); }
+  .ox-nav-within > svg:first-child { color: #4fd6dd !important; }
+  .ox-nav-sub { margin-left: 17px; padding-left: 8px; border-left: 1px solid rgb(255 255 255 / 8%); }
+  .ox-nav-sub .ox-nav-item { height: 30px; font-size: 13px; }
+  .ox-nav-sub .ox-nav-item[data-active="true"]::after { left: -9px; }
+  .ox-nav-count { font-size: 11px; font-weight: 500; }
+  .ox-nav-dot { position: absolute; top: 6px; right: 6px; width: 6px; height: 6px; border-radius: 50%; pointer-events: none; }
+  /* As an icon rail the headings fold away; groups keep a little air between them. */
+  [data-collapsible="icon"] .ox-nav [data-sidebar="group"] { padding-block: 2px; }
+/* Hover feel, everywhere. Anything you can point at answers within 120 ms with a colour or
+   surface change on one easing curve; a press shrinks to 0.97. Nothing jumps or slides more than a nudge, and
+   Tailwind only applies hover on devices that hover. Base layer: a component's own transition still wins. */
+@layer base {
+  :where(.v3, [data-slot$="-content"], [data-sidebar="sidebar"]) :where(a, button, summary, [role="button"], [role="tab"], [role="option"], tr) {
+    transition-property: color, background-color, border-color, opacity, box-shadow, transform;
+    transition-duration: var(--dur-1);
+    transition-timing-function: var(--ease-out);
+  }
+}
+@layer components {
+  .legacy :where(a, button, summary, select, input, textarea) {
+    transition-property: color, background-color, border-color, box-shadow;
+    transition-duration: var(--dur-1);
+    transition-timing-function: var(--ease-out);
+  }
+  .legacy :where(input, select, textarea):where(:hover:not(:disabled, [type="checkbox"], [type="radio"])) { border-color: color-mix(in oklab, var(--fg) 28%, transparent); }
+  .legacy :where(input, select, textarea):focus-visible { border-color: var(--primary); outline: none; box-shadow: 0 0 0 3px color-mix(in oklab, var(--primary) 22%, transparent); }
+  .legacy tbody tr { transition: background-color var(--dur-1) var(--ease-out); }
+  @media (hover: hover) and (pointer: fine) {
+    .legacy tbody tr:hover { background: color-mix(in oklab, var(--fg) 4%, transparent); }
+    .legacy :where(a.dk-card, a.card, a.dk-tile, .tp-row, .dk-lines li):hover { background-color: color-mix(in oklab, var(--fg) 4%, transparent); }
+    .legacy a:not(.btn, .dk-card, .card, .dk-tile, .rp-card, .rp-item, .cm-node):hover { color: var(--primary); }
+  }
+}
+/* Native dropdowns follow the theme everywhere, group headings included (they showed white in dark mode). */
+@layer components {
+  select { color-scheme: inherit; }
+  select option, select optgroup { background-color: var(--card); color: var(--fg); }
+  select optgroup { color: var(--muted-fg); font-weight: 600; font-style: normal; }
+}
+/* Data moving along a verified hop (delivery-line.tsx): a strip of small dots, wider than the hop by one spacing, slid
+   by exactly that spacing, so the loop is seamless. Transform only. Amber and slower on a late or partial hop. */
+@layer components {
+  .ox-hop-flow { position: absolute; inset: 0; pointer-events: none; }
+  .ox-hop-flow::before {
+    content: ""; position: absolute; top: 0; bottom: 0; left: -24px; width: calc(100% + 24px);
+    background: radial-gradient(circle at 3px 50%, rgb(150 240 244 / 95%) 0 1.6px, transparent 2px) 0 0 / 24px 100% repeat-x;
+    animation: ox-hop 1.4s linear infinite;
+  }
+  .ox-hop-flow.slow::before { background-image: radial-gradient(circle at 3px 50%, rgb(255 224 150 / 95%) 0 1.6px, transparent 2px); animation-duration: 3.2s; }
+  .ox-hop-flow.v::before { left: 0; right: 0; top: -24px; bottom: auto; width: auto; height: calc(100% + 24px); background-position: 0 0; background-size: 100% 24px; background-repeat: repeat-y;
+    background-image: radial-gradient(circle at 50% 3px, rgb(150 240 244 / 95%) 0 1.6px, transparent 2px); animation-name: ox-hop-v; }
+  .ox-hop-flow.v.slow::before { background-image: radial-gradient(circle at 50% 3px, rgb(255 224 150 / 95%) 0 1.6px, transparent 2px); }
+}
+@keyframes ox-hop { to { transform: translateX(24px); } }
+@keyframes ox-hop-v { to { transform: translateY(24px); } }
+@keyframes ox-spin { to { transform: rotate(360deg); } }
+@keyframes ox-beat { 0% { box-shadow: 0 0 0 0 color-mix(in oklab, var(--ok) 55%, transparent); } 70% { box-shadow: 0 0 0 7px transparent; } 100% { box-shadow: 0 0 0 0 transparent; } }
+@keyframes ox-grow { from { transform: scaleY(0.05); } to { transform: scaleY(1); } }
+@keyframes ox-rise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+@keyframes ox-flow { from { left: 0; opacity: 0; } 15% { opacity: 1; } 85% { opacity: 1; } to { left: calc(100% - 6px); opacity: 0; } }
+@keyframes ox-dash { to { background-position: 11px 0; } }
+
+@layer components {
+  [data-slot="collapsible-content"] { overflow: hidden; }
+  [data-slot="collapsible-content"][data-state="open"] { animation: v3-collapse-down var(--dur-2) var(--ease-out); }
+  [data-slot="collapsible-content"][data-state="closed"] { animation: v3-collapse-up var(--dur-2) var(--ease-out); }
+  /* Bars and meters grow from their baseline when they first appear. */
+  .v3-grow-x { transform-origin: left center; animation: v3-grow-x var(--dur-3) var(--ease-out) both; }
+
+  /* A skeleton appears only when loading takes longer than a blink, so fast pages don't flash. */
+  .v3-delayed { animation: v3-fade-in var(--dur-2) ease-out 150ms both; }
+  .v3-fade { animation: v3-fade-in var(--dur-2) var(--ease-out) both; }
+  /* Scrolls sideways (tabs on a narrow screen) without drawing a scrollbar. */
+  .v3-noscrollbar { scrollbar-width: none; }
+  .v3-noscrollbar::-webkit-scrollbar { display: none; }
+  /* Workflow editor (old canvas) inside the V3 frame: no library column, a framed canvas that fills the screen. */
+  .v3-wf .wf-studio { grid-template-columns: minmax(0, 1fr) 340px; margin: 0; height: calc(100vh - 240px); min-height: 560px; border: 1px solid var(--border); border-radius: 0.75rem; overflow: hidden; }
+  @media (max-width: 1200px) { .v3-wf .wf-studio { grid-template-columns: minmax(0, 1fr); height: auto; } .v3-wf .wf-canvas { min-height: 60vh; } }
+}
+/* In the first (legacy) layer on purpose: for !important rules the first layer wins, so this beats every page. */
+@layer legacy {
+  @media (prefers-reduced-motion: reduce) {
+    *, ::before, ::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      animation-delay: 0ms !important;
+      transition-duration: 0.01ms !important;
+      transition-delay: 0ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+}
+
+/* A scoped preflight. It applies inside new V3 surfaces (class "v3": the shell's sidebar and header, every rebuilt
+   page) and inside shadcn pop-ups portaled to <body> (menus, sheets, tooltips, dialogs: data-slot "…-content").
+   It never reaches a first-generation component placed inside a page with class "legacy". */
+@layer base {
+  :is(.v3, [data-slot$="-content"], [data-sidebar="sidebar"]),
+  :is(.v3, [data-slot$="-content"], [data-sidebar="sidebar"]) :not(.legacy, .legacy *),
+  :is(.v3, [data-slot$="-content"], [data-sidebar="sidebar"]) ::before,
+  :is(.v3, [data-slot$="-content"], [data-sidebar="sidebar"]) ::after {
+    border-color: var(--color-border);
+    outline-color: color-mix(in oklab, var(--color-ring) 50%, transparent);
+  }
+  :is(.v3, [data-slot$="-content"], [data-sidebar="sidebar"]) :where(h1, h2, h3, h4, p, ol, ul, figure, dl, dd):not(.legacy *) {
+    margin: 0;
+  }
+  :is(.v3, [data-slot$="-content"], [data-sidebar="sidebar"]) :where(ol, ul):not(.legacy *) {
+    list-style: none;
+    padding: 0;
+  }
+  :is(.v3, [data-slot$="-content"], [data-sidebar="sidebar"]) :where(button, input, select, textarea):not(.legacy *) {
+    font: inherit;
+    color: inherit;
+    background: transparent;
+    /* Width and style only: the "border" shorthand would reset the colour to the text colour (white selects on dark). */
+    border-width: 0;
+    border-style: solid;
+    border-radius: 0;
+    padding: 0;
+    margin: 0;
+  }
+  :is(.v3, [data-slot$="-content"], [data-sidebar="sidebar"]) :where(button, [role="button"]):not(.legacy *) {
+    cursor: pointer;
+  }
+  :is(.v3, [data-slot$="-content"], [data-sidebar="sidebar"]) :where(a):not(.legacy *) {
+    color: inherit;
+    text-decoration: inherit;
+  }
+  :is(.v3, [data-slot$="-content"], [data-sidebar="sidebar"]) :where(table):not(.legacy *) {
+    border-collapse: collapse;
+  }
+  :is(.v3, [data-slot$="-content"], [data-sidebar="sidebar"]) :where(th, td):not(.legacy *) {
+    padding: 0;
+    /* Width only: the shorthand would reset the colour to the text colour (white rules in the matrix on dark). */
+    border-bottom-width: 0;
+  }
+  :is(.v3, [data-slot$="-content"], [data-sidebar="sidebar"]) :where(img, svg):not(.legacy *) {
+    display: block;
+    vertical-align: middle;
+  }
+  :is(.v3, [data-slot$="-content"], [data-sidebar="sidebar"]) :where(h1, h2, h3):not(.legacy *) {
+    font-family: var(--font-head);
+  }
+}

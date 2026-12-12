@@ -1,4 +1,4 @@
-// Workflow Studio core types (docs/WORKFLOW_STUDIO_DESIGN.md). The engine depends only on these; every node type is a
+// Workflow Studio core types (docs/automation/workflow-studio.md). The engine depends only on these; every node type is a
 // module that implements NodeType, so new integrations never change the engine.
 
 // ADR-0009 capability classes. "change" (class 3) can't be registered until ADR-0010 is accepted.

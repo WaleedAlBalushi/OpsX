@@ -4,8 +4,9 @@ import { api, ApiError } from "../api";
 import { ErrorNote, useLoad } from "../ui";
 import { Tag, type DeckTone } from "../console/deck";
 import { fmt } from "./ChangeShared";
+import { Explain } from "../app/explain";
 
-// Evidence on a change (Change Management C3). Optional. Each item is frozen when attached and says when it was
+// Evidence on a change. Optional. Each item is frozen when attached and says when it was
 // collected, which period it covers and what OpsX observed then. API: /api/changes/:id/evidence[...].
 
 interface Evidence {
@@ -228,10 +229,7 @@ export function ChangeEvidence({
           <h2>
             {title} ({live.length})
           </h2>
-          <p className="muted small">
-            Optional. Each item is frozen when attached: when it was collected,
-            the period it covers and what OpsX saw then.
-          </p>
+          <p className="muted small"><Explain>{"Optional. Each item is frozen when attached: when it was collected, the period it covers and what OpsX saw then."}</Explain></p>
         </div>
       </div>
       <ErrorNote error={list.error ?? error} />

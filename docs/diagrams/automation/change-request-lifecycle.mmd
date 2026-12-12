@@ -1,0 +1,28 @@
+%% Purpose: a change request from draft to closed. OpsX executes nothing here; people do the work.
+stateDiagram-v2
+  direction LR
+  state "Draft" as draft
+  state "Submitted" as sub
+  state "Returned" as ret
+  state "Approved" as app
+  state "Scheduled" as sch
+  state "Implemented" as imp
+  state "Verified" as verd
+  state "Verification failed" as vf
+  state "Rejected" as rej
+  state "Cancelled" as can
+  [*] --> draft
+  draft --> sub: send for approval
+  sub --> app: another person approves
+  sub --> rej: rejected, with a reason
+  sub --> ret: changes asked
+  ret --> sub: sent again
+  app --> sch: has a window
+  sch --> imp: the work is recorded
+  app --> imp: the work is recorded
+  imp --> verd: every condition met by fresh evidence
+  imp --> vf: one failed, or no evidence by the deadline
+  vf --> imp: done again
+  verd --> [*]: closed
+  draft --> can
+  app --> can

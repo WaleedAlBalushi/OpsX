@@ -1,4 +1,4 @@
-// Execution access (Workflow Studio U3, docs/WORKFLOW_STUDIO_UNIVERSAL_ACTIONS.md §3.1–3.2). Pure rules: which
+// Execution access (Workflow Studio U3, docs/automation/workflow-studio.md–3.2). Pure rules: which
 // execution connection can reach a server, and if none can, why. Monitoring connections never appear here: only the
 // execution kinds (SSH, AWS SSM) can be bound to servers. Reaching a server is not permission to run anything on it;
 // that is decided per command by the allow-list, actions and roles (U4, U7).

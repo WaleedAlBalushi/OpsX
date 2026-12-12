@@ -2,7 +2,61 @@ import { describe, expect, it } from "vitest";
 import { awsIssues } from "./aws-checks";
 import { configHistory, historyDiffs } from "./config-history";
 import { orgAccounts } from "./collectors/org";
-import { customerFor, type TagRule } from "./tag-rules";
+import { attribution, customerFor, resourceOwner, type TagRule } from "./tag-rules";
+
+describe("attribution with OpsX evidence (D5)", () => {
+  const link = (name: string, customer: string | null, customerId: string | null) => ({ connection: { name, customer, customerId } });
+  it("keeps the account's customer when nothing OpsX knows disagrees", () => {
+    const a = attribution({ customerId: "aster", how: "account", rules: [] }, "Aster", [link("Splunk 01", "Aster", "aster")]);
+    expect(a).toMatchObject({ id: "aster", how: "account" });
+  });
+  it("leaves it unattributed when an OpsX connection on it belongs to another customer (R18)", () => {
+    const a = attribution({ customerId: "aster", how: "account", rules: [] }, "Aster", [link("Splunk-02 – Cedar", "Cedar", "cedar")]);
+    expect(a).toMatchObject({ id: null, how: "evidence_conflict" });
+    expect(a.note).toMatch(/Cedar/);
+  });
+  it("a tag rule still wins over a connection", () => {
+    const a = attribution({ customerId: "aster", how: "tag_rule", rules: [{ tag_key: "customer", tag_value: "aster" }] }, "Aster", [link("Splunk-02 – Cedar", "Cedar", "cedar")]);
+    expect(a).toMatchObject({ id: "aster", how: "tag_rule" });
+  });
+});
+
+describe("resource owner from evidence only", () => {
+  const none = { customerId: null, how: "shared", rules: [] };
+  const server = (customerId: string | null, ownership: string | null = null) => ({ name: "srv-1", customerId, customer: customerId ? "Aster" : null, ownership });
+  it("a shared account's untagged resource without a registered server is unassigned, never the linked customer", () => {
+    expect(resourceOwner(none, null, [], null, "shared")).toMatchObject({ id: null, kind: "unassigned", how: "unassigned" });
+    // The account is linked to Cedar but not dedicated: customerFor gets no owners, so nothing is guessed.
+    expect(customerFor({ account_id: "acc-1", tags: {} }, [], []).customerId).toBeNull();
+  });
+  it("the OpsX server registered on the instance decides: a customer, shared or internal", () => {
+    expect(resourceOwner(none, null, [], server("aster"), "shared")).toMatchObject({ id: "aster", kind: "customer", how: "server" });
+    expect(resourceOwner(none, null, [], server(null, "internal"), "shared")).toMatchObject({ id: null, kind: "internal" });
+    expect(resourceOwner(none, null, [], server(null), "shared")).toMatchObject({ id: null, kind: "shared" });
+  });
+  it("a tag rule wins over the registered server; a rule conflict stays unassigned", () => {
+    expect(resourceOwner({ customerId: "cedar", how: "tag_rule", rules: [{ tag_key: "customer", tag_value: "cedar" }] }, "Cedar", [], server("aster"), "shared")).toMatchObject({ id: "cedar", kind: "customer" });
+    expect(resourceOwner({ customerId: null, how: "conflict", rules: [] }, null, [], server("aster"), "shared")).toMatchObject({ id: null, kind: "unassigned" });
+  });
+  it("AWS problems use the same order: tag rule, then the registered server, never a shared account's customer", () => {
+    const base = {
+      now: new Date("2026-12-12T08:00:00Z"),
+      accounts: [{ id: "acc-1", name: "Lab", customers: [] }], // shared account: no owner from aws_account_owners
+      coverage: [],
+      budgets: [],
+      serverCustomers: { "i-a": "cu-aster" },
+    };
+    const inst = (id: string, tags: Record<string, string>) => ({ accountId: "acc-1", region: "eu-north-1", type: "ec2_instance", id, name: id, state: "running", config: {}, status: { instanceStatus: "impaired", systemStatus: "ok" }, statusAt: "2026-12-12T07:59:00Z", tags });
+    const of = (rules: TagRule[], tags: Record<string, string>, id = "i-a") => awsIssues({ ...base, rules, resources: [inst(id, tags)] }).find((i) => i.key.includes(":status:"))?.customerId;
+    expect(of([], {})).toBe("cu-aster");
+    expect(of([rule("Customer", "cedar", "cu-cedar")], { Customer: "cedar" })).toBe("cu-cedar");
+    expect(of([], {}, "i-unregistered") ?? null).toBeNull();
+  });
+  it("a dedicated account still attributes by account; an internal account makes it internal", () => {
+    expect(resourceOwner({ customerId: "aster", how: "account", rules: [] }, "Aster", [], null, "dedicated")).toMatchObject({ id: "aster", kind: "customer" });
+    expect(resourceOwner(none, null, [], null, "internal")).toMatchObject({ id: null, kind: "internal" });
+  });
+});
 
 // Test data only.
 const rule = (

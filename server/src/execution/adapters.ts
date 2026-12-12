@@ -10,6 +10,7 @@ import { GetCallerIdentityCommand, STSClient } from "@aws-sdk/client-sts";
 import { Client, utils } from "ssh2";
 import { assumeRole, ATTEMPTS, classify, fixFor, HTTP } from "../aws/client";
 import type { Check } from "../setup/doctor";
+import { inspectDocument, knownDocument } from "./ssm-documents";
 
 // Execution adapters (Workflow Studio U4). One interface: run one already-checked command line on one server and
 // return what it printed. The adapters never decide what may run (commands.ts and the allow-list do) and never use a
@@ -19,6 +20,8 @@ export interface ExecOptions {
   timeoutMs: number;
   maxBytes: number;
   signal: AbortSignal;
+  /** Shown in SSM's command history (SSM only). */
+  comment?: string;
 }
 export interface ExecResult {
   exitCode: number | null;
@@ -248,7 +251,8 @@ const awsError = (e: unknown, what: string) => {
         : c.kind === "auth" || c.kind === "credentials"
           ? "auth"
           : "failed",
-    `${what}: ${c.message} ${fixFor(c.kind)}`,
+    // SSM calls need OpsX's SSM policy (the document and the instance), not the read-only one.
+    `${what}: ${c.message} ${c.kind === "permission" ? "Allow it in OpsX's SSM policy (on that document and that instance); the owner makes this IAM change." : fixFor(c.kind)}`,
   );
 };
 
@@ -280,7 +284,7 @@ export async function ssmExec(
             InstanceIds: [instanceId],
             Parameters: { commandLine: [line] },
             TimeoutSeconds: Math.max(30, Math.ceil(o.timeoutMs / 1000)),
-            Comment: "OpsX Workflow Studio diagnostic",
+            Comment: (o.comment ?? "OpsX Workflow Studio diagnostic").slice(0, 100),
           }),
         )
       ).Command?.CommandId;
@@ -371,33 +375,31 @@ export async function ssmDoctor(s: SsmSettings): Promise<Check[]> {
       });
       return checks;
     }
+    // The document this connection is configured with (never another one): diagnostic, Splunk control, configuration
+    // reader or apply step each get only the rights on their own document.
+    if (!s.document)
+      checks.push({
+        name: "Document setting",
+        state: "warn",
+        detail: `No SSM document is saved on this connection, so OpsX uses ${SSM_DOCUMENT}.`,
+        fix: "Edit the connection and pick its document (for example OpsX-SplunkConfig for the configuration reader).",
+      });
     try {
       const d = await ssm.send(new GetDocumentCommand({ Name: doc }));
-      const content = d.Content ?? "";
-      const own =
-        content.includes("allowedPattern") &&
-        content.includes("runuser -u opsx-diag");
+      const r = inspectDocument(doc, d.Content ?? "");
       checks.push(
-        own
-          ? {
-              name: "OpsX document",
-              state: "ok",
-              detail: `${doc} runs one command as opsx-diag and only accepts plain arguments.`,
-            }
-          : {
-              name: "OpsX document",
-              state: "fail",
-              detail: `${doc} exists but isn't OpsX's document (no argument pattern or not run as opsx-diag).`,
-              fix: "Create the document from docs/runbooks/remote-commands.md; OpsX never uses AWS-RunShellScript.",
-            },
+        r.ok
+          ? { name: "OpsX document", state: "ok", detail: r.detail }
+          : { name: "OpsX document", state: "fail", detail: r.detail, fix: r.fix },
       );
     } catch (e) {
       const c = classify(e);
+      const known = knownDocument(doc);
       checks.push({
         name: "OpsX document",
         state: "fail",
-        detail: c.message,
-        fix: `Create ${doc} from docs/runbooks/remote-commands.md and allow ssm:GetDocument on it.`,
+        detail: `${doc}: ${c.message}`,
+        fix: `Create ${doc} from ${known?.source ?? "docs/operations/remote-commands.md"} and allow ssm:GetDocument on that document (only that one).`,
       });
     }
     try {

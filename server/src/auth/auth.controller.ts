@@ -10,7 +10,6 @@ import {
   Res,
   UnauthorizedException,
 } from "@nestjs/common";
-import { timingSafeEqual } from "crypto";
 import type { Request, Response } from "express";
 import { audit, clientIp } from "../audit";
 import { config } from "../config";
@@ -20,9 +19,9 @@ import {
   passwordProblem,
   verifyPassword,
 } from "../security/password";
-import { open, seal } from "../security/secretbox";
-import { newTotpSecret, otpauthUri, verifyTotp } from "../security/totp";
-import { email, req as reqText } from "../validate";
+import { optionalEmail, req as reqText, username } from "../validate";
+import { checkPassword, LOCKED_TEXT, setupAllowed } from "./credentials";
+import { CustomerScope } from "./customer-scope";
 import { AnyStage, AuthedRequest, Public } from "./guard";
 import {
   createSession,
@@ -34,9 +33,7 @@ import {
   UserRow,
 } from "./session";
 
-const MAX_FAILED = 5;
-const LOCK_MINUTES = 15;
-// Used when the email is unknown so the response time does not reveal which accounts exist.
+// Used when the username is unknown so the response time does not reveal which accounts exist.
 const DUMMY_HASH =
   "scrypt$16384$8$1$AAAAAAAAAAAAAAAAAAAAAA==$" + "A".repeat(86) + "==";
 
@@ -50,29 +47,38 @@ function setCookie(res: Response, token: string): void {
   });
 }
 
-function sameToken(a: string, b: string): boolean {
-  const x = Buffer.from(a),
-    y = Buffer.from(b);
-  return x.length === y.length && timingSafeEqual(x, y);
-}
+const mayEnrolFirstAdmin = (req: Request, token: string) =>
+  setupAllowed({
+    bind: config.bind(),
+    host: req.headers.host,
+    forwardedFor: req.headers["x-forwarded-for"],
+    token,
+    expected: config.setupToken(),
+  });
 
 @Controller("auth")
+@CustomerScope("global")
 export class AuthController {
+  // Whether the first admin still has to be created, and whether this address needs the one-time link.
   @Public()
   @Get("setup")
-  async setupStatus() {
+  async setupStatus(@Req() req: Request) {
     const row = await one<{ n: string }>("SELECT count(*) AS n FROM users");
-    return { needsSetup: Number(row?.n) === 0 };
+    const needsSetup = Number(row?.n) === 0;
+    // linkNeeded: this address needs the one-time link from opsxctl (see setupAllowed).
+    return { needsSetup, linkNeeded: needsSetup && !mayEnrolFirstAdmin(req, "") };
   }
 
-  // Creates the first admin. Needs the one-time token from the installer; disabled once any user exists.
+  // Creates the first admin: on this machine or through a tunnel, or with the installer's one-time link. Refused for
+  // good once any user exists (checked under a table lock, so two requests can't both win).
   @Public()
   @Post("setup")
   async setup(@Body() body: Record<string, unknown>, @Req() req: Request) {
-    const expected = config.setupToken();
     const given = typeof body?.setupToken === "string" ? body.setupToken : "";
-    if (!expected || !sameToken(given, expected))
-      throw new ForbiddenException("Setup token is not valid.");
+    if (!mayEnrolFirstAdmin(req, given))
+      throw new ForbiddenException(
+        "Open the setup link that `opsxctl setup-link` prints on the OpsX server, or open OpsX through localhost.",
+      );
     const problem = passwordProblem(body?.password);
     if (problem) throw new BadRequestException(problem);
     const user = await tx(async (c) => {
@@ -81,9 +87,10 @@ export class AuthController {
       if (Number(rows[0].n) > 0)
         throw new ForbiddenException("Setup is already complete.");
       const created = await c.query<UserRow>(
-        `INSERT INTO users (email, name, role, password_hash) VALUES ($1, $2, 'admin', $3) RETURNING *`,
+        `INSERT INTO users (username, email, name, role, password_hash) VALUES ($1, $2, $3, 'admin', $4) RETURNING *`,
         [
-          email(body),
+          username(body),
+          optionalEmail(body),
           reqText(body, "name", 120),
           await hashPassword(body.password as string),
         ],
@@ -100,6 +107,8 @@ export class AuthController {
     return { ok: true };
   }
 
+  // Sign in with username and password. Five wrong passwords lock the account for 15 minutes; an unknown username
+  // gets the same answer.
   @Public()
   @Post("login")
   @HttpCode(200)
@@ -108,13 +117,17 @@ export class AuthController {
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ) {
-    const address =
-      typeof body?.email === "string" ? body.email.trim().toLowerCase() : "";
+    const name =
+      typeof body?.username === "string"
+        ? body.username.trim().toLowerCase()
+        : "";
     const password = typeof body?.password === "string" ? body.password : "";
     const ip = clientIp(req);
     const user = await one<UserRow>(
-      "SELECT * FROM users WHERE lower(email) = $1",
-      [address],
+      // An account that already had an email can still type it here: usernames never contain "@", so the two can't be
+      // confused, and nobody is locked out by the upgrade.
+      "SELECT * FROM users WHERE username = $1 OR lower(email) = $1",
+      [name],
     );
 
     if (!user || user.disabled) {
@@ -123,12 +136,13 @@ export class AuthController {
         null,
         "auth.login_failed",
         null,
-        { email: address.slice(0, 254), reason: "unknown_or_disabled" },
+        { username: name.slice(0, 254), reason: "unknown_or_disabled" },
         ip,
       );
-      throw new UnauthorizedException("Email or password is wrong.");
+      throw new UnauthorizedException("Username or password is wrong.");
     }
-    if (user.locked_until && user.locked_until > new Date()) {
+    const check = await checkPassword(user, password);
+    if (check.result === "locked") {
       await audit(
         user,
         "auth.login_blocked",
@@ -136,152 +150,49 @@ export class AuthController {
         { reason: "locked" },
         ip,
       );
-      throw new UnauthorizedException(
-        `Account locked. Try again after ${LOCK_MINUTES} minutes.`,
-      );
+      throw new UnauthorizedException(LOCKED_TEXT);
     }
-    if (!(await verifyPassword(password, user.password_hash))) {
-      const attempts = user.failed_attempts + 1;
-      await query(
-        `UPDATE users SET failed_attempts = $2,
-           locked_until = CASE WHEN $3 THEN NOW() + interval '${LOCK_MINUTES} minutes' ELSE locked_until END
-         WHERE id = $1`,
-        [
-          user.id,
-          attempts >= MAX_FAILED ? 0 : attempts,
-          attempts >= MAX_FAILED,
-        ],
-      );
+    if (check.result === "wrong") {
       await audit(
         user,
-        attempts >= MAX_FAILED ? "auth.locked" : "auth.login_failed",
+        check.nowLocked ? "auth.locked" : "auth.login_failed",
         { type: "user", id: user.id },
-        { attempts },
+        { attempts: check.attempts },
         ip,
       );
-      throw new UnauthorizedException("Email or password is wrong.");
+      throw new UnauthorizedException("Username or password is wrong.");
     }
 
-    await query(
-      "UPDATE users SET failed_attempts = 0, locked_until = NULL WHERE id = $1",
-      [user.id],
-    );
+    await query("UPDATE users SET last_login_at = NOW() WHERE id = $1", [
+      user.id,
+    ]);
     setCookie(
       res,
       await createSession(
         user.id,
-        false,
         ip,
         String(req.headers["user-agent"] ?? ""),
       ),
     );
     await audit(
       user,
-      "auth.password_ok",
+      "auth.login",
       { type: "user", id: user.id },
       {},
       ip,
     );
-    return { stage: nextStage(user, false) };
+    return { stage: nextStage(user) };
   }
 
+  // Who is signed in, the role, the stage (a temporary password must be changed first) and whether the account is
+  // limited to some customers.
   @AnyStage()
   @Get("me")
   me(@Req() req: AuthedRequest) {
-    return { user: publicUser(req.auth.user), stage: req.auth.stage };
+    return { user: publicUser(req.auth.user), stage: req.auth.stage, limited: !!req.auth.customers };
   }
 
-  @AnyStage()
-  @Post("mfa/verify")
-  @HttpCode(200)
-  async verifyMfa(
-    @Body() body: Record<string, unknown>,
-    @Req() req: AuthedRequest,
-  ) {
-    const { user, session } = req.auth;
-    if (!user.mfa_enabled || !user.mfa_secret_enc)
-      throw new BadRequestException("MFA is not set up.");
-    const step = verifyTotp(
-      open(user.mfa_secret_enc),
-      String(body?.code ?? ""),
-      Number(user.mfa_last_step),
-    );
-    if (step === null) {
-      await audit(
-        user,
-        "auth.mfa_failed",
-        { type: "user", id: user.id },
-        {},
-        clientIp(req),
-      );
-      throw new UnauthorizedException("Code is not valid.");
-    }
-    await query(
-      "UPDATE users SET mfa_last_step = $2, last_login_at = NOW() WHERE id = $1",
-      [user.id, step],
-    );
-    await query("UPDATE sessions SET mfa_passed = TRUE WHERE id = $1", [
-      session.id,
-    ]);
-    await audit(
-      user,
-      "auth.login",
-      { type: "user", id: user.id },
-      {},
-      clientIp(req),
-    );
-    return { stage: nextStage(user, true) };
-  }
-
-  @AnyStage()
-  @Post("mfa/enroll/start")
-  @HttpCode(200)
-  async startEnroll(@Req() req: AuthedRequest) {
-    const { user, stage } = req.auth;
-    if (stage === "mfa")
-      throw new ForbiddenException("Verify your current code first.");
-    const secret = newTotpSecret();
-    await query("UPDATE users SET mfa_pending_enc = $2 WHERE id = $1", [
-      user.id,
-      seal(secret),
-    ]);
-    return { secret, otpauth: otpauthUri(secret, user.email) };
-  }
-
-  @AnyStage()
-  @Post("mfa/enroll/confirm")
-  @HttpCode(200)
-  async confirmEnroll(
-    @Body() body: Record<string, unknown>,
-    @Req() req: AuthedRequest,
-  ) {
-    const { user, session, stage } = req.auth;
-    if (stage === "mfa" || !user.mfa_pending_enc)
-      throw new BadRequestException("Start MFA setup first.");
-    const secret = open(user.mfa_pending_enc);
-    const step = verifyTotp(secret, String(body?.code ?? ""), 0);
-    if (step === null)
-      throw new BadRequestException(
-        "Code is not valid. Check the time on your phone.",
-      );
-    await query(
-      `UPDATE users SET mfa_secret_enc = mfa_pending_enc, mfa_pending_enc = NULL, mfa_enabled = TRUE,
-         mfa_last_step = $2, last_login_at = NOW(), updated_at = NOW() WHERE id = $1`,
-      [user.id, step],
-    );
-    await query("UPDATE sessions SET mfa_passed = TRUE WHERE id = $1", [
-      session.id,
-    ]);
-    await audit(
-      user,
-      "auth.mfa_enrolled",
-      { type: "user", id: user.id },
-      {},
-      clientIp(req),
-    );
-    return { stage: nextStage({ ...user, mfa_enabled: true }, true) };
-  }
-
+  // Change your own password. Every other session of the account ends.
   @AnyStage()
   @Post("password")
   @HttpCode(200)
@@ -289,13 +200,20 @@ export class AuthController {
     @Body() body: Record<string, unknown>,
     @Req() req: AuthedRequest,
   ) {
-    const { user, session, stage } = req.auth;
-    if (stage === "mfa")
-      throw new ForbiddenException("Verify your code first.");
-    if (
-      !(await verifyPassword(String(body?.current ?? ""), user.password_hash))
-    )
-      throw new BadRequestException("Current password is wrong.");
+    const { user, session } = req.auth;
+    const check = await checkPassword(user, String(body?.current ?? ""));
+    if (check.result !== "ok") {
+      await audit(
+        user,
+        "auth.password_change_failed",
+        { type: "user", id: user.id },
+        {},
+        clientIp(req),
+      );
+      throw new BadRequestException(
+        check.result === "locked" ? LOCKED_TEXT : "Current password is wrong.",
+      );
+    }
     const problem = passwordProblem(body?.next);
     if (problem) throw new BadRequestException(problem);
     if (body.next === body.current)
@@ -316,14 +234,10 @@ export class AuthController {
       {},
       clientIp(req),
     );
-    return {
-      stage: nextStage(
-        { ...user, must_change_password: false },
-        session.mfa_passed,
-      ),
-    };
+    return { stage: nextStage({ must_change_password: false }) };
   }
 
+  // End this session.
   @Public()
   @Post("logout")
   @HttpCode(200)

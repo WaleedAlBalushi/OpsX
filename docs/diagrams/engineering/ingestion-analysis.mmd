@@ -1,0 +1,21 @@
+%% Purpose: how today's usage is measured, compared and explained.
+flowchart TB
+  subgraph src["What counts for the customer"]
+    a["Dedicated Splunk: all of it"]
+    b["Shared Splunk: only assigned indexes"]
+  end
+  log["license_usage.log, type=Usage<br/>from the customer's midnight"]
+  part{"Every part readable<br/>and newer than 15 min?"}
+  unk["Unknown or Stale<br/>a partial total would look too low"]
+  sum["Total today, MiB"]
+  cmp["Against the approved allowance"]
+  r1["Below 80%: Healthy"]
+  r2["80% or more: Degraded"]
+  r3["100% or more: Broken"]
+  why["Why: by host and log type,<br/>against the same hours yesterday"]
+  proj["End of day at this pace<br/>needs 4 h; low confidence before noon"]
+  a & b --> log --> part
+  part -->|"no"| unk
+  part -->|"yes"| sum --> cmp --> r1 & r2 & r3
+  r2 & r3 --> why
+  sum --> proj

@@ -30,13 +30,6 @@ export function healthMeaning(feature: string): string {
   return hit ? hit[1] : `Splunk reported a ${last} health warning`;
 }
 
-// "red" is Splunk's own word for its worst colour. Shown as reported, never as OpsX's conclusion.
-export const SPLUNK_COLOUR: Record<string, string> = {
-  red: "Red (Splunk's most severe)",
-  yellow: "Yellow (warning)",
-  green: "Green",
-};
-
 export const TERMS: Record<string, string> = {
   healthy: "The latest check passed, with evidence less than 15 minutes old.",
   degraded: "Something is wrong but still partly working, for example a source is late or partly missing.",

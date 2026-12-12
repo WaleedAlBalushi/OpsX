@@ -1,13 +1,6 @@
-import {
-  ACCOUNT,
-  MINUTE,
-  REGION,
-  gone,
-  onlyKeys,
-  type ActionDef,
-} from "./types";
+import { ACCOUNT, MINUTE, REGION, onlyKeys, type ActionDef } from "./types";
 
-// Phase 3/4: machine images, restore tests, copies to another Region and sharing with another account. A backup that
+// Machine images, restore tests, copies to another Region and sharing with another account. A backup that
 // completed is not a recovery that was verified: the restore test is what proves a snapshot can be used.
 
 const NAME = /^[a-zA-Z0-9 ()[\]./'@_-]{3,128}$/;
@@ -133,7 +126,7 @@ export const RECOVERY_ACTIONS: ActionDef[] = [
       const s = await p.snapshot(t.resource_id);
       return s ? { state: s.state } : null;
     },
-    precondition: (live, i) =>
+    precondition: (live) =>
       live.state !== "completed"
         ? `The snapshot is ${String(live.state)}; only a completed snapshot can be restored.`
         : null,
@@ -202,7 +195,7 @@ export const RECOVERY_ACTIONS: ActionDef[] = [
       const s = await p.snapshot(t.resource_id);
       return s ? { state: s.state } : null;
     },
-    precondition: (live, i) =>
+    precondition: (live) =>
       live.state !== "completed"
         ? `The snapshot is ${String(live.state)}.`
         : null,

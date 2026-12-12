@@ -1,12 +1,15 @@
+// The worker process: one loop that runs the checks, then every background job in a fixed order.
+import { siemKinds } from "./siem/adapters";
 import { hostname } from "os";
 import { config } from "./config";
 import { pool, query } from "./db";
 import { runDiscovery } from "./assurance/discovery";
 import { runAwsChecks } from "./aws/aws-checks";
-import { runChecks, runHealthChecks } from "./assurance/runner";
+import { runChecks, runHealthChecks, skipReason } from "./assurance/runner";
 import { correlate } from "./assurance/correlate";
 import { applyChangeRetention, verifyChanges } from "./assurance/change-verify";
 import { applyActivityRetention, ingestActivity } from "./activity/ingest";
+import { recoveryTick } from "./recovery/tick";
 import {
   recheckBlindPeriods,
   snapshotLastMonth,
@@ -86,9 +89,17 @@ const jobs: Array<{ name: string; run: () => Promise<void> }> = [
     run: async () => {
       if (!due("discovery", 360 * MINUTE)) return;
       const conns = await query<{ id: string; name: string }>(
-        "SELECT id, name FROM connections WHERE kind = 'splunk' AND status IN ('ok', 'partial')",
+        "SELECT id, name FROM connections WHERE kind::text = ANY($1) AND status IN ('ok', 'partial')",
+        [siemKinds()],
       );
       for (const c of conns) {
+        // A Splunk the checks just found not answering is not discovered now: every discovery read would wait for its
+        // own timeout and hold up every customer's checks (30 Nov, Splunk-02 – Cedar). It is tried at the next run.
+        const down = skipReason(c.id);
+        if (down) {
+          console.error(`discovery on ${c.name} skipped: it didn't answer the checks (${down})`);
+          continue;
+        }
         try {
           await runDiscovery(c.id);
         } catch (error) {
@@ -136,7 +147,7 @@ const jobs: Array<{ name: string; run: () => Promise<void> }> = [
     },
   },
   {
-    // Unified Activity Log: copy new activity from every source (Cloud Operations Phase 1).
+    // Unified Activity Log: copy new activity from every source.
     name: "activity-log",
     run: async () => {
       if (due("activity-log", MINUTE - 5_000)) await ingestActivity();
@@ -144,7 +155,14 @@ const jobs: Array<{ name: string; run: () => Promise<void> }> = [
         await applyActivityRetention();
     },
   },
-  // AWS reads moved to their own container (aws-collector.ts, docs/AWS_ACCOUNT_INTELLIGENCE_PLAN.md §6).
+  {
+    // Recovery exports and restores (ADR-0016): follow running jobs, run due schedules, re-check packages.
+    name: "recovery",
+    run: async () => {
+      if (due("recovery", 10_000)) await recoveryTick();
+    },
+  },
+  // AWS reads moved to their own container (aws-collector.ts, docs/integrations/aws.md).
 ];
 
 let stopping = false;
@@ -152,14 +170,20 @@ let stopping = false;
 async function cycle(): Promise<void> {
   const started = new Date();
   let failed = 0;
+  const slow: string[] = [];
   for (const job of jobs) {
+    const t = Date.now();
     try {
       await job.run();
     } catch (error) {
       failed++;
       console.error(`job ${job.name} failed: ${(error as Error).message}`);
     }
+    const s = Math.round((Date.now() - t) / 1000);
+    if (s >= 10) slow.push(`${job.name} ${s}s`);
   }
+  // Which jobs made a round slow, in the worker log (docker compose logs worker).
+  if (slow.length) console.log(`slow round: ${slow.join(", ")}`);
   // Recorded so Platform health can show cycle time and missed cycles (OpsX watching itself).
   try {
     await query(

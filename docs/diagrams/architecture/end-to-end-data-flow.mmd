@@ -1,0 +1,38 @@
+%% Purpose: how a fact becomes a decision, and a decision becomes proof.
+flowchart TB
+  subgraph collect["1 · Read"]
+    spl["Splunk searches<br/>and REST"]
+    awsr["AWS reads"]
+    ag["Agents: files, status,<br/>inventory"]
+  end
+  subgraph keep["2 · Normalize and store"]
+    facts[("discovered_facts")]
+    ares[("aws_resources,<br/>links, changes, coverage")]
+    inv[("recovery inventory")]
+  end
+  subgraph decide["3 · Decide, with rules only"]
+    base["Approved baseline"]
+    checks["Checks<br/>condition + evidence"]
+    results[("assurance_results")]
+  end
+  subgraph explain["4 · Explain"]
+    issue["Problem"]
+    sit["Situation<br/>probable cause"]
+    play["Automatic investigation"]
+  end
+  subgraph act["5 · Act and verify"]
+    op["Operation or change<br/>approved by a person"]
+    ver["Fresh evidence<br/>verifies recovery"]
+  end
+  subgraph prove["6 · Prove"]
+    log[("activity log<br/>hash chain")]
+    rep["Reports and proofs<br/>signed"]
+  end
+  spl --> facts --> base --> checks
+  spl --> checks --> results --> issue --> sit
+  issue --> play --> sit
+  awsr --> ares --> checks
+  ag --> inv
+  sit --> op --> ver --> results
+  op & issue --> log --> rep
+  results --> rep

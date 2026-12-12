@@ -1,5 +1,7 @@
+import { siemKinds } from "../siem/adapters";
 import { one, query } from "../db";
 import { Result } from "../connectors/http";
+import { licenceDeniedCheck } from "../connectors/splunk";
 import {
   Latest,
   readHealth,
@@ -8,6 +10,7 @@ import {
   readLatest,
   readLicenceCapacity,
   readLicenceUsage,
+  readScopeUsage,
   readSavedSearches,
   readSchedulerRuns,
   readUsageBreakdown,
@@ -52,6 +55,8 @@ import {
   saveFact,
 } from "./discovery";
 import { explainUsage } from "./investigate";
+import { customerResources, OWNS_INDEX } from "./customer-resources";
+import { Part, sumParts } from "./customer-usage";
 import { cronIntervalMinutes } from "./cron";
 import { runPlaybook } from "./playbooks";
 
@@ -97,8 +102,47 @@ const hourlyCache = new Map<
 >();
 const QUALITY_WINDOW_MINUTES = 60;
 
-const failure = (r: { kind: string }, conn: { name: string }) =>
-  `${r.kind.replace("_", " ")} on ${conn.name}`;
+// Each failed read counts once, however many checks share its cached result.
+const counted = new WeakSet<object>();
+const failure = (r: { kind: string }, conn: { id?: string; name: string }) => {
+  const text = `${r.kind.replace("_", " ")} on ${conn.name}`;
+  if (conn.id && (r.kind === "timeout" || r.kind === "unreachable") && !counted.has(r)) {
+    counted.add(r);
+    strike(conn.id, r.kind, text);
+  }
+  return text;
+};
+
+// A Splunk that doesn't answer (30 Nov: one unreachable Splunk made every check round take ~500 s instead of ~2 s,
+// so every customer's results went stale). After it refuses the connection once, or times out twice, within 2 minutes,
+// its remaining checks say so at once (Unknown, integration failed) instead of each waiting for its own timeout. Each
+// failed request costs ~16 s (3 tries × 5 s connect), and a round runs longer than 2 minutes, so the skip lasts
+// 10 minutes; the 5-minute health read still asks it each time and clears the skip once it answers. One slow search
+// alone doesn't trip it.
+const SKIP_MS = 10 * 60_000;
+const strikes = new Map<string, { n: number; at: number; kind: string; text: string }>();
+function strike(id: string, kind: string, text: string, now = Date.now()) {
+  const s = strikes.get(id);
+  const fresh = s && now - s.at <= SKIP_MS;
+  strikes.set(id, { n: fresh ? s.n + 1 : 1, at: now, kind, text });
+}
+/** A Splunk answered: forget its failures. */
+function answered(id: string) {
+  strikes.delete(id);
+}
+export function skipReason(id: string, now = Date.now()): string | null {
+  const s = strikes.get(id);
+  if (!s || now - s.at > SKIP_MS) return null;
+  return s.kind === "unreachable" || s.n >= 2 ? s.text : null;
+}
+function answering(t: ConnectionTarget | null): ConnectionTarget | null {
+  const why = t ? skipReason(t.id) : null;
+  if (t && why)
+    throw new Error(
+      `${t.name} didn't answer earlier in this check round (${why}); OpsX asks it again within 2 minutes.`,
+    );
+  return t;
+}
 
 function notConfigured(kind: BaselineKind, explanation: string): CheckResult {
   return {
@@ -120,14 +164,14 @@ async function ownConnection(
 ): Promise<ConnectionTarget | null> {
   const row = await one<{ id: string }>(
     `SELECT f.connection_id AS id FROM discovered_facts f JOIN connections k ON k.id = f.connection_id
-     WHERE f.kind IN ('index_activity', 'index_config') AND f.subject = $1 AND k.customer_id = $2
+     WHERE f.kind IN ('index_activity', 'index_config') AND f.subject = $1 AND ${OWNS_INDEX("$1", "$2")}
      ORDER BY f.observed_at DESC LIMIT 1`,
     [index, item.customer_id],
   );
   if (!row) return null;
   if (!cache.targets.has(row.id))
     cache.targets.set(row.id, loadSplunkTarget(row.id));
-  return cache.targets.get(row.id)!;
+  return answering(await cache.targets.get(row.id)!);
 }
 
 async function evaluateAllowanceItem(
@@ -163,6 +207,60 @@ async function evaluateAllowanceItem(
     ...result,
     explanation: `${result.explanation} ${why.summary}`,
     detail: { ...result.detail, why },
+  };
+}
+
+// ADR-0025: today's total over everything the customer owns, against the contract's daily allowance. Each Splunk is
+// searched once; any part that can't be read makes the total Unknown.
+async function evaluateCustomerAllowanceItem(
+  item: Item,
+  now: Date,
+  cache: RunCache,
+): Promise<CheckResult> {
+  const resources = await customerResources(item.customer_id);
+  if (!resources.length)
+    return notConfigured(
+      item.kind,
+      "This customer has no Splunk of its own and no index assigned on a shared Splunk, so nothing can be counted.",
+    );
+  const { start } = dayStart(now, item.time_zone);
+  const parts: Part[] = [];
+  for (const res of resources) {
+    if (!cache.targets.has(res.connectionId))
+      cache.targets.set(res.connectionId, loadSplunkTarget(res.connectionId));
+    const conn = answering(await cache.targets.get(res.connectionId)!);
+    if (!conn) {
+      parts.push({ name: res.name, error: "connection removed" });
+      continue;
+    }
+    const r = await readScopeUsage(conn.target, res.indexes, start, now);
+    parts.push(
+      r.ok
+        ? { name: res.name, ...r.value }
+        : { name: res.name, error: failure(r, conn) },
+    );
+  }
+  const result = evaluateAllowance({
+    approvedMib: item.value,
+    timeZone: item.time_zone,
+    usage: sumParts(parts),
+    now,
+  });
+  return {
+    ...result,
+    detail: {
+      ...result.detail,
+      parts: parts.map((p) =>
+        "error" in p
+          ? { name: p.name, error: p.error }
+          : { name: p.name, mib: Math.round(p.mib * 10000) / 10000 },
+      ),
+      scope: resources.map((r) => ({
+        name: r.name,
+        shared: r.shared,
+        indexes: r.indexes,
+      })),
+    },
   };
 }
 
@@ -348,7 +446,7 @@ async function connectionOf(
   const id = await itemConnectionId(item.customer_id, item.kind, item.subject);
   if (!id) return null;
   if (!cache.targets.has(id)) cache.targets.set(id, loadSplunkTarget(id));
-  return cache.targets.get(id)!;
+  return answering(await cache.targets.get(id)!);
 }
 
 async function evaluateVolumeItem(
@@ -454,7 +552,7 @@ async function evaluateForwarderItem(
 
 // Opens an issue on the first non-healthy result, keeps it current, and closes it when healthy again.
 // A new issue (or one that gets worse) is investigated by its playbook. Issues that share one cause (same
-// customer, condition and explanation) reuse the first one's investigation. Slack hears about situations, not
+// customer, condition and explanation) reuse the first one's investigation. Notifications are about situations, not
 // single issues: correlate.ts groups them after the checks and notifies once per situation.
 export async function trackIssue(
   key: string,
@@ -595,6 +693,8 @@ export async function runChecks(
       result =
         item.kind === "ingestion_allowance"
           ? await evaluateAllowanceItem(item, now, cache)
+          : item.kind === "customer_allowance"
+            ? await evaluateCustomerAllowanceItem(item, now, cache)
           : item.kind === "telemetry_volume"
             ? await evaluateVolumeItem(item, now, cache)
             : item.kind === "telemetry_quality"
@@ -666,10 +766,14 @@ export async function runChecks(
         customerId: item.customer_id,
         itemId: item.id,
         connectionId: null,
+        // A failing check is titled by what went wrong ("Volume below normal"), not by the expectation it failed
+        // ("Volume within normal" read as fine). Unknown keeps the neutral label: no evidence is not a failure.
         title:
           item.kind === "telemetry_logtype"
-            ? `${BASELINE_KINDS[item.kind].label} · ${item.subject.replace("|", " · ")}`
-            : `${BASELINE_KINDS[item.kind].label} · ${item.subject}`,
+            ? `${titleLabel(item.kind, result.condition)} · ${item.subject.replace("|", " · ")}`
+            : item.kind === "customer_allowance"
+              ? `${titleLabel(item.kind, result.condition)} · all data`
+              : `${titleLabel(item.kind, result.condition)} · ${item.subject}`,
         problemStartedAt: isSilenceKind(item.kind) ? result.sourceTime : null,
       },
       result,
@@ -691,7 +795,8 @@ export async function runChecks(
 // Nothing is learned here: Splunk's own thresholds are the expectation, so no approval is needed.
 export async function runHealthChecks(now = new Date()): Promise<number> {
   const conns = await query<{ id: string }>(
-    "SELECT id FROM connections WHERE kind = 'splunk' AND status <> 'not_tested'",
+    "SELECT id FROM connections WHERE kind::text = ANY($1) AND status <> 'not_tested'",
+    [siemKinds()],
   );
   for (const { id } of conns) {
     const conn = await loadSplunkTarget(id);
@@ -720,6 +825,19 @@ export async function runHealthChecks(now = new Date()): Promise<number> {
       "GET /services/server/health/splunkd/details",
       null,
     );
+    // It answered: checks skipped because of earlier failures run again. It didn't answer at all: the other reads below
+    // would each wait for the same timeout, so this round records the health result only and the checks skip it.
+    if (r.ok) answered(id);
+    else if (r.kind === "timeout" || r.kind === "unreachable") {
+      strike(id, "unreachable", `${r.kind} on ${conn.name}`);
+      await trackIssue(
+        `health:${id}`,
+        { customerId: conn.customerId, itemId: null, connectionId: id, title: `Splunk health · ${conn.name}` },
+        result,
+        now,
+      );
+      continue;
+    }
     // Server resources (CPU, memory, disk) as Splunk itself records them; shown on Infrastructure.
     const m = await readHostMetrics(conn.target);
     const pipe = await readPipelineStats(conn.target);
@@ -755,6 +873,15 @@ export async function runHealthChecks(now = new Date()): Promise<number> {
       "GET /services/licenser/groups, stacks, pools",
       null,
     );
+    // Fresh evidence that the Doctor's "ok" no longer holds (licence permission missing or taken away): the connection
+    // shows Partly with the reason, never healthy. Back to ok only when the Doctor runs again and passes.
+    if (!capacity.ok && capacity.kind === "permission_denied")
+      await query(
+        `UPDATE connections SET status = 'partial', updated_at = NOW(),
+           last_test_result = COALESCE(last_test_result, '[]'::jsonb) || $2::jsonb
+         WHERE id = $1 AND status = 'ok'`,
+        [id, JSON.stringify([licenceDeniedCheck(capacity.detail)])],
+      );
     await trackIssue(
       `health:${id}`,
       {
@@ -766,7 +893,7 @@ export async function runHealthChecks(now = new Date()): Promise<number> {
       result,
       now,
     );
-    // The search scheduler as a whole (R2): Splunk's own behaviour, so nothing to approve, like the health report.
+    // The search scheduler as a whole: Splunk's own behaviour, so nothing to approve, like the health report.
     const [runs, saved] = await Promise.all([
       readSchedulerRuns(conn.target, 15),
       readSavedSearches(conn.target),
@@ -836,4 +963,23 @@ export async function runHealthChecks(now = new Date()): Promise<number> {
     );
   }
   return conns.length;
+}
+
+// What a failing check is titled by: what went wrong, not the expectation it failed. Only for a check that is Broken or
+// Degraded; Unknown (no or stale evidence) keeps the neutral expectation label, never a claim that something failed.
+const FAILING_LABEL: Partial<Record<BaselineKind, string>> = {
+  telemetry_index: "Data stopped arriving",
+  telemetry_host: "Host stopped sending",
+  telemetry_sourcetype: "Sourcetype stopped arriving",
+  telemetry_logtype: "Expected log type missing",
+  telemetry_volume: "Volume below normal",
+  telemetry_quality: "Late or malformed data",
+  telemetry_forwarder: "Forwarder disconnected",
+  scheduled_search: "Scheduled search not running as approved",
+  ingestion_allowance: "Index over its allowance",
+  customer_allowance: "Customer over its ingestion allowance",
+};
+export function titleLabel(kind: BaselineKind, condition: string): string {
+  const failing = condition === "broken" || condition === "degraded";
+  return (failing ? FAILING_LABEL[kind] : undefined) ?? BASELINE_KINDS[kind].label;
 }

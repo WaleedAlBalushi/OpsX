@@ -1,3 +1,4 @@
+// The API client: one fetch wrapper with the CSRF header, errors as sentences, and the signed-in user's type.
 export class ApiError extends Error {
   constructor(
     public status: number,
@@ -22,14 +23,26 @@ async function request<T>(
   const data = res.headers.get("content-type")?.includes("json")
     ? await res.json()
     : null;
-  if (!res.ok) {
-    const message =
-      typeof data?.message === "string"
-        ? data.message
-        : (data?.message?.message ?? `Request failed (${res.status})`);
-    throw new ApiError(res.status, message, data);
-  }
+  const message = res.ok
+    ? undefined
+    : typeof data?.message === "string"
+      ? data.message
+      : (data?.message?.message ?? `Request failed (${res.status})`);
+  // Every change the API records names its record (server/src/change-recorder.ts); the shell offers to send it to a
+  // manager (app/send-to-manager.tsx). Successful and failed changes alike.
+  const change = res.headers.get("X-OpsX-Change");
+  if (change && method !== "GET")
+    window.dispatchEvent(new CustomEvent<ChangeEvent>("opsx:change", { detail: { id: change, ok: res.ok, method, path, message } }));
+  if (!res.ok) throw new ApiError(res.status, message!, data);
   return data as T;
+}
+
+export interface ChangeEvent {
+  id: string;
+  ok: boolean;
+  method: string;
+  path: string;
+  message?: string;
 }
 
 export const api = {
@@ -41,16 +54,18 @@ export const api = {
 };
 
 export type Role = "viewer" | "engineer" | "soc_lead" | "admin";
-export type Stage = "mfa" | "change_password" | "enroll" | "full";
+export type Stage = "change_password" | "full";
 export interface Me {
   user: {
     id: string;
-    email: string;
+    username: string;
+    email: string | null;
     name: string;
     role: Role;
-    mfaEnabled: boolean;
   };
   stage: Stage;
+  /** Limited to some customers; pages that can't keep customers apart yet are refused. */
+  limited?: boolean;
 }
 
 export const ROLE_LABEL: Record<Role, string> = {

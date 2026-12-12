@@ -13,6 +13,8 @@ export interface PolicyRule {
   customer_id: string | null;
   resource_type: string | null;
   environment: string | null;
+  /** One resource only, e.g. one Splunk connection. Empty: every resource the other fields allow. */
+  resource_id?: string | null;
   note: string;
 }
 
@@ -24,6 +26,7 @@ export interface PolicyContext {
   customer_id: string | null;
   resource_type: string;
   environment: string | null;
+  resource_id?: string;
   risk: Risk;
 }
 
@@ -42,9 +45,30 @@ export function matches(r: PolicyRule, c: PolicyContext): boolean {
     (r.region === null || r.region === c.region) &&
     (r.customer_id === null || r.customer_id === c.customer_id) &&
     (r.resource_type === null || r.resource_type === c.resource_type) &&
+    (!r.resource_id || r.resource_id === c.resource_id) &&
     (r.environment === null || r.environment.toLowerCase() === c.environment)
   );
 }
+
+// Actions that always need an approver, whatever the rules say (owner's decisions, 26 Nov 2026, OPEN_ISSUES Q7, Q8).
+// Tags decide which customer a resource belongs to and which operation policies apply; stopping or rebooting takes a
+// production server (often a customer's Splunk) offline. None of them is ever allowed straight through.
+export const ALWAYS_APPROVE: Record<string, string> = {
+  "ec2.tags": "Tag changes always need an approver: tags decide which customer a resource belongs to and which policies apply.",
+  "ec2.stop": "Stopping an instance always needs an approver: it takes the server and everything on it offline.",
+  "ec2.reboot": "Rebooting an instance always needs an approver: the server and everything on it are offline until it is back.",
+  // Splunk Control Center (ADR-0011): searches, alerts and data arriving stop while Splunk is down.
+  "splunk.stop": "Stopping Splunk always needs an approver: searches, alerts and data arriving stop until someone starts it again.",
+  "splunk.restart": "Restarting Splunk always needs an approver: searches, alerts and data arriving stop until it is back.",
+  // Search Studio (ADR-0012): macros feed scheduled searches and alerts; a wrong one silently changes detections.
+  "splunk.macro.create": "Macro changes always need an approver: macros feed scheduled searches and alerts.",
+  "splunk.macro.update": "Macro changes always need an approver: macros feed scheduled searches and alerts.",
+  "splunk.macro.disable": "Disabling a macro always needs an approver: every search that uses it stops working.",
+  "splunk.macro.enable": "Macro changes always need an approver: macros feed scheduled searches and alerts.",
+  // Configuration Explorer (ADR-0014): one setting can stop data arriving or change every search.
+  "splunk.config.apply": "Configuration file changes always need an approver: one setting can stop data arriving or change what every search sees.",
+  "splunk.config.rollback": "Putting a configuration file back always needs an approver: it changes what Splunk loads next.",
+};
 
 export function decide(rules: PolicyRule[], c: PolicyContext): Decision {
   if (c.role === "viewer")
@@ -71,9 +95,10 @@ export function decide(rules: PolicyRule[], c: PolicyContext): Decision {
       approvals: 0,
       rule: null,
       reason:
-        "No operation policy allows this for your role here. An admin adds policies in AWS Operations › Accounts & Regions.",
+        "No operation policy allows this for your role here. An admin adds a rule under Cloud › Operations › rules, or for a Splunk with Add connection.",
     };
-  const floor = c.risk === "critical" ? 2 : c.risk === "high" ? 1 : 0;
+  const always = ALWAYS_APPROVE[c.action];
+  const floor = c.risk === "critical" ? 2 : c.risk === "high" || always ? 1 : 0;
   if (approve || floor) {
     const r = approve ?? allow!;
     return {
@@ -82,7 +107,9 @@ export function decide(rules: PolicyRule[], c: PolicyContext): Decision {
       rule: r.id,
       reason: approve
         ? `Needs approval by policy: ${approve.note}`
-        : `Allowed by policy (${allow!.note}), but ${c.risk} risk always needs ${floor === 2 ? "two approvers" : "an approver"}.`,
+        : c.risk === "high" || c.risk === "critical"
+          ? `Allowed by policy (${allow!.note}), but ${c.risk} risk always needs ${floor === 2 ? "two approvers" : "an approver"}.`
+          : `Allowed by policy (${allow!.note}). ${always}`,
     };
   }
   return {

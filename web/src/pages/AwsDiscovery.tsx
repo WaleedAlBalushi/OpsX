@@ -1,11 +1,12 @@
-import { useMemo, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { useState } from "react";
+import { Link } from "react-router-dom";
 import { api } from "../api";
 import { ErrorNote, Loading, useLoad } from "../ui";
 import { sinceAgo } from "../console/ui";
-import { DataTable, Disclosure, Drawer, EmptyState } from "../console/ds";
+import { DataTable, Disclosure, Drawer } from "../console/ds";
 import { Card, Tag, type DeckTone } from "../console/deck";
 import "./aws.css";
+import { Explain } from "../app/explain";
 
 // AWS Account Intelligence A1: coverage (what OpsX can see), the generated IAM policy, and the Resource Explorer.
 // Owner APIs: /api/aws/collectors, /api/aws/accounts/:id/coverage, /policy, /scope, /api/aws/inventory.
@@ -22,7 +23,7 @@ export interface Collector {
   actions: string[];
   intervalMin: number;
 }
-interface CoverageRow {
+export interface CoverageRow {
   region: string;
   collector: string;
   state: CovState;
@@ -41,7 +42,7 @@ export interface Denial {
   fix: string;
   iamFixes: boolean;
 }
-type CovState =
+export type CovState =
   | "complete"
   | "partial"
   | "denied"
@@ -49,7 +50,7 @@ type CovState =
   | "not_supported"
   | "failed"
   | "never";
-interface Coverage {
+export interface Coverage {
   regions: string[];
   regionMode: "all" | "list";
   enabledRegions: string[] | null;
@@ -73,6 +74,8 @@ export interface AccountLite {
   name: string;
   status: string | null;
   regions: string[];
+  /** Everything AWS listed for the account, modelled or not (the inventory list counts only what OpsX models). */
+  resources?: number;
 }
 
 export const COV: Record<
@@ -197,6 +200,7 @@ export interface Gap {
 // Shown above any list or counter built from discovery: a read without permission (or failed, or not done yet) means
 // that part of the account is unknown. It must never read as "nothing there".
 export function ReadGaps({ gaps, what }: { gaps: Gap[]; what: string }) {
+  const [open, setOpen] = useState(false);
   if (!gaps.length) return null;
   const of = (s: CovState) => [
     ...new Set(gaps.filter((g) => g.state === s).map((g) => g.title)),
@@ -209,19 +213,27 @@ export function ReadGaps({ gaps, what }: { gaps: Gap[]; what: string }) {
     ["not_supported", "not available in the Region"],
   ];
   const blind = of("denied").length + of("failed").length + of("never").length;
+  // One line by default (redesign): the verdict and "unknown, not empty"; which reads, and why, behind Details.
   return (
-    <p className="aws-topo-fresh" role="status">
+    <div className="aws-topo-fresh aws-gaps" role="status">
       <Tag tone={blind ? "warn" : "unk"}>
         {blind ? "Incomplete picture" : "Some services not enabled"}
       </Tag>
       <span>
-        {blind > 0 && (
+        {blind > 0 ? (
           <>
-            {what} below is missing {blind} read
-            {blind === 1 ? "" : "s"}: what exists there is{" "}
-            <b>unknown, not empty</b>.{" "}
+            {blind} read{blind === 1 ? "" : "s"} missing: what exists there is <b>unknown, not empty</b>.{" "}
           </>
+        ) : (
+          "Not enabled in AWS: nothing to read there. "
         )}
+        <button type="button" className="aws-link" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+          {open ? "Hide details" : "Details"}
+        </button>
+      </span>
+      {open && (
+      <span className="aws-gaps-detail">
+        {blind > 0 && <>{what} below is affected. </>}
         {parts.map(([s, word]) => {
           const list = of(s);
           return list.length ? (
@@ -235,7 +247,8 @@ export function ReadGaps({ gaps, what }: { gaps: Gap[]; what: string }) {
           <Link to="/aws/accounts?view=accounts">See the permissions to add</Link>
         )}
       </span>
-    </p>
+      )}
+    </div>
   );
 }
 
@@ -292,9 +305,7 @@ function MissingPermissions({ accountId, identity, denied, actions, total }: { a
           <p>
             <Tag tone="unk">Refused, cause not stated</Tag> <b>{[...new Set(unknown.map((r) => r.title))].join(", ")}</b>
           </p>
-          <p className="dk-note">
-            AWS didn't say which policy refused it. It may be a missing IAM permission (actions below), an SCP or a boundary: check before changing IAM.
-          </p>
+          <p className="dk-note"><Explain>{"AWS didn't say which policy refused it. It may be a missing IAM permission (actions below), an SCP or a boundary: check before changing IAM."}</Explain></p>
           <Disclosure title="AWS's own error">
             {unknown.map((r) => (
               <p key={`${r.title}${r.region}`} className="mono small aws-err">
@@ -340,7 +351,7 @@ function MissingPermissions({ accountId, identity, denied, actions, total }: { a
         </Disclosure>
       )}
       <ErrorNote error={err} />
-      <p className="dk-note">A read you don't want can be switched off under Scope instead. OpsX never enables an AWS service and never changes IAM or SCPs.</p>
+      <p className="dk-note"><Explain>{"A read you don't want can be switched off under Scope instead. OpsX never enables an AWS service and never changes IAM or SCPs."}</Explain></p>
     </Card>
   );
 }
@@ -646,13 +657,7 @@ function PolicyView({ accountId }: { accountId: string }) {
   const text = JSON.stringify(p.data.document, null, 2);
   return (
     <>
-      <p className="dk-note">
-        Attach this to the OpsX role (instance role or assumed role). Describe /
-        List / Get-metadata actions only: no data, object, secret or log reads.{" "}
-        {p.data.regions
-          ? `Regional reads are limited to ${p.data.regions.join(", ")}.`
-          : "Regional reads aren't limited to Regions until the enabled Regions are known."}
-      </p>
+      <p className="dk-note"><Explain>{`Attach this to the OpsX role (instance role or assumed role). Describe / List / Get-metadata actions only: no data, object, secret or log reads. ${p.data.regions ? `Regional reads are limited to ${p.data.regions.join(", ")}.` : "Regional reads aren't limited to Regions until the enabled Regions are known."}`}</Explain></p>
       <button
         type="button"
         className="btn btn-sm"
@@ -701,6 +706,7 @@ function ScopeEditor({
   const [regions, setRegions] = useState(account.regions.join(", "));
   const [excluded, setExcluded] = useState<string[]>(cov.excludedRegions);
   const [off, setOff] = useState<string[]>(cov.collectorsOff);
+  const [find, setFind] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<unknown>(null);
   const save = async () => {
@@ -753,20 +759,37 @@ function ScopeEditor({
           ))}
         </fieldset>
       )}
-      <fieldset className="aws-checks">
-        <legend>
-          Collectors: untick to stop reading (and drop from the policy)
-        </legend>
-        {collectors.map((x) => (
-          <label key={x.id}>
-            <input
-              type="checkbox"
-              checked={!off.includes(x.id)}
-              onChange={() => setOff(toggle(off, x.id))}
-            />{" "}
-            {x.title}
-          </label>
-        ))}
+      {/* collectors by service category, searchable, each category switchable at once (was one wall of
+          checkboxes). An unticked collector stops reading and leaves the IAM policy. */}
+      <fieldset className="flex flex-col gap-2">
+        <legend className="mb-1 text-sm font-medium">Collectors: untick to stop reading (and drop from the policy)</legend>
+        <input type="search" aria-label="Search collectors" placeholder="Search collectors" value={find} onChange={(e) => setFind(e.target.value)} style={{ maxWidth: 280 }} />
+        {[...new Set(collectors.map((x) => x.categoryLabel))].map((cat) => {
+          const all = collectors.filter((x) => x.categoryLabel === cat);
+          const list = all.filter((x) => !find.trim() || `${x.title} ${x.id} ${x.service}`.toLowerCase().includes(find.trim().toLowerCase()));
+          if (!list.length) return null;
+          const on = all.filter((x) => !off.includes(x.id)).length;
+          return (
+            <details key={cat} open={!!find.trim() || on < all.length} className="rounded-lg border px-3 py-2">
+              <summary className="flex cursor-pointer items-center gap-2 text-sm">
+                <span className="font-medium">{cat}</span>
+                <span className="text-xs text-muted-foreground">{on} of {all.length} on</span>
+                <span className="ml-auto flex gap-2 text-xs">
+                  <button type="button" className="text-primary hover:underline" onClick={(e) => { e.preventDefault(); setOff(off.filter((id) => !all.some((x) => x.id === id))); }}>All on</button>
+                  <button type="button" className="text-primary hover:underline" onClick={(e) => { e.preventDefault(); setOff([...new Set([...off, ...all.map((x) => x.id)])]); }}>All off</button>
+                </span>
+              </summary>
+              <div className="mt-2 grid gap-x-4 gap-y-1 sm:grid-cols-2 xl:grid-cols-3">
+                {list.map((x) => (
+                  <label key={x.id} title={`${x.id} · ${x.scope} · every ${x.intervalMin} min · ${x.actions.join(", ")}`} className="min-w-0">
+                    <input type="checkbox" checked={!off.includes(x.id)} onChange={() => setOff(toggle(off, x.id))} />
+                    <span className="truncate">{x.title}</span>
+                  </label>
+                ))}
+              </div>
+            </details>
+          );
+        })}
       </fieldset>
       <button
         type="button"
@@ -806,220 +829,6 @@ export interface InvRow {
   first_seen: string;
   gone_at: string | null;
   resource_type: string | null;
-}
-
-const CATS = [
-  { value: "network", label: "Networking" },
-  { value: "compute", label: "Compute" },
-  { value: "storage", label: "Storage" },
-  { value: "database", label: "Databases" },
-  { value: "identity", label: "Identity" },
-  { value: "security", label: "Security" },
-  { value: "monitoring", label: "Monitoring" },
-  { value: "other", label: "Other services" },
-];
-
-export function ResourceExplorerView({
-  accounts,
-  initialCategory,
-}: {
-  accounts: AccountLite[];
-  initialCategory?: string;
-}) {
-  const nav = useNavigate();
-  const [account, setAccount] = useState("");
-  const [category, setCategory] = useState(initialCategory ?? "");
-  const [q, setQ] = useState("");
-  const [query, setQuery] = useState("");
-  const [gone, setGone] = useState(false);
-  const [open, setOpen] = useState<string | null>(null);
-  const inv = useLoad(
-    () =>
-      api.get<{
-        rows: InvRow[];
-        facets: Array<{
-          category: string;
-          type: string;
-          region: string;
-          n: number;
-        }>;
-        limit: number;
-        gaps: Gap[];
-      }>(
-        `/aws/inventory?${new URLSearchParams({ ...(account ? { accountId: account } : {}), ...(category ? { category } : {}), ...(query ? { q: query } : {}), ...(gone ? { gone: "1" } : {}) })}`,
-      ),
-    [account, category, query, gone],
-  );
-  const rows = inv.data?.rows ?? [];
-  const typeOptions = useMemo(
-    () =>
-      [...new Set(rows.map((r) => r.type))]
-        .sort()
-        .map((t) => ({ value: t, label: typeLabel(t) })),
-    [rows],
-  );
-  if (!accounts.length)
-    return (
-      <EmptyState title="No AWS account connected">
-        Connect an account in Accounts & Regions. OpsX lists only what it read.
-      </EmptyState>
-    );
-  return (
-    <>
-      <form
-        className="aws-filters"
-        onSubmit={(e) => {
-          e.preventDefault();
-          setQuery(q.trim());
-        }}
-      >
-        <select
-          value={account}
-          onChange={(e) => setAccount(e.target.value)}
-          aria-label="Account"
-        >
-          <option value="">All accounts</option>
-          {accounts.map((a) => (
-            <option key={a.id} value={a.id}>
-              {a.name}
-            </option>
-          ))}
-        </select>
-        <select
-          value={category}
-          onChange={(e) => setCategory(e.target.value)}
-          aria-label="Category"
-        >
-          <option value="">All categories</option>
-          {CATS.map((c) => (
-            <option key={c.value} value={c.value}>
-              {c.label}
-            </option>
-          ))}
-        </select>
-        <input
-          value={q}
-          onChange={(e) => setQ(e.target.value)}
-          placeholder="Name, ID, tag or type"
-          aria-label="Search AWS resources"
-        />
-        <button className="btn btn-sm">Search</button>
-        <label className="dk-note">
-          <input
-            type="checkbox"
-            checked={gone}
-            onChange={(e) => setGone(e.target.checked)}
-          />{" "}
-          include deleted
-        </label>
-      </form>
-      <ErrorNote error={inv.error} />
-      {inv.data && (
-        <ReadGaps
-          gaps={inv.data.gaps}
-          what={
-            category
-              ? `The ${CATS.find((x) => x.value === category)?.label.toLowerCase() ?? category} list`
-              : "The list"
-          }
-        />
-      )}
-      {!inv.data && !inv.error ? (
-        <Loading />
-      ) : (
-        <DataTable
-          rows={rows}
-          rowKey={(r) => r.id}
-          onRow={(r) => nav(`/aws/resource/${r.id}`)}
-          selected={open}
-          pageSize={50}
-          rowLabel={(r) => `${typeLabel(r.type)} ${r.name ?? r.resource_id}`}
-          filters={[
-            {
-              key: "type",
-              label: "Type",
-              get: (r) => r.type,
-              options: typeOptions,
-            },
-            { key: "region", label: "Region", get: (r) => r.region },
-          ]}
-          groupBy={{ label: "Type", get: (r) => typeLabel(r.type) }}
-          empty={
-            <EmptyState title="Nothing found">
-              No resource matches. If the account is new, discovery may still be
-              running: check coverage in Accounts & Regions. A Region or service
-              without permission shows there, never as an empty list here.
-            </EmptyState>
-          }
-          columns={[
-            {
-              key: "name",
-              head: "Resource",
-              cell: (r) => (
-                <span>
-                  <b>{r.name ?? r.resource_id}</b>
-                  {r.name && r.name !== r.resource_id && (
-                    <span className="dk-note mono" style={{ display: "block" }}>
-                      {r.resource_id.length > 60
-                        ? `…${r.resource_id.slice(-58)}`
-                        : r.resource_id}
-                    </span>
-                  )}
-                </span>
-              ),
-              sort: (r) => (r.name ?? r.resource_id).toLowerCase(),
-            },
-            {
-              key: "type",
-              head: "Type",
-              cell: (r) =>
-                r.source === "resource_explorer"
-                  ? (r.resource_type ?? "Other")
-                  : typeLabel(r.type),
-              sort: (r) => r.type,
-            },
-            {
-              key: "region",
-              head: "Region",
-              cell: (r) => r.region,
-              sort: (r) => r.region,
-            },
-            {
-              key: "state",
-              head: "State",
-              cell: (r) =>
-                r.gone_at ? (
-                  <Tag tone="unk">Deleted {sinceAgo(r.gone_at)}</Tag>
-                ) : (
-                  (r.state ?? "—")
-                ),
-            },
-            { key: "acct", head: "Account", cell: (r) => r.account },
-            {
-              key: "seen",
-              head: "Read",
-              cell: (r) => (
-                <span title={r.observed_at}>{sinceAgo(r.observed_at)}</span>
-              ),
-              sort: (r) => r.observed_at,
-            },
-          ]}
-        />
-      )}
-      {inv.data && rows.length >= inv.data.limit && (
-        <p className="dk-note">
-          Showing the first {inv.data.limit}. Narrow with a category or search.
-        </p>
-      )}
-      {open && (
-        <ResourceDrawer
-          id={open}
-          onClose={() => setOpen(null)}
-          onOpen={setOpen}
-        />
-      )}
-    </>
-  );
 }
 
 interface Detail {

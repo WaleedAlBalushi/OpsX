@@ -8,8 +8,10 @@ import { sinceAgo } from "../console/ui";
 import { DataTable, Disclosure, Drawer } from "../console/ds";
 import { Card, Tag, type DeckTone } from "../console/deck";
 import "./aws.css";
+import { Explain } from "../app/explain";
+import { SendToManagerButton } from "../app/send-to-manager";
 
-// AWS Control Center (Cloud Operations Phase 2, docs/CLOUD_OPERATIONS_PLAN.md, ADR-0010). Owner API: /api/aws/operations.
+// AWS Control Center (docs/automation/operations.md, ADR-0010). Owner API: /api/aws/operations.
 // One path for every change: preview (live state, changes, risk, cost, policy) → request → approval if needed →
 // the operator executes with the change role → read-back decides the result → Activity Log.
 
@@ -55,6 +57,7 @@ interface Preview {
 interface Op {
   id: string;
   account_ref: string;
+  target_kind?: "aws" | "splunk";
   number: number;
   action: string;
   risk: string;
@@ -69,6 +72,8 @@ interface Op {
   decision: string;
   approvals_needed: number;
   approvals: number;
+  /** Authorized by its requester, an admin, with an Admin Override (ADR-0013), not by an approval. */
+  overridden?: boolean;
   requested_at: string;
   started_at: string | null;
   finished_at: string | null;
@@ -85,6 +90,8 @@ interface OpDetail extends Op {
     warnings: string[];
     cost: string;
     policy: Decision;
+    /** Splunk configuration changes (ADR-0014): the file diff approvers review. */
+    fileDiff?: { added: number | null; removed: number | null; lines: Array<{ t: "same" | "add" | "del"; a: number | null; b: number | null; s: string }>; cut?: boolean; tooLarge?: boolean } | null;
   };
   result: Record<string, unknown> & {
     before?: unknown;
@@ -98,10 +105,25 @@ interface OpDetail extends Op {
     note: string | null;
     at: string;
     name: string;
+    environment?: string | null;
   }>;
+  /** Set for the signed-in admin on their own waiting request: may they use Admin Override, and if not, why. */
+  override?: { allowed: boolean; reason: string | null; environment: string | null } | null;
 }
 
 const ACTION_WORD: Record<string, string> = {
+  // Splunk Control Center (ADR-0011): same queue and approvals as AWS operations.
+  "splunk.start": "Start Splunk",
+  "splunk.restart": "Restart Splunk",
+  "splunk.stop": "Stop Splunk",
+  // Search Studio macro changes (ADR-0012).
+  "splunk.macro.create": "Create Splunk macro",
+  "splunk.macro.update": "Change Splunk macro",
+  "splunk.macro.disable": "Disable Splunk macro",
+  "splunk.macro.enable": "Enable Splunk macro",
+  // Configuration Explorer changes (ADR-0014).
+  "splunk.config.apply": "Change Splunk configuration file",
+  "splunk.config.rollback": "Roll back Splunk configuration file",
   "ec2.start": "Start instance",
   "ec2.stop": "Stop instance",
   "ec2.reboot": "Reboot instance",
@@ -193,96 +215,57 @@ export function ManagePanel({ rowId }: { rowId: string }) {
     cat.reload();
     ops.reload();
   };
+  // one reason when every action is blocked the same way (it was repeated under each action), then
+  // compact rows: risk, name, what it needs, Preview.
+  const why = (a: CatalogAction) =>
+    cat.data!.paused
+      ? "Paused by an admin: nothing new can be requested or run."
+      : a.connection === "missing"
+        ? "No change connection for this account: OpsX can only read it. An admin adds one in AWS › Accounts › Management."
+        : a.connection === "disabled"
+          ? "The change connection for this account is switched off."
+          : a.policy.decision === "deny"
+            ? a.policy.reason
+            : null;
+  const acts = cat.data?.actions ?? [];
+  const reasons = [...new Set(acts.map(why))];
+  const shared = acts.length > 1 && reasons.length === 1 ? reasons[0] : null;
   return (
-    <div className="dk-page">
-      <Card
-        title="What you can do here"
-        tag={
-          <span className="dk-note">
-            every change is previewed, verified and logged
-          </span>
-        }
-        wide
-      >
-        <ErrorNote error={cat.error} />
-        {!cat.data && !cat.error && <Loading />}
-        {cat.data?.paused && (
-          <p className="aws-topo-fresh">
-            <Tag tone="warn">Paused</Tag>
-            <span>
-              An admin paused all operations. Nothing new can be requested or
-              run.
-            </span>
-          </p>
-        )}
-        {cat.data?.busy && (
-          <p className="dk-note">
-            Operation #{cat.data.busy.number} on this resource is{" "}
-            {STATUS[cat.data.busy.status]?.[0].toLowerCase()}; a new one waits
-            until it ends.
-          </p>
-        )}
-        {cat.data && !cat.data.actions.length && (
-          <p className="dk-note">
-            OpsX can't change this kind of resource yet. Supported: EC2
-            instances and EBS volumes.
-          </p>
-        )}
-        {cat.data && cat.data.actions.length > 0 && (
-          <ul className="dk-lines aws-timeline">
-            {cat.data.actions.map((a) => {
-              const blocked = cat.data!.paused
-                ? "Paused by an admin."
-                : a.connection === "missing"
-                  ? `No ${a.tier}-tier change connection for this account (an admin adds one in Accounts & Regions › Control Center).`
-                  : a.connection === "disabled"
-                    ? "The change connection for this account is switched off."
-                    : a.policy.decision === "deny"
-                      ? a.policy.reason
-                      : null;
-              return (
-                <li key={a.id}>
-                  <Tag tone={RISK_TONE[a.risk] ?? "unk"}>{a.risk} risk</Tag>
-                  <span style={{ flex: 1, minWidth: 0, whiteSpace: "normal" }}>
-                    <b>{a.label}</b>
-                    <br />
-                    <span className="dk-note">
-                      {blocked ??
-                        (a.policy.decision === "approve"
-                          ? `Needs ${a.policy.approvals === 2 ? "two approvals" : "approval"}. ${a.policy.reason}`
-                          : a.policy.reason)}
-                    </span>
+    <div className="space-y-3 text-sm">
+      <ErrorNote error={cat.error} />
+      {!cat.data && !cat.error && <Loading />}
+      {cat.data?.busy && (
+        <p className="text-muted-foreground">
+          Operation #{cat.data.busy.number} on this resource is {STATUS[cat.data.busy.status]?.[0].toLowerCase()}; a new one waits until it ends.
+        </p>
+      )}
+      {cat.data && !acts.length && <p className="text-muted-foreground">OpsX can't change this kind of resource yet. Supported: EC2 instances and EBS volumes.</p>}
+      {shared && <p className="rounded-lg border border-status-warn/30 bg-status-warn/5 px-3 py-2 text-[13px]">{shared}</p>}
+      {acts.length > 0 && (
+        <ul className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-card">
+          {acts.map((a) => {
+            const blocked = why(a);
+            const tone = RISK_TONE[a.risk] ?? "unk";
+            return (
+              <li key={a.id} className="flex items-center gap-3 px-3 py-2">
+                <span title={`${a.risk} risk`} className={`size-2 shrink-0 rounded-full ${tone === "bad" ? "bg-status-bad" : tone === "warn" ? "bg-status-warn" : "bg-status-ok"}`} />
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate font-medium">{a.label}</span>
+                  <span className="block truncate text-xs text-muted-foreground" title={(shared ? null : blocked) ?? a.policy.reason}>
+                    {a.risk} risk · {shared ? "unavailable" : blocked ?? (a.policy.decision === "approve" ? `needs ${a.policy.approvals === 2 ? "two approvals" : "approval"}` : a.policy.reason)}
                   </span>
-                  <button
-                    type="button"
-                    className="btn btn-sm"
-                    disabled={!!blocked}
-                    onClick={() => setAction(a)}
-                  >
-                    Preview
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
-        )}
-      </Card>
-      <Card
-        title="Operations on this resource"
-        tag={
-          <Link to={`/activity?resource=${rowId}`} className="dk-note">
-            Activity Log
-          </Link>
-        }
-        wide
-      >
-        <OpsList
-          rows={ops.data}
-          error={ops.error}
-          onOpen={setOpen}
-          empty="No operation on this resource yet."
-        />
-      </Card>
+                </span>
+                <button type="button" className="btn btn-sm" disabled={!!blocked} onClick={() => setAction(a)}>Preview</button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      <div className="flex items-center justify-between gap-2 pt-1">
+        <span className="text-xs font-medium text-muted-foreground">Operations on this resource</span>
+        <Link to={`/activity?resource=${rowId}`} className="text-xs text-primary hover:underline">Activity Log</Link>
+      </div>
+      <OpsList rows={ops.data} error={ops.error} onOpen={setOpen} empty="None yet." />
       {action && (
         <RequestDrawer
           target={{ resourceRow: rowId }}
@@ -340,7 +323,7 @@ function OpsList({
               {o.requester} · {sinceAgo(o.requested_at)}
               {o.status === "pending_approval" &&
                 ` · ${o.approvals} of ${o.approvals_needed} approvals`}
-              {showResource && ` · ${o.aws_account ?? ""} ${o.region}`}
+              {showResource && (o.target_kind === "splunk" ? (o.resource_type === "splunk_macro" ? " · Splunk macro" : " · Splunk service") : ` · ${o.aws_account ?? ""} ${o.region}`)}
               {o.customer && ` · ${o.customer}`}
             </span>
           </span>
@@ -540,7 +523,7 @@ export function RequestDrawer({
                   p.policy.decision === "deny" ? (
                     <span key="a">Not allowed: {p.policy.reason}</span>
                   ) : p.policy.decision === "approve" ? (
-                    `Needs ${p.policy.approvals === 2 ? "two SOC lead or admin approvals, each with an MFA code" : "a SOC lead or admin to approve"}. ${p.policy.reason}`
+                    `Needs ${p.policy.approvals === 2 ? "two SOC lead or admin approvals, each confirmed with their password" : "a SOC lead or admin to approve"}. ${p.policy.reason}`
                   ) : (
                     `Runs without approval. ${p.policy.reason}`
                   ),
@@ -569,10 +552,21 @@ export function RequestDrawer({
                   <button className="btn btn-primary" disabled={busy}>
                     {busy ? "Sending…" : p.policy.decision === "approve" ? "Request approval" : `${p.label} now`}
                   </button>
-                  <p className="dk-note">
-                    OpsX checks again that nothing changed since this preview before it acts, and reports success only
-                    when AWS shows the new state.
-                  </p>
+                  {/* Or ask a manager first, with what this preview read from AWS. */}
+                  <SendToManagerButton
+                    target={() => ({
+                      kind: "proposed",
+                      title: p.label,
+                      context: {
+                        action: `aws.${action.id}`,
+                        resource: "resourceRow" in target ? { type: "aws_resource", id: target.resourceRow } : { type: "cloudformation_stack", id: target.stack.name, name: `${target.stack.name} · ${target.stack.region}` },
+                        current: p.live,
+                        proposed: Object.fromEntries(p.changes.map((c) => [c.field, `${fmt(c.from)} → ${fmt(c.to)}`])),
+                        details: { risk: p.risk, cost: p.cost, policy: p.policy.reason, warnings: p.warnings, note: note.trim() || null },
+                      },
+                    })}
+                  />
+                  <p className="dk-note"><Explain>{"OpsX checks again that nothing changed since this preview before it acts, and reports success only when AWS shows the new state."}</Explain></p>
                 </>
               )
             )}
@@ -580,6 +574,51 @@ export function RequestDrawer({
         )}
       </form>
     </Drawer>
+  );
+}
+
+/** An admin authorizing their own waiting request (ADR-0013): explicit confirmation and a reason, recorded as an override. */
+function AdminOverride({ id, o, onDone }: { id: string; o: OpDetail; onDone: () => void }) {
+  const [reason, setReason] = useState("");
+  const [confirm, setConfirm] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<unknown>(null);
+  const ov = o.override!;
+  if (!ov.allowed)
+    return (
+      <Card title="Admin Override not available">
+        <p className="dk-note">{ov.reason} Another SOC lead or admin approves it.</p>
+      </Card>
+    );
+  const go = async () => {
+    setBusy(true);
+    setErr(null);
+    try {
+      await api.post(`/aws/operations/${id}/override`, { confirm: true, reason: reason.trim() });
+      onDone();
+    } catch (e) {
+      setErr(e);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Card title="Admin Override">
+      <p className="dk-note">
+        This is your own request, so you can't approve it. As an admin you may authorize it yourself in a permitted environment ({ov.environment}).
+        It's recorded as an Admin Override, not an independent approval. The checks before and after it runs stay the same.
+      </p>
+      <textarea rows={2} aria-label="Reason for the Admin Override" maxLength={1000} placeholder="Reason (at least 10 characters)" value={reason} onChange={(e) => setReason(e.target.value)} />
+      <label className="aws-filters">
+        <input type="checkbox" checked={confirm} onChange={(e) => setConfirm(e.target.checked)} /> I authorize my own {ACTION_WORD[o.action] ?? o.action} on {o.resource_name || o.resource_id}
+      </label>
+      <ErrorNote error={err} />
+      <div className="aws-filters">
+        <button type="button" className="btn btn-primary btn-sm" disabled={busy || !confirm || reason.trim().length < 10} onClick={() => void go()}>
+          {busy ? "Authorizing…" : "Authorize with Admin Override"}
+        </button>
+      </div>
+    </Card>
   );
 }
 
@@ -594,7 +633,7 @@ export function OperationDrawer({
   const lead = me?.role === "admin" || me?.role === "soc_lead";
   const d = useLoad(() => api.get<OpDetail>(`/aws/operations/${id}`), [id]);
   const [note, setNote] = useState("");
-  const [mfa, setMfa] = useState("");
+  const [password, setPassword] = useState("");
   const [exec, setExec] = useState(false);
   const [next, setNext] = useState<string | null>(null);
   const [err, setErr] = useState<unknown>(null);
@@ -612,11 +651,13 @@ export function OperationDrawer({
     try {
       await api.post(
         `/aws/operations/${id}/${verb}`,
-        verb === "cancel" ? {} : { note: note.trim() || undefined, mfaCode: mfa.trim() || undefined },
+        verb === "cancel" ? {} : { note: note.trim() || undefined, password: password || undefined },
       );
       d.reload();
     } catch (e) {
       setErr(e);
+    } finally {
+      setPassword("");
     }
   };
   return (
@@ -626,7 +667,7 @@ export function OperationDrawer({
       }
       sub={
         o
-          ? `${o.resource_name || o.resource_id} · ${o.aws_account ?? ""} ${o.region}`
+          ? `${o.resource_name || o.resource_id} · ${o.target_kind === "splunk" ? (o.resource_type === "splunk_macro" ? "Splunk macro" : "Splunk service") : `${o.aws_account ?? ""} ${o.region}`}`
           : undefined
       }
       onClose={onClose}
@@ -642,11 +683,13 @@ export function OperationDrawer({
               ["Requested", `${o.requester} · ${when(o.requested_at)}`],
               ...(o.note ? ([["Why", o.note]] as Array<[string, string]>) : []),
               ["Risk", o.risk],
-              ...(o.approvals_needed
-                ? ([
-                    ["Approvals", `${o.approvals} of ${o.approvals_needed}`],
-                  ] as Array<[string, string]>)
-                : []),
+              ...(o.overridden
+                ? ([["Authorized", `Admin Override by ${o.requester} (not an independent approval)`]] as Array<[string, string]>)
+                : o.approvals_needed
+                  ? ([
+                      ["Approvals", `${o.approvals} of ${o.approvals_needed}`],
+                    ] as Array<[string, string]>)
+                  : []),
               ...(o.error
                 ? ([["Result", o.error]] as Array<[string, string]>)
                 : []),
@@ -665,7 +708,7 @@ export function OperationDrawer({
                   onChange={(e) => setNote(e.target.value)}
                 />
                 {o.risk === "critical" && (
-                  <input aria-label="MFA code" inputMode="numeric" autoComplete="one-time-code" placeholder="MFA code (critical: required to approve)" value={mfa} onChange={(e) => setMfa(e.target.value)} />
+                  <input type="password" aria-label="Your password" autoComplete="current-password" placeholder="Your password (critical: required to approve)" value={password} onChange={(e) => setPassword(e.target.value)} />
                 )}
                 <div className="aws-filters">
                   <button
@@ -685,6 +728,9 @@ export function OperationDrawer({
                 </div>
               </Card>
             )}
+          {o.status === "pending_approval" && o.override && (
+            <AdminOverride id={id} o={o} onDone={d.reload} />
+          )}
           {(o.status === "pending_approval" || o.status === "queued") &&
             (me?.id === o.requested_by || lead) && (
               <button
@@ -697,23 +743,34 @@ export function OperationDrawer({
             )}
           <Card title="Planned change (at the preview)">
             <KeyValues
-              rows={o.preview.changes.map((c) => [
+              rows={(o.preview.changes ?? []).map((c) => [
                 c.field,
                 <span key={c.field} className="mono">
                   {fmt(c.from)} → {fmt(c.to)}
                 </span>,
               ])}
             />
-            {o.preview.warnings.length > 0 && (
+            {(o.preview.warnings ?? []).length > 0 && (
               <ul className="aws-steps">
                 {o.preview.warnings.map((w) => (
                   <li key={w}>{w}</li>
                 ))}
               </ul>
             )}
+            {o.preview.fileDiff && (
+              <div>
+                <p className="dk-note">
+                  File changes: +{o.preview.fileDiff.added ?? "?"} −{o.preview.fileDiff.removed ?? "?"} lines
+                  {o.preview.fileDiff.tooLarge ? " (too many to list)" : o.preview.fileDiff.cut ? " (first 400 shown)" : ""}
+                </p>
+                <pre className="mono small" style={{ maxHeight: 320, overflow: "auto" }}>
+                  {o.preview.fileDiff.lines.map((l) => `${l.t === "add" ? "+" : l.t === "del" ? "-" : " "} ${l.s}`).join("\n")}
+                </pre>
+              </div>
+            )}
           </Card>
           {(o.result.before !== undefined || o.result.after !== undefined) && (
-            <Card title="Before and after (read from AWS)">
+            <Card title={o.target_kind === "splunk" ? (o.resource_type === "splunk_macro" ? "Before and after (macro read back from Splunk)" : "Before and after (read back from the server and Splunk)") : "Before and after (read from AWS)"}>
               <KeyValues
                 rows={[...new Set([...Object.keys((o.result.before as object) ?? {}), ...Object.keys((o.result.after as object) ?? {})])]
                   .filter((k) => o.result.after && k in (o.result.after as object))
@@ -738,8 +795,8 @@ export function OperationDrawer({
                 {[
                   ...o.decisions.map((x) => ({
                     at: x.at,
-                    name: x.decision === "approve" ? "approved" : "rejected",
-                    detail: `${x.name}${x.note ? `: ${x.note}` : ""}`,
+                    name: x.decision === "approve" ? "approved" : x.decision === "override" ? "admin override" : "rejected",
+                    detail: `${x.name}${x.decision === "override" && x.environment ? ` (${x.environment})` : ""}${x.note ? `: ${x.note}` : ""}`,
                   })),
                   ...o.steps,
                 ]
@@ -901,6 +958,7 @@ export function ControlCenterSetup({
         paused: boolean;
         paused_by: string | null;
         paused_at: string | null;
+        override_environments: string[];
       }>("/aws/operations/settings"),
     [],
   );
@@ -946,12 +1004,7 @@ export function ControlCenterSetup({
       }
       wide
     >
-      <p className="dk-note">
-        OpsX reads AWS with its read-only role. To change anything it uses a
-        second, separate role per account, assumed only by the operator process.
-        Each action is checked against the policies below, approved when they
-        say so, verified by reading AWS back, and recorded in the Activity Log.
-      </p>
+      <p className="dk-note"><Explain>{"OpsX reads AWS with its read-only role. To change anything it uses a second, separate role per account, assumed only by the operator process. Each action is checked against the policies below, approved when they say so, verified by reading AWS back, and recorded in the Activity Log."}</Explain></p>
       <ErrorNote error={err ?? settings.error ?? conns.error ?? pols.error} />
       {s && admin && (
         <p className="aws-filters">
@@ -974,6 +1027,33 @@ export function ControlCenterSetup({
             </span>
           )}
         </p>
+      )}
+      {s && (
+        <div className="stack">
+          <p className="aws-filters">
+            <b>Admin Override allowed in:</b>
+            {(["lab", "test", "staging"] as const).map((env) => (
+              <label key={env}>
+                <input
+                  type="checkbox"
+                  disabled={!admin}
+                  checked={(s.override_environments ?? []).includes(env)}
+                  onChange={(e) =>
+                    void call(
+                      () =>
+                        api.post("/aws/operations/settings/override", {
+                          environments: e.target.checked ? [...(s.override_environments ?? []), env] : (s.override_environments ?? []).filter((x) => x !== env),
+                        }),
+                      settings.reload,
+                    )
+                  }
+                />{" "}
+                {env}
+              </label>
+            ))}
+          </p>
+          <p className="dk-note"><Explain>{"In these environments an admin may authorize their own request (recorded as an Admin Override, ADR-0013). Production and critical-risk operations always need an independent approver; production can't be ticked."}</Explain></p>
+        </div>
       )}
       <Disclosure
         title="Change connections"
@@ -1080,7 +1160,6 @@ export function ControlCenterSetup({
         {admin && (
           <AddConnection
             accounts={accounts}
-            existing={conns.data ?? []}
             onDone={conns.reload}
           />
         )}
@@ -1090,12 +1169,7 @@ export function ControlCenterSetup({
         note={`${pols.data?.length ?? 0}`}
         open={!pols.data?.length}
       >
-        <p className="dk-note">
-          Nothing is allowed until a policy allows it. Deny beats approval beats
-          allow. Production resources (tag Environment = prod / production) are
-          one risk level higher; high risk always needs an approver, critical
-          two. Nobody approves their own request.
-        </p>
+        <p className="dk-note"><Explain>{"Nothing is allowed until a policy allows it. Deny beats approval beats allow. Production resources (tag Environment = prod / production) are one risk level higher; high risk always needs an approver, critical two. Nobody approves their own request (an admin may use a recorded Admin Override in the environments above)."}</Explain></p>
         {pols.data && (
           <DataTable
             rows={pols.data}
@@ -1179,11 +1253,9 @@ export function ControlCenterSetup({
 
 function AddConnection({
   accounts,
-  existing,
   onDone,
 }: {
   accounts: Array<{ id: string; name: string }>;
-  existing: Conn[];
   onDone: () => void;
 }) {
   const free = accounts;

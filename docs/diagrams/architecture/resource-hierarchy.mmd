@@ -1,0 +1,26 @@
+%% Purpose: what belongs to what. Solid: one owner. Dashed: shared or assigned by a person.
+flowchart TB
+  inst["OpsX installation"]
+  cust["Customer"]
+  subgraph own["Belongs to one customer"]
+    ded["Dedicated Splunk connection"]
+    srv["Server"]
+    idx["Assigned indexes on a shared Splunk"]
+    base["Baseline items"]
+    ds["Data sources: index, host, log type"]
+    app["Applications on the server"]
+    repo["Backup repository per application"]
+  end
+  subgraph shared["Shared or internal"]
+    shsp["Shared Splunk"]
+    acc["AWS account<br/>dedicated, shared or internal"]
+    res["AWS resource"]
+  end
+  inst --> cust
+  cust --> ded --> ds --> base
+  cust --> srv --> app --> repo
+  cust -.->|"a person assigns"| idx
+  idx -.-> shsp
+  inst --> acc --> res
+  res -.->|"tag rule, registered server, or dedicated account"| cust
+  srv -.->|"EC2 instance id"| res

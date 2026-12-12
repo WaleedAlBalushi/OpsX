@@ -7,7 +7,7 @@ import {
   type SgRule,
 } from "./types";
 
-// Phase 2b, "modify" tier: change the shape of existing resources. Nothing here creates or deletes a resource.
+// The "modify" tier: change the shape of existing resources. Nothing here creates or deletes a resource.
 
 const INSTANCE_TYPE = /^[a-z][a-z0-9-]*\.[a-z0-9]+$/;
 const DEVICE = /^(\/dev\/)?(sd|xvd)[f-p]$/;
@@ -452,7 +452,7 @@ export const MODIFY_ACTIONS: ActionDef[] = [
       ];
       if (isWorld(r.cidr))
         warnings.unshift(
-          "This opens the port to the whole internet. It is critical: two approvers, each confirming with an MFA code.",
+          "This opens the port to the whole internet. It is critical: two approvers, each confirming with their password.",
         );
       if (
         isWorld(r.cidr) &&

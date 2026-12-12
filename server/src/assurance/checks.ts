@@ -104,7 +104,7 @@ export function evaluateAllowance(input: {
       : exact >= ALLOWANCE.degradedAtPercent
         ? "degraded"
         : "healthy";
-  // Verdict first, numbers after: the sentence Slack, reports and the issue list show.
+  // Verdict first, numbers after: the sentence emails, reports and the issue list show.
   const verdict =
     condition === "broken"
       ? "Over the allowance"
@@ -648,7 +648,7 @@ export function evaluateLogType(input: {
   };
 }
 
-// --- Scheduled searches (R2: execution health only) ------------------------------------------------
+// --- Scheduled searches ------------------------------------------------
 // Healthy  — ran on time without errors (said as "execution only": it does not prove the detection works).
 // Degraded — it runs less often than approved, or in its recent runs 2 or more were skipped, late or ended with an
 //            error (1 is enough for a search that runs hourly or less often).

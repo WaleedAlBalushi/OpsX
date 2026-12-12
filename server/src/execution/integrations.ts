@@ -1,7 +1,7 @@
 import { checkCalc } from "../workflows/expressions";
 import { pathProblem, type Auth } from "./http-api";
 
-// Integration packages (Workflow Studio U6, docs/WORKFLOW_STUDIO_UNIVERSAL_ACTIONS.md §3.5). A package describes a
+// Integration packages (Workflow Studio U6, docs/automation/workflow-studio.md). A package describes a
 // system's API as data: how to authenticate, and its operations (method, path, typed parameters, how to read the
 // answer). An admin imports it, a SOC lead or admin who didn't import it approves it, and each operation becomes a node.
 // No engine change per system. Operations that may change the system are refused (ADR-0009 class 3).

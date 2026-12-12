@@ -1,0 +1,19 @@
+%% Purpose: how Restic stores a backup: why the second one is small, and what S3 can see.
+flowchart TB
+  f["Files and dumps"]
+  c["Content-defined chunks"]
+  h{"Chunk already in<br/>the repository?"}
+  skip["Only referenced"]
+  z["Compressed, then AES-256"]
+  pack["Pack files"]
+  snap["Snapshot: tree of hashes"]
+  subgraph s3["S3 sees"]
+    d["data/, index/, snapshots/<br/>ciphertext and sizes"]
+    k["keys/: the master key,<br/>encrypted with the password"]
+  end
+  old["Older object versions<br/>kept 30 days"]
+  f --> c --> h
+  h -->|"yes"| skip --> snap
+  h -->|"no"| z --> pack --> snap --> d
+  k -.-> d
+  d -.-> old

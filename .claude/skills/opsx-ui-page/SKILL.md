@@ -5,11 +5,12 @@ description: Use when building or changing an OpsX frontend page, component, cha
 
 # OpsX UI page
 
-The approved design is the **OpsX Platform canvas**. Build from it; don't invent new styles.
+The rules are in `docs/frontend/design-language.md`, the parts in `web/src/app/ds.tsx`, `page.tsx` and `workspace.tsx`. Use them; don't invent new styles.
 
 ## Before coding
 1. Name the page's **one primary question** and its owner API endpoint.
-2. Find the matching canvas page and reuse its layout.
+2. Find the closest existing page in `web/src/app/pages` and reuse its layout.
+3. Give it one home in `web/src/app/nav.ts`. A resource never gets a second page (`docs/frontend/navigation.md`).
 
 ## Rules
 - Status first, short; "Why? →" opens the detail. Deep evidence goes in tabs or detail pages.

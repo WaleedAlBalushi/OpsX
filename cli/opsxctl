@@ -30,7 +30,7 @@ cmd_init() {
   token=$(openssl rand -hex 16)
   umask 077
   {
-    printf "OPSX_VERSION='2.0.0-dev'\n"
+    printf "OPSX_VERSION='3.0.0'\n"
     printf "OPSX_BIND='127.0.0.1'\n"
     printf "OPSX_WEB_PORT='5180'\n"
     printf "OPSX_DB_PORT='5440'\n"
@@ -42,23 +42,58 @@ cmd_init() {
   chmod 600 "$ENV_FILE"
   echo "Created $ENV_FILE (mode 600)."
   echo
-  echo "  Setup token (creates the first admin, works once): $token"
-  echo
   echo "Keep OPSX_MASTER_KEY safe — without it stored secrets cannot be decrypted. Next: opsxctl start"
 }
 
+# On EC2: remembers which instance this is, so "Add connection" needn't ask. The metadata answers on EC2 only.
+note_host() {
+  local at=http://169.254.169.254/latest token id region
+  token=$(curl -fsS -m 1 -X PUT "$at/api/token" -H 'X-aws-ec2-metadata-token-ttl-seconds: 60' 2>/dev/null) || return 0
+  id=$(curl -fsS -m 1 -H "X-aws-ec2-metadata-token: $token" "$at/meta-data/instance-id" 2>/dev/null) || return 0
+  region=$(curl -fsS -m 1 -H "X-aws-ec2-metadata-token: $token" "$at/meta-data/placement/region" 2>/dev/null) || return 0
+  [[ "$id" =~ ^i-[0-9a-f]{8,17}$ && "$region" =~ ^[a-z]{2}(-[a-z]+)+-[0-9]$ ]] || return 0
+  if [ "$(env_value OPSX_HOST_INSTANCE)/$(env_value OPSX_HOST_REGION)" != "$id/$region" ]; then
+    sed -i '/^OPSX_HOST_INSTANCE=/d; /^OPSX_HOST_REGION=/d' "$ENV_FILE"
+    printf "OPSX_HOST_INSTANCE='%s'\nOPSX_HOST_REGION='%s'\n" "$id" "$region" >>"$ENV_FILE"
+  fi
+}
+
 cmd_start() {
-  compose up -d --build
+  [ -f "$ENV_FILE" ] && note_host
+  # Building needs about 1 GB free. Without it Linux crawls instead of failing, so say it first.
+  local free_mb
+  free_mb=$(awk '/^(MemAvailable|SwapFree):/ {s += $2} END {print int(s / 1024)}' /proc/meminfo 2>/dev/null || echo 9999)
+  [ "${free_mb:-9999}" -ge 1500 ] || echo "Only ${free_mb} MB of memory and swap is free; building may be very slow. See docs/operations/small-server.md" >&2
+  # One image at a time: together they need twice the memory. What runs now keeps running until both are ready.
+  compose build migrate
+  compose build web
+  compose up -d
   echo "Waiting for OpsX to become healthy…"
   for _ in $(seq 1 60); do
     if curl -fsS "$(web_url)/api/health" >/dev/null 2>&1; then
       echo "OpsX is up: $(web_url)"
+      cmd_setup_link
       return 0
     fi
     sleep 2
   done
   echo "OpsX did not become healthy in time. Run: opsxctl doctor" >&2
   exit 1
+}
+
+# The first admin is created in the browser. On localhost or through a tunnel nothing is needed; anywhere else this link
+# (its token stays after the "#", so it never reaches a server log) proves you have access to the server.
+cmd_setup_link() {
+  case "$(curl -fsS --max-time 5 "$(web_url)/api/auth/setup" 2>/dev/null || true)" in
+    *'"needsSetup":true'*)
+      echo
+      echo "Create the first admin:"
+      echo "  on this machine or through a tunnel: open OpsX, nothing to type in but your details"
+      echo "  from another address, use this path:  /setup#token=$(env_value OPSX_SETUP_TOKEN)"
+      echo "It stops working once the first admin exists." ;;
+    *'"needsSetup":false'*) [ "${1:-}" = "--say" ] && echo "The first admin already exists: setup is closed." || true ;;
+    *) [ "${1:-}" = "--say" ] && die "OpsX isn't answering at $(web_url) (run: opsxctl start)" || true ;;
+  esac
 }
 
 web_url() { printf 'http://%s:%s' "$(env_value OPSX_BIND || echo 127.0.0.1)" "$(env_value OPSX_WEB_PORT || echo 5180)"; }
@@ -73,7 +108,8 @@ cmd_doctor() {
     bad "No .env — run opsxctl init"
     exit 1
   fi
-  for svc in db api worker workflow-runner aws-collector web; do
+  grep -qE '^OPSX_DEV_AUTO_LOGIN=.+' "$ENV_FILE" && warn "OPSX_DEV_AUTO_LOGIN in .env does nothing any more (the sign-in bypass was removed): delete the line"
+  for svc in db api worker workflow-runner aws-collector operator web; do
     state=$(compose ps --format '{{.State}}' "$svc" 2>/dev/null | head -1)
     [ "$state" = running ] && ok "Container $svc running" || bad "Container $svc is ${state:-not created}"
   done
@@ -109,8 +145,9 @@ cmd_help() {
   cat <<'EOF'
 opsxctl — operate OpsX
 
-  init [--force]   create deploy/.env with generated secrets and a one-time setup token
+  init [--force]   create deploy/.env with generated secrets
   start            build and start all services, wait until healthy
+  setup-link       how to create the first admin (only until one exists)
   stop             stop all services (data is kept)
   restart          restart all services
   status           show containers
@@ -126,6 +163,7 @@ EOF
 case "${1:-help}" in
   init) shift; cmd_init "$@" ;;
   start) cmd_start ;;
+  setup-link) cmd_setup_link --say ;;
   stop) compose stop ;;
   restart) compose restart ;;
   status) compose ps ;;

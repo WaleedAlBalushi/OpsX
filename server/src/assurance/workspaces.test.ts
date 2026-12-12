@@ -52,6 +52,14 @@ describe("matrixCell", () => {
     expect(c("approved", "degraded")).toBe("lost");
     expect(c("approved", "unknown")).toBe("cannot_evaluate");
   });
+  it("tells a host's only log type, a learning one and a seen one apart", () => {
+    const none = { status: null, condition: null, stale: false };
+    expect(matrixCell({ ...none, hostTypes: 1, pattern: "steady" })).toBe("host_check");
+    expect(matrixCell({ ...none, hostTypes: 4, pattern: "learning" })).toBe("learning");
+    expect(matrixCell({ ...none, hostTypes: 4, pattern: "event_driven" })).toBe("seen");
+    // An approved check always decides, whatever the host sends.
+    expect(matrixCell({ status: "approved", condition: "healthy", stale: false, hostTypes: 1 })).toBe("reporting");
+  });
   it("old healthy evidence is not reporting", () => {
     expect(matrixCell({ status: "approved", condition: "healthy", stale: true })).toBe("cannot_evaluate");
   });

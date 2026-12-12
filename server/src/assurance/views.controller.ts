@@ -19,6 +19,7 @@ import {
 // Read-only views for the area pages. Each page answers one question from data OpsX already stores.
 
 const TELEMETRY_KINDS = [
+  "customer_allowance",
   "ingestion_allowance",
   "telemetry_index",
   "telemetry_host",
@@ -133,7 +134,7 @@ export class ViewsController {
     );
   }
 
-  // SIEM health · Scheduled searches (R2): the scheduler of every Splunk, the approved searches with their latest
+  // SIEM health · Scheduled searches: the scheduler of every Splunk, the approved searches with their latest
   // result, what waits for approval, and every scheduled search OpsX can read (watched or not). Execution only.
   @Get("telemetry/scheduled-searches")
   async scheduledSearches() {

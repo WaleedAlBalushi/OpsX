@@ -1,3 +1,4 @@
+// Customers: list, read, create and edit.
 import {
   BadRequestException,
   Body,
@@ -11,6 +12,7 @@ import {
 } from "@nestjs/common";
 import { audit, clientIp } from "../audit";
 import { one, query } from "../db";
+import { allowedCustomers, CustomerScope } from "../auth/customer-scope";
 import { AuthedRequest, Roles } from "../auth/guard";
 import { oneOf, req as reqText, text, uuid } from "../validate";
 
@@ -33,15 +35,19 @@ function uniqueViolation(error: unknown, message: string): never {
 
 @Controller("customers")
 export class CustomersController {
+  // The customers this account may see.
   @Get()
-  list() {
+  @CustomerScope("filtered")
+  list(@Req() req: AuthedRequest) {
     return query(`
       SELECT c.*,
         (SELECT count(*) FROM connections k WHERE k.customer_id = c.id)::int AS connections
-      FROM customers c ORDER BY lower(c.name)`);
+      FROM customers c WHERE ($1::uuid[] IS NULL OR c.id = ANY($1)) ORDER BY lower(c.name)`, [allowedCustomers(req.auth)]);
   }
 
+  // One customer.
   @Get(":id")
+  @CustomerScope({ param: "id" })
   async get(@Param("id") id: string) {
     const customer = await one("SELECT * FROM customers WHERE id = $1", [
       uuid(id),
@@ -54,6 +60,7 @@ export class CustomersController {
     return { ...customer, connections };
   }
 
+  // Create a customer. It starts in onboarding: nobody is alerted until it goes live.
   @Post()
   @Roles("admin", "soc_lead")
   async create(
@@ -89,6 +96,7 @@ export class CustomersController {
     }
   }
 
+  // Change a customer's name, status, owner team, time zone or notes.
   @Patch(":id")
   @Roles("admin", "soc_lead")
   async update(

@@ -233,6 +233,7 @@ export async function snapshotLastMonth(now = new Date()): Promise<number> {
 
 @Controller()
 export class KpisController {
+  // Detection, acknowledgement and recovery times, blind time and visibility for one month.
   @Get("kpis")
   async kpis(
     @Query("customerId") customerId?: string,
@@ -260,7 +261,7 @@ export class KpisController {
         blind: r.kpis.blind.sourceMinutes,
       });
     }
-    // Confirmed causes (R3): situations verified recovered in the month, by whose side, and what keeps coming back.
+    // Confirmed causes: situations verified recovered in the month, by whose side, and what keeps coming back.
     const range = monthRange(month)!;
     const causes = await one<{
       verified: number;

@@ -1,0 +1,16 @@
+%% Purpose: key architecture: several people can open the backups, OpsX alone isn't needed.
+flowchart TB
+  gen["Key made in the browser or with age-keygen;<br/>only the public half is sent"]
+  subgraph keys["Active recovery keys"]
+    k1["Primary, at least one"]
+    k2["Second person or safe"]
+  end
+  pw["Password of one repository<br/>random, sealed in OpsX"]
+  esc["One .age file per repository,<br/>readable by each active key"]
+  mk["OpsX master key,<br/>escrowed the same way"]
+  ret["Retired key: nothing new is sealed to it;<br/>older backups still open with it"]
+  gen --> keys
+  keys --> esc
+  pw --> esc
+  mk --> esc
+  k2 -.-> ret

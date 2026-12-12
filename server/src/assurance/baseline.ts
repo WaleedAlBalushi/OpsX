@@ -2,6 +2,7 @@
 
 export type Area = "service" | "telemetry" | "infrastructure";
 export type BaselineKind =
+  | "customer_allowance"
   | "ingestion_allowance"
   | "telemetry_index"
   | "telemetry_host"
@@ -24,13 +25,24 @@ export const BASELINE_KINDS: Record<
     // A later discovery that finds a different value proposes a change.
     tracksChanges: boolean;
     // Subject format: an index name, "index/value" for a host or sourcetype in that index,
-    // a forwarder's host name, or "app/name" for a scheduled search.
-    subject: "index" | "source" | "forwarder" | "search";
+    // a forwarder's host name, "app/name" for a scheduled search, or "customer" for the customer as a whole.
+    subject: "index" | "source" | "forwarder" | "search" | "customer";
   }
 > = {
+  // ADR-0025: the contract's daily total across everything the customer owns (its own Splunk, its indexes on a shared one).
+  // Subject is always "customer". Never learned: only a person enters it.
+  customer_allowance: {
+    area: "service",
+    label: "Customer ingestion allowance",
+    unit: "MiB/day",
+    evaluated: true,
+    tracksChanges: true,
+    subject: "customer",
+  },
+  // Optional limit for one index, inside the customer allowance (never added to it).
   ingestion_allowance: {
     area: "service",
-    label: "Daily ingestion allowance",
+    label: "Index ingestion allowance",
     unit: "MiB/day",
     evaluated: true,
     tracksChanges: true,
@@ -126,7 +138,8 @@ export function splitSource(subject: string): { index: string; value: string } {
 // The index a check is about (null for a forwarder check, which is about a whole Splunk server).
 export function indexOfItem(kind: string, subject: string): string | null {
   const k = BASELINE_KINDS[kind as BaselineKind];
-  if (!k || k.subject === "forwarder" || k.subject === "search") return null;
+  if (!k || k.subject === "forwarder" || k.subject === "search" || k.subject === "customer")
+    return null;
   return k.subject === "source" ? splitSource(subject).index : subject;
 }
 
@@ -134,10 +147,6 @@ export function indexOfItem(kind: string, subject: string): string | null {
 export function delayThresholdMinutes(p95Seconds: number | null): number {
   if (p95Seconds === null) return 15;
   return Math.min(60, Math.max(5, Math.ceil((p95Seconds * 3) / 60)));
-}
-
-export function isBaselineKind(v: unknown): v is BaselineKind {
-  return typeof v === "string" && v in BASELINE_KINDS;
 }
 
 // --- Reporting levels (how long a source may be silent) ---------------------------------------
@@ -345,6 +354,9 @@ export interface PairHistory {
   gaps: number;
 }
 export const LEARN_DAYS = 7;
+// A first, provisional proposal after 2 days: a person still approves it, and once the pair has 7 days a
+// different limit is proposed again (discovery.ts). Fewer than 2 days stays learning.
+export const FIRST_PROPOSAL_DAYS = 2;
 const MOSTLY_STEADY_MAX_MINUTES = 96 * 60;
 
 // What a pair's 14 days of history allow OpsX to propose.
@@ -356,20 +368,37 @@ const MOSTLY_STEADY_MAX_MINUTES = 96 * 60;
 //   weekends, a small source). Customers differ, so its limit comes from its own longest pause: that pause
 //   plus a quarter of it (at least 1 h), at most 96 h. Stored as a regular item: a limit from the source's rhythm.
 // event_driven: anything else → never an absence limit; silence proves nothing.
-// learning: fewer than 7 days seen → no proposal yet (Unknown, not a guess).
+// learning: fewer than 2 days seen → no proposal yet (Unknown, not a guess). From 2 to 7 days the pattern is
+// provisional: shown and proposed as such.
 export function classifyPair(h: PairHistory): {
+  pattern: LogPattern;
+  limitMinutes: number | null;
+  lateMinutes: number | null;
+  why: string;
+  provisional: boolean;
+} {
+  const c = classifyFull(h);
+  const provisional = c.pattern !== "learning" && h.hoursObserved < LEARN_DAYS * 24;
+  return {
+    ...c,
+    provisional,
+    why: provisional ? `${c.why} (provisional: ${Math.floor(h.hoursObserved / 24)} of ${LEARN_DAYS} days seen)` : c.why,
+  };
+}
+
+function classifyFull(h: PairHistory): {
   pattern: LogPattern;
   limitMinutes: number | null;
   lateMinutes: number | null;
   why: string;
 } {
   const pct = (a: number, b: number) => Math.round((a / Math.max(1, b)) * 100);
-  if (h.hoursObserved < LEARN_DAYS * 24)
+  if (h.hoursObserved < FIRST_PROPOSAL_DAYS * 24)
     return {
       pattern: "learning",
       limitMinutes: null,
       lateMinutes: null,
-      why: `seen for ${Math.floor(h.hoursObserved / 24)} of the ${LEARN_DAYS} days needed`,
+      why: `seen for ${Math.floor(h.hoursObserved / 24)} of the ${FIRST_PROPOSAL_DAYS} days needed for a first proposal`,
     };
   if (h.activeHours >= 0.95 * h.hoursObserved)
     return {
@@ -421,7 +450,7 @@ export function classifyPair(h: PairHistory): {
   };
 }
 
-// --- Scheduled searches (R2) ------------------------------------------------------------------------
+// --- Scheduled searches ------------------------------------------------------------------------
 // Late: the run started more than 5 min after its scheduled time, or more than half its interval for searches that
 // run more often than every 10 min (agreed 2026-11-04). In seconds.
 export function searchLateSeconds(intervalMinutes: number): number {

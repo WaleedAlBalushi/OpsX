@@ -1,0 +1,143 @@
+%% Purpose: the whole platform on one page. Thin line: information. Thick line: a command that can change something, only after approval. Dashed: keys, trust and checks. Red: the only parts that can change infrastructure.
+flowchart TB
+  subgraph people["1 · People and roles"]
+    viewer["Viewer<br/>reads"]
+    engineer["Engineer<br/>investigates, requests"]
+    lead["SOC lead<br/>approves, decides baselines"]
+    admin["Admin<br/>connects, sets policies"]
+    keyholder["Recovery key owner<br/>holds the private key, offline"]
+  end
+
+  subgraph web["2 · Web app · React, served by nginx"]
+    home["Home"]
+    wcust["Customers<br/>servers, Splunk, telemetry,<br/>ingestion, baselines"]
+    wsearch["Search<br/>studio, library, macros"]
+    wprob["Problems<br/>queue, situations"]
+    winfra["Cloud and Fleet map<br/>resources, security, cost"]
+    wrec["Recovery<br/>environment, storage, schedules"]
+    wchg["Change history<br/>requests, operations"]
+    wauto["Workflows<br/>editor, runs"]
+    wrep["Reports<br/>from any page"]
+  end
+
+  subgraph api["3 · API · NestJS, 431 routes under /api"]
+    guard["Guard<br/>session, role, customer scope,<br/>CSRF header"]
+    ctrl["Controllers<br/>validation, plain errors"]
+    recorder["Change recorder<br/>audits every write"]
+    clean["Report cleaning<br/>and signing, Ed25519"]
+  end
+
+  subgraph core["4 · Background processes"]
+    subgraph worker["worker · decides"]
+      disc["Discovery<br/>facts, proposals"]
+      checks["Checks<br/>condition + evidence"]
+      corr["Situations<br/>probable cause"]
+      play["Automatic<br/>investigations"]
+      verify["Verification<br/>recovery, changes"]
+      backup["Backup jobs<br/>schedules, upkeep"]
+      ingest["Activity log<br/>hash chain"]
+    end
+    subgraph collector["aws-collector · reads"]
+      coll["Collectors per service<br/>coverage, changes"]
+      bill["Cost, budgets, credits<br/>daily request budget"]
+    end
+    subgraph runner["workflow-runner · diagnoses"]
+      wf["Workflow engine<br/>read-only nodes, sandbox"]
+    end
+    subgraph operator["operator · changes"]
+      ops["Operations<br/>recheck, execute once, read back"]
+      onb["Add connection<br/>steps, verification"]
+    end
+  end
+
+  subgraph data["5 · State · PostgreSQL 17"]
+    base[("Baselines, facts,<br/>results")]
+    prob[("Problems, situations,<br/>evidence")]
+    inv[("Servers, AWS resources,<br/>topology")]
+    opsdb[("Operations, approvals,<br/>policies, workflows")]
+    log[("Audit log,<br/>activity log")]
+    rep[("Reports, proofs")]
+    recdb[("Backup index,<br/>schedules, public keys")]
+    sec[("Sealed secrets")]
+  end
+  mk["Master key<br/>deploy/.env, outside the database"]
+
+  subgraph adapters["6 · Integration adapters"]
+    sconn["Splunk connector<br/>REST, pinned certificate"]
+    exec["SSH and SSM adapters<br/>one fixed program per purpose"]
+    awsc["AWS client<br/>instance role, AssumeRole"]
+    httpc["HTTP packages<br/>read-only"]
+    mailc["Email<br/>SMTP, Microsoft 365, Gmail"]
+  end
+
+  subgraph env["7 · Customer environments"]
+    splunk[("Splunk Enterprise<br/>indexes, health, licence, scheduler")]
+    agents["Programs on servers<br/>control, configuration, files,<br/>diagnostics, recovery"]
+    apps["Servers and applications<br/>databases, containers, files"]
+  end
+
+  subgraph aws["8 · AWS"]
+    awsread["Read APIs<br/>EC2, VPC, IAM, CloudTrail,<br/>CloudWatch, Cost Explorer"]
+    awswrite["Change roles<br/>routine, modify, build"]
+    s3[("S3 backup bucket<br/>Restic repositories, ciphertext")]
+    escrow["Escrowed passwords<br/>age, for the recovery keys"]
+  end
+  inbox["Mailboxes of leads<br/>and managers"]
+  other["Other systems' APIs"]
+
+  subgraph legend["How to read it"]
+    k1["Information"]
+    k2["goes this way"]
+    k3["A command that<br/>can change something"]
+    k4["runs only after<br/>a person approved it"]
+    k5["A key, trust<br/>or a check"]
+    k6["opens or proves this"]
+  end
+  k1 --> k2
+  k3 ==> k4
+  k5 -.-> k6
+
+  viewer & engineer & lead & admin --> web
+  web -->|"HTTPS or tunnel, session cookie"| guard
+  guard --> ctrl --> recorder
+  ctrl --> clean
+  recorder --> log
+  clean --> rep
+  ctrl <-->|"SQL"| data
+  core <-->|"SQL: rows are the queue"| data
+  disc --> checks --> corr
+  checks --> play --> corr
+  ingest --> log
+  mk -.->|"opens"| sec
+  mk -.->|"derives the signing key"| clean
+
+  worker --> sconn
+  ctrl -->|"live views, searches"| sconn
+  wf --> sconn & exec & httpc
+  collector --> awsc
+  backup --> exec & awsc
+  corr -->|"notices"| mailc
+  ctrl -->|"approvals, reports"| mailc
+  ops ==>|"approved only"| exec
+  ops ==>|"approved only"| awsc
+  onb --> exec & awsc
+
+  sconn -->|"read-only token, 8089"| splunk
+  exec ==>|"one verb, one argument"| agents
+  agents --> apps
+  awsc -->|"Describe, List, Get"| awsread
+  awsc ==>|"opsx-op-nnn"| awswrite
+  awsc -->|"verify, upkeep"| s3
+  agents -->|"Restic, encrypted on the server"| s3
+  httpc --> other
+  mailc --> inbox
+  backup -.->|"password for the key owners"| escrow
+  keyholder -.->|"opens backups without OpsX"| escrow
+  escrow -.-> s3
+
+  classDef change fill:#fdeceb,stroke:#b42318,color:#131c2e
+  classDef trust fill:#fff8e6,stroke:#e0b54a,color:#131c2e
+  classDef brand fill:#e6f3f2,stroke:#0b7a75,color:#131c2e
+  class operator,ops,awswrite change
+  class mk,keyholder,escrow,sec,guard trust
+  class checks,corr,play brand

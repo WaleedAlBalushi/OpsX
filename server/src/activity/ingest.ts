@@ -3,7 +3,7 @@ import type { PoolClient } from "pg";
 import { one, query, tx } from "../db";
 import { customerFor, type TagRule } from "../aws/tag-rules";
 
-// Unified Activity Log (Cloud Operations Phase 1, ADR-0010). The worker copies every source that already records
+// Unified Activity Log (ADR-0010). The worker copies every source that already records
 // activity into one normalized, append-only, hash-chained table. Nothing is guessed: a missing actor stays NULL, a
 // confirmed configuration change is never presented as an API call (and the other way round).
 
@@ -128,7 +128,7 @@ export function verifyChain(
 const ACCESS = new Set(["auth", "user", "setup", "account"]);
 export function categoryOfAudit(action: string): ActivityIn["category"] {
   const head = action.split(".")[0] ?? "";
-  if (action === "aws.resource_viewed") return "view";
+  if (action === "aws.resource_viewed" || action === "report.generated") return "view";
   if (ACCESS.has(head)) return "access";
   if (head.startsWith("workflow")) return "workflow";
   if (head === "change") return "change";
@@ -197,14 +197,18 @@ export function fromAudit(a: AuditRow): ActivityIn {
     aws_account: viewed ? ((d.account as string) ?? null) : null,
     aws_account_ref: viewed ? ((d.account_ref as string) ?? null) : null,
     region: viewed ? ((d.region as string) ?? null) : null,
-    customer_id: a.target_type === "customer" ? a.target_id : null,
-    customer: a.target_type === "customer" ? a.customer : null,
+    // An operation names the customer whose system it acts on (null = shared), so it shows in that customer's history.
+    // Any entry that names the customer it acted on (an operation, the change recorder) shows in that customer's history.
+    customer_id: a.target_type === "customer" ? a.target_id : typeof d.customer_id === "string" ? d.customer_id : null,
+    customer: a.target_type === "customer" ? a.customer : typeof d.customer === "string" ? d.customer : null,
     resources: res,
     action: a.action,
     result,
-    before: op ? (d.before ?? null) : null,
-    requested: op ? (d.requested ?? null) : null,
-    after: op ? (d.after ?? null) : null,
+    // Previous and new values, where the action recorded them (operations, settings changes); the request as sent by
+    // the change recorder, secrets removed.
+    before: d.before ?? null,
+    requested: d.requested ?? (d.via === "recorder" ? (d.request ?? null) : null),
+    after: d.after ?? null,
     approval_ref:
       a.action.startsWith("workflow_approval.") || a.target_type === "operation"
         ? a.target_id
@@ -457,7 +461,7 @@ async function owners(): Promise<Owners> {
     "SELECT id, account_id, tag_key, tag_value, customer_id FROM aws_customer_tag_rules",
   );
   const ac = await query<{ account_id: string; customer_id: string }>(
-    "SELECT account_id, customer_id FROM aws_account_customers",
+    "SELECT account_id, customer_id FROM aws_account_owners", // only a dedicated account's one owner
   );
   const byAccount = new Map<string, string[]>();
   for (const x of ac)
@@ -545,7 +549,7 @@ const READERS: Record<Source, Reader> = {
       : ["-infinity", "00000000-0000-0000-0000-000000000000"];
     const r = await query<RunRow & { k: string }>(
       `SELECT r.id, r.number, r.workflow_id, w.name AS workflow, r.mode, r.trigger, r.status, r.started_by,
-         u.email AS starter, r.finished_at, jsonb_array_length(r.targets) AS targets, r.error,
+         u.username AS starter, r.finished_at, jsonb_array_length(r.targets) AS targets, r.error,
          r.finished_at::text || '|' || r.id::text AS k
        FROM workflow_runs r LEFT JOIN workflows w ON w.id = r.workflow_id LEFT JOIN users u ON u.id = r.started_by
        WHERE r.finished_at IS NOT NULL AND (r.finished_at, r.id) > ($1::timestamptz, $2::uuid)

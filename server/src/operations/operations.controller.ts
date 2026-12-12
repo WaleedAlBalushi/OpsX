@@ -43,9 +43,12 @@ import {
   type Tier,
 } from "./catalog";
 import { STACK_NAME } from "./actions-stack";
-import { verifyTotp } from "../security/totp";
-import { open } from "../security/secretbox";
+import { checkPassword, LOCKED_TEXT } from "../auth/credentials";
 import { decide, type PolicyRule } from "./policy";
+import { SPLUNK_ACTION, type SplunkActionId } from "./splunk-control";
+import { isMacroAction } from "../search-studio/splunk-macro";
+import { isConfigAction } from "../splunk-config/change";
+import { MIN_REASON, OVERRIDABLE, operationEnvironment, overrideEnvironments, overrideProblem, type OverrideTarget } from "./override";
 import {
   impactOf,
   changeConnections,
@@ -58,7 +61,7 @@ import {
 } from "./store";
 import { errText } from "./run";
 
-// AWS Control Center API (Cloud Operations Phase 2, ADR-0010). Every operation goes through here — the web UI, opsxctl
+// AWS Control Center API (ADR-0010). Every operation goes through here — the web UI, opsxctl
 // and later workflow nodes — with the same catalog, policy, approval and audit. Nothing here calls a write API: the
 // operator process executes queued operations.
 
@@ -133,10 +136,13 @@ async function previewOf(t: TargetRow, actionId: string, raw: Input, role: strin
   const risk = riskFor(a, t.tags, input);
   const impact = t.type === "cfn_stack" ? null : await impactOf(t);
   // OpsX never stops, reboots or resizes the instance it runs on: it would cut itself off mid-operation.
+  // Nor does it remove a rule from a security group, or detach a volume, that its own instance uses.
   const selfStop =
     impact?.self && ["ec2.stop", "ec2.reboot", "ec2.resize"].includes(a.id)
       ? "This is the instance OpsX itself runs on. OpsX won't stop, reboot or resize it (it would cut itself off mid-operation); do it from the AWS console."
-      : null;
+      : impact?.selfLinked && ["sg.ingress_remove", "ebs.detach"].includes(a.id)
+        ? "The instance OpsX runs on uses this resource. OpsX won't remove its rules or detach it (it could cut itself off); do it from the AWS console."
+        : null;
   return {
     impact,
     action: a.id,
@@ -152,10 +158,11 @@ async function previewOf(t: TargetRow, actionId: string, raw: Input, role: strin
   };
 }
 
-const LIST = `SELECT o.id, o.account_ref, o.number, o.action, o.risk, o.aws_account, o.region, o.resource_row, o.resource_type, o.resource_id,
+const LIST = `SELECT o.id, o.account_ref, o.target_kind, o.number, o.action, o.risk, o.aws_account, o.region, o.resource_row, o.resource_type, o.resource_id,
   o.resource_name, o.customer, o.status, o.decision, o.approvals_needed, o.requested_at, o.started_at, o.finished_at,
   o.error, o.note, o.requested_by, u.name AS requester,
-  (SELECT count(*)::int FROM operation_approvals p WHERE p.operation_id = o.id AND p.decision = 'approve') AS approvals
+  (SELECT count(*)::int FROM operation_approvals p WHERE p.operation_id = o.id AND p.decision = 'approve') AS approvals,
+  EXISTS (SELECT 1 FROM operation_approvals p WHERE p.operation_id = o.id AND p.decision = 'override') AS overridden
   FROM operations o JOIN users u ON u.id = o.requested_by`;
 
 @Controller("aws/operations")
@@ -200,6 +207,7 @@ export class OperationsController {
     };
   }
 
+  // What an operation would do: current state, changes, impact, risk and approvals. Nothing is changed.
   @Post("preview")
   async preview(@Body() b: B, @Req() req: AuthedRequest) {
     const t = await resolveTarget(b);
@@ -212,6 +220,8 @@ export class OperationsController {
     );
   }
 
+  // Request an operation from its preview. It runs only after the policy's approvals, and only if the target hasn't
+  // changed since.
   @Post()
   async create(@Body() b: B, @Req() req: AuthedRequest) {
     const key = uuid(String(b?.idempotencyKey ?? ""));
@@ -315,6 +325,7 @@ export class OperationsController {
     return this.detail(row!.id, req);
   }
 
+  // Operations (AWS and Splunk) with their state, newest first.
   @Get()
   list(
     @Query("status") status: string | undefined,
@@ -333,13 +344,28 @@ export class OperationsController {
     );
   }
 
+  // Whether operations are paused, and by whom.
   @Get("settings")
   async settings() {
     return one(
-      "SELECT s.paused, s.paused_at, s.note, u.name AS paused_by FROM operation_settings s LEFT JOIN users u ON u.id = s.paused_by",
+      "SELECT s.paused, s.paused_at, s.note, u.name AS paused_by, s.override_environments FROM operation_settings s LEFT JOIN users u ON u.id = s.paused_by",
     );
   }
 
+  /** Where an admin may authorize their own operations (ADR-0013). Production can't be listed. */
+  @Post("settings/override")
+  @Roles("admin")
+  async setOverride(@Body() b: B, @Req() req: AuthedRequest) {
+    const envs = Array.isArray(b?.environments) ? [...new Set(b.environments.map(String))] : null;
+    if (!envs || envs.some((e) => !(OVERRIDABLE as readonly string[]).includes(e)))
+      throw new BadRequestException(`Environments are any of ${OVERRIDABLE.join(", ")}. Production can never allow Admin Override.`);
+    const before = await overrideEnvironments();
+    await query("UPDATE operation_settings SET override_environments = $1", [envs]);
+    await audit(req.auth.user, "operation.override_settings", null, { before, after: envs }, clientIp(req));
+    return this.settings();
+  }
+
+  // Pause or resume all operations (the kill switch; connections being made pause too).
   @Post("settings")
   @Roles("admin")
   async setSettings(@Body() b: B, @Req() req: AuthedRequest) {
@@ -360,6 +386,7 @@ export class OperationsController {
     return this.settings();
   }
 
+  // Who may request which action, where. Without a policy everything is denied.
   @Get("policies")
   policies() {
     return query(
@@ -369,6 +396,7 @@ export class OperationsController {
     );
   }
 
+  // Add an operation policy (allow or deny).
   @Post("policies")
   @Roles("admin")
   async addPolicy(@Body() b: B, @Req() req: AuthedRequest) {
@@ -388,7 +416,9 @@ export class OperationsController {
     const actions = Array.isArray(b?.actions)
       ? (b!.actions as unknown[]).map(String)
       : [];
-    if (actions.some((a) => !ACTION.has(a)))
+    // AWS catalog actions, Splunk service actions (ADR-0011), macro changes (ADR-0012) and configuration file changes
+    // (ADR-0014) share one policy table.
+    if (actions.some((a) => !ACTION.has(a) && !SPLUNK_ACTION.has(a as SplunkActionId) && !isMacroAction(a) && !isConfigAction(a)))
       throw new BadRequestException("Unknown action.");
     const opt = (k: string, max = 64) => text(b, k, { optional: true, max });
     const accountRef = b?.accountRef ? uuid(String(b.accountRef)) : null;
@@ -420,6 +450,7 @@ export class OperationsController {
     return row;
   }
 
+  // Remove an operation policy.
   @Delete("policies/:id")
   @Roles("admin")
   async removePolicy(@Param("id") id: string, @Req() req: AuthedRequest) {
@@ -440,6 +471,7 @@ export class OperationsController {
 
   // ---- Change connections (admin): a separate role per account and tier ----
 
+  // The AWS change roles per account and tier, without their ARNs.
   @Get("connections")
   connections() {
     return changeConnections();
@@ -476,6 +508,7 @@ export class OperationsController {
     };
   }
 
+  // Register a change role for an account and tier.
   @Post("connections")
   @Roles("admin")
   async addConnection(@Body() b: B, @Req() req: AuthedRequest) {
@@ -729,6 +762,7 @@ export class OperationsController {
     return { status, checks };
   }
 
+  // Switch a change role on or off.
   @Post("connections/:id/enabled")
   @Roles("admin")
   async enableConnection(
@@ -753,6 +787,7 @@ export class OperationsController {
     return { ok: true };
   }
 
+  // Remove a change role from OpsX.
   @Delete("connections/:id")
   @Roles("admin")
   async removeConnection(@Param("id") id: string, @Req() req: AuthedRequest) {
@@ -791,26 +826,65 @@ export class OperationsController {
 
   // ---- One operation ----
 
+  // One operation: request, risk, approvals, steps, result and what was read back.
   @Get(":id")
-  async detail(@Param("id") id: string, @Req() _req: AuthedRequest) {
-    const o = await one(
+  async detail(@Param("id") id: string, @Req() req: AuthedRequest) {
+    const o = await one<Record<string, unknown> & OverrideTarget & { requested_by: string; status: string; risk: string }>(
       `${LIST.replace("SELECT o.id,", "SELECT o.input, o.preview, o.result, o.steps, o.state_hash, o.change_ref, o.expires_at, o.id,")} WHERE o.id = $1`,
       [uuid(id)],
     );
     if (!o) throw new NotFoundException();
     const decisions = await query(
-      "SELECT p.decision, p.note, p.at, u.name FROM operation_approvals p JOIN users u ON u.id = p.user_id WHERE p.operation_id = $1 ORDER BY p.at",
+      "SELECT p.decision, p.note, p.at, p.environment, u.name FROM operation_approvals p JOIN users u ON u.id = p.user_id WHERE p.operation_id = $1 ORDER BY p.at",
       [id],
     );
-    return { ...o, decisions };
+    // Whether the signed-in admin may authorize this, their own request, with an Admin Override (ADR-0013).
+    let override: { allowed: boolean; reason: string | null; environment: string | null } | null = null;
+    if (req.auth.user.role === "admin" && o.requested_by === req.auth.user.id && o.status === "pending_approval") {
+      const environment = await operationEnvironment(o);
+      const reason = overrideProblem({ role: "admin", userId: req.auth.user.id, requestedBy: o.requested_by, status: o.status, risk: o.risk, environment, allowed: await overrideEnvironments() });
+      override = { allowed: !reason, reason, environment };
+    }
+    return { ...o, decisions, override };
   }
 
+  /** An admin authorizes their own operation (permitted environments only). Recorded as an override, not an approval. */
+  @Post(":id/override")
+  @Roles("admin")
+  async adminOverride(@Param("id") id: string, @Body() b: B, @Req() req: AuthedRequest) {
+    if (b?.confirm !== true) throw new BadRequestException("Confirm that you are authorizing your own operation with an Admin Override.");
+    const reason = text(b, "reason", { max: 1000 });
+    if (!reason || reason.length < MIN_REASON) throw new BadRequestException(`Give a reason (at least ${MIN_REASON} characters).`);
+    const o = await one<OverrideTarget & { id: string; number: number; requested_by: string; status: string; risk: string; resource_name: string | null; resource_type: string; customer_id: string | null; customer: string | null }>(
+      "SELECT id, number, target_kind, action, resource_id, resource_row, resource_type, resource_name, customer_id, customer, requested_by, status, risk FROM operations WHERE id = $1",
+      [uuid(id)],
+    );
+    if (!o) throw new NotFoundException();
+    const environment = await operationEnvironment(o);
+    const problem = overrideProblem({ role: req.auth.user.role, userId: req.auth.user.id, requestedBy: o.requested_by, status: o.status, risk: o.risk, environment, allowed: await overrideEnvironments() });
+    if (problem) throw new ForbiddenException(problem);
+    await tx(async (c) => {
+      const cur = (await c.query<{ status: string }>("SELECT status FROM operations WHERE id = $1 FOR UPDATE", [o.id])).rows[0];
+      if (cur?.status !== "pending_approval") throw new BadRequestException("This operation isn't waiting for a decision any more.");
+      // The trigger re-checks: admin, own operation, not critical, environment permitted and not production, reason.
+      await c.query("INSERT INTO operation_approvals (operation_id, user_id, decision, note, environment) VALUES ($1, $2, 'override', $3, $4)", [o.id, req.auth.user.id, reason, environment]);
+      await c.query("UPDATE operations SET status = 'queued' WHERE id = $1", [o.id]);
+    });
+    await audit(req.auth.user, "operation.admin_override", { type: "operation", id: o.id }, {
+      number: o.number, action: o.action, target_kind: o.target_kind, type: o.resource_type, resource_id: o.resource_id, name: o.resource_name,
+      environment, risk: o.risk, reason, customer_id: o.customer_id, customer: o.customer,
+    }, clientIp(req));
+    return this.detail(o.id, req);
+  }
+
+  // Approve an operation. Nobody approves their own; a critical one needs two people, each with their password.
   @Post(":id/approve")
   @Roles("soc_lead", "admin")
   approve(@Param("id") id: string, @Body() b: B, @Req() req: AuthedRequest) {
     return this.decideOn(id, "approve", b, req);
   }
 
+  // Reject a waiting operation with a reason.
   @Post(":id/reject")
   @Roles("soc_lead", "admin")
   reject(@Param("id") id: string, @Body() b: B, @Req() req: AuthedRequest) {
@@ -824,6 +898,26 @@ export class OperationsController {
     req: AuthedRequest,
   ) {
     const note = text(b, "note", { optional: true, max: 1000 });
+    // Critical actions: each approver confirms with their password again (ADR-0010 rule 3), so an unlocked browser
+    // alone can't approve one. Checked before the transaction: a wrong password must still be counted and audited.
+    let confirmed = false;
+    if (decision === "approve") {
+      const pre = await one<{ risk: string; status: string; requested_by: string }>(
+        "SELECT risk, status, requested_by FROM operations WHERE id = $1",
+        [uuid(id)],
+      );
+      if (pre?.risk === "critical" && pre.status === "pending_approval" && pre.requested_by !== req.auth.user.id) {
+        // Nothing typed isn't a guess: ask for it without counting towards the lock.
+        if (typeof b?.password !== "string" || !b.password)
+          throw new ForbiddenException("This is a critical operation: enter your current password to approve it.");
+        const check = await checkPassword(req.auth.user, b.password);
+        if (check.result !== "ok") {
+          await audit(req.auth.user, "operation.approve_refused", { type: "operation", id }, { reason: check.result === "locked" ? "locked" : "wrong password" }, clientIp(req));
+          throw new ForbiddenException(check.result === "locked" ? LOCKED_TEXT : "This is a critical operation: enter your current password to approve it.");
+        }
+        confirmed = true;
+      }
+    }
     const out = await tx(async (c) => {
       const o = (
         await c.query<{
@@ -843,19 +937,13 @@ export class OperationsController {
           "This operation isn't waiting for a decision.",
         );
       if (o.requested_by === req.auth.user.id)
-        throw new ForbiddenException("Nobody decides on their own request.");
-      // Critical actions: each approver confirms with a fresh MFA code (ADR-0010 rule 3).
-      if (decision === "approve" && o.risk === "critical") {
-        const u = (
-          await c.query<{ mfa_secret_enc: string | null; mfa_last_step: string | null }>(
-            "SELECT mfa_secret_enc, mfa_last_step FROM users WHERE id = $1 FOR UPDATE",
-            [req.auth.user.id],
-          )
-        ).rows[0];
-        const step = u?.mfa_secret_enc ? verifyTotp(open(u.mfa_secret_enc), String(b?.mfaCode ?? ""), Number(u.mfa_last_step ?? 0)) : null;
-        if (step === null) throw new ForbiddenException("This is a critical operation: enter a current MFA code to approve it.");
-        await c.query("UPDATE users SET mfa_last_step = $2 WHERE id = $1", [req.auth.user.id, step]);
-      }
+        throw new ForbiddenException(
+          req.auth.user.role === "admin"
+            ? "Nobody approves their own request. As an admin you can use Admin Override, in permitted environments only."
+            : "Nobody decides on their own request.",
+        );
+      if (decision === "approve" && o.risk === "critical" && !confirmed)
+        throw new ForbiddenException("This is a critical operation: enter your current password to approve it.");
       await c.query(
         `INSERT INTO operation_approvals (operation_id, user_id, decision, note) VALUES ($1, $2, $3, $4)
          ON CONFLICT (operation_id, user_id) DO UPDATE SET decision = EXCLUDED.decision, note = EXCLUDED.note, at = NOW()`,
@@ -891,6 +979,7 @@ export class OperationsController {
     return this.detail(id, req);
   }
 
+  // Cancel an operation that hasn't started.
   @Post(":id/cancel")
   async cancel(@Param("id") id: string, @Req() req: AuthedRequest) {
     const o = await one<{

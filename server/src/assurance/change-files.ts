@@ -1,4 +1,4 @@
-// Attachments for change requests (Change Management C3): PDF, images, text, logs and CSV, at most 10 MB. A file is
+// Attachments for change requests: PDF, images, text, logs and CSV, at most 10 MB. A file is
 // accepted only when its extension and its content agree (magic bytes for binary types, valid UTF-8 without NUL for
 // text), so a renamed executable or HTML page is refused. Files are served only to signed-in users, as downloads.
 

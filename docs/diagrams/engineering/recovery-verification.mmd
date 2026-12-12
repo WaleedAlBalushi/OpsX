@@ -1,0 +1,21 @@
+%% Purpose: why a fixed problem isn't closed at once, and what is checked afterwards.
+sequenceDiagram
+  autonumber
+  participant C as Check
+  participant R as Runner
+  participant D as Problem
+  participant S as Splunk
+  C->>R: Healthy, fresh evidence
+  R->>D: healthy 1 of 3, state Recovering
+  C->>R: Healthy
+  R->>D: healthy 2 of 3
+  alt the next check isn't Healthy
+    C->>R: Broken
+    R->>D: back to Open, count starts again
+  else Healthy again
+    C->>R: Healthy
+    R->>D: closed, verified recovery
+    R->>S: 10 min later: search the silent period again, minute by minute
+    S-->>R: arrived late, or never
+    R->>D: blind time split into late and lost
+  end

@@ -1,0 +1,20 @@
+%% Purpose: when a schedule runs and which old backups may go.
+flowchart TB
+  due["Schedule due<br/>every n hours, or days and time in its time zone"]
+  exp["Selection expanded against<br/>the newest discovery"]
+  q["One job per item, no duplicates"]
+  u{"New backup complete<br/>and verified?"}
+  keep["Old backups stay"]
+  v{"More than keep_last usable<br/>backups newer than it?"}
+  hold{"On hold?"}
+  forget["restic forget"]
+  prune["prune at the next upkeep:<br/>frees the space"]
+  last["The last usable backup<br/>is never removed"]
+  due --> exp --> q --> u
+  u -->|"no"| keep
+  u -->|"yes"| v
+  v -->|"no"| keep
+  v -->|"yes"| hold
+  hold -->|"yes"| keep
+  hold -->|"no"| forget --> prune
+  keep -.- last

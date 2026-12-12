@@ -5,10 +5,11 @@ import { ErrorNote, Loading, PageHead, useLoad } from "../ui";
 import { Segmented } from "../kit";
 import { Tag } from "../console/deck";
 import { fmt } from "./ChangeShared";
+import { Explain } from "../app/explain";
 
-// Email accounts (Change Management C7). My account: add your own mailbox, used only when you send change emails:
+// Email accounts. My account: add your own mailbox, used only when you send change emails:
 // with an app password (Gmail, Microsoft 365 or another SMTP server; no admin step), or by OAuth when an admin set
-// up the sign-in app. Admin › Email sign-in: the OAuth app for each provider. The provider sends the browser back
+// up the sign-in app. Settings › Email sign-in: the OAuth app for each provider. The provider sends the browser back
 // to /account/mail/callback, which finishes the sign-in with the signed-in OpsX session.
 // API: GET /api/account/mail, POST /api/account/mail/password, /:provider/start, /finish, /:id/remove;
 // /api/admin/mail-apps.
@@ -45,16 +46,13 @@ interface Mine {
 export function MailAccountsCard({ canSend }: { canSend: boolean }) {
   const d = useLoad(() => api.get<Mine>("/account/mail"));
   const [error, setError] = useState<unknown>(null);
-  const [busy, setBusy] = useState(false);
   const connect = async (p: Provider) => {
-    setBusy(true);
     setError(null);
     try {
       const r = await api.post<{ url: string }>(`/account/mail/${p}/start`, {});
       window.location.assign(r.url);
     } catch (e) {
       setError(e);
-      setBusy(false);
     }
   };
   const remove = async (id: string, address: string) => {
@@ -70,11 +68,7 @@ export function MailAccountsCard({ canSend }: { canSend: boolean }) {
   return (
     <section className="card stack grow">
       <h2>Email accounts</h2>
-      <p className="muted small">
-        Send change requests and notifications from your own mailbox. OpsX only
-        sends with it, never reads your mail. Without one, emails come from the
-        organization's sender.
-      </p>
+      <p className="muted small"><Explain>{"Send change requests and notifications from your own mailbox. OpsX only sends with it, never reads your mail. Without one, emails come from the organization's sender."}</Explain></p>
       <ErrorNote error={d.error ?? error} />
       {!d.data && !d.error && <Loading />}
       {d.data && d.data.accounts.length === 0 && (
@@ -530,7 +524,7 @@ interface App {
   updated_by_name: string | null;
 }
 
-// Admin › Email sign-in: one OAuth app per provider. The secret is sealed; it is never shown again.
+// Settings › Email sign-in: one OAuth app per provider. The secret is sealed; it is never shown again.
 export function MailApps() {
   const d = useLoad(() => api.get<App[]>("/admin/mail-apps"));
   const origin = window.location.origin;

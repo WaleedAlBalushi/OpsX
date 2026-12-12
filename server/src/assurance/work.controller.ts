@@ -3,7 +3,6 @@ import {
   Body,
   ConflictException,
   Controller,
-  ForbiddenException,
   Get,
   NotFoundException,
   Param,
@@ -24,6 +23,7 @@ import { PLAYBOOKS, STEP_LIBRARY, runPlaybook } from "./playbooks";
 export class WorkController {
   // --- Playbooks: "When something breaks, what does OpsX check, and what did it find?" ---------
 
+  // The automatic investigations, their steps and recent results.
   @Get("playbooks")
   async playbooks() {
     const runs = await query<{
@@ -107,6 +107,7 @@ export class WorkController {
     return { issueId: target.id, result };
   }
 
+  // Run the matching playbook on an alarm again, now.
   @Post("issues/:id/investigate")
   @Roles("admin", "soc_lead", "engineer")
   async investigate(@Param("id") id: string, @Req() req: AuthedRequest) {
@@ -127,6 +128,7 @@ export class WorkController {
 
   // --- Lab & Scenarios: "Does OpsX catch what it should?" ---------------------------------------
 
+  // The lab scenarios and their runs with what OpsX did.
   @Get("lab")
   async lab() {
     const runs = await query<{
@@ -185,6 +187,7 @@ export class WorkController {
     return { scenarios: SCENARIOS, expected, runs: judged };
   }
 
+  // Record that a lab scenario starts now. OpsX changes nothing; a person causes the failure by hand.
   @Post("lab/runs")
   @Roles("admin", "soc_lead", "engineer")
   async start(
@@ -214,6 +217,7 @@ export class WorkController {
     return row;
   }
 
+  // End a lab run and judge whether OpsX caught the failure in time.
   @Post("lab/runs/:id/finish")
   @Roles("admin", "soc_lead", "engineer")
   async finish(@Param("id") id: string, @Req() req: AuthedRequest) {

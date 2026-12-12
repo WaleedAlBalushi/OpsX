@@ -3,7 +3,7 @@ import { trackIssue } from "../assurance/runner";
 import type { CheckResult } from "../assurance/checks";
 import { customerFor, type TagRule } from "./tag-rules";
 
-// AWS conditions that become OpsX issues (Stage D, docs/AWS_ACCOUNT_INTELLIGENCE_PLAN.md §10). Same issue engine
+// AWS conditions that become OpsX issues (Stage D, docs/integrations/aws.md). Same issue engine
 // and verified-recovery rule as every other check (runner.trackIssue). Only conditions AWS itself reports:
 //  - an EC2 status check AWS reports as impaired (instance or system);
 //  - a CloudWatch alarm in ALARM (the owner's own threshold, read as AWS evaluated it);
@@ -36,6 +36,9 @@ export interface AwsCheckInput {
   }>;
   // Admin-approved customer tag rules: a resource's own tag decides its customer before the account's.
   rules?: TagRule[];
+  // the customer of the OpsX server registered on an instance (instance id → customer), after a tag rule and
+  // before a dedicated account; the same order as the resource page (tag-rules.ts resourceOwner).
+  serverCustomers?: Record<string, string>;
   coverage: Array<{
     accountId: string;
     region: string;
@@ -124,11 +127,13 @@ export function awsIssues(input: AwsCheckInput): AwsIssue[] {
     const a = acct.get(r.accountId);
     const label = r.name ? `${r.name} (${r.id})` : r.id;
     const subject = subjectOf(r);
-    const cust = customerFor(
+    const owner = customerFor(
       { account_id: r.accountId, tags: subject?.tags ?? null },
       input.rules ?? [],
       a?.customers ?? [],
-    ).customerId;
+    );
+    const viaServer = subject?.type === "ec2_instance" ? input.serverCustomers?.[subject.id] : undefined;
+    const cust = owner.how === "tag_rule" || owner.how === "conflict" || !viaServer ? owner.customerId : viaServer;
     const base = {
       accountId: r.accountId,
       region: r.region,
@@ -319,7 +324,7 @@ export async function loadAwsCheckInput(
     `SELECT a.id, COALESCE(k.name, a.account_id, a.id::text) AS name,
        COALESCE(array_agg(ac.customer_id::text) FILTER (WHERE ac.customer_id IS NOT NULL), '{}') AS customers
      FROM aws_accounts a JOIN connections k ON k.id = a.connection_id
-     LEFT JOIN aws_account_customers ac ON ac.account_id = a.id GROUP BY a.id, k.name`,
+     LEFT JOIN aws_account_owners ac ON ac.account_id = a.id GROUP BY a.id, k.name`, // owners, not every linked customer
   );
   const resources = await query<AwsCheckInput["resources"][number]>(
     `SELECT account_id AS "accountId", region, type, resource_id AS id, name, state, config, status, status_at AS "statusAt", tags
@@ -350,7 +355,11 @@ export async function loadAwsCheckInput(
   const rules = await query<TagRule>(
     "SELECT id, account_id, tag_key, tag_value, customer_id FROM aws_customer_tag_rules",
   );
-  return { now, accounts, resources, coverage, budgets, rules };
+  const registered = await query<{ aws_instance_id: string; customer_id: string }>(
+    "SELECT aws_instance_id, customer_id FROM servers WHERE deleted_at IS NULL AND aws_instance_id IS NOT NULL AND customer_id IS NOT NULL",
+  );
+  const serverCustomers = Object.fromEntries(registered.map((s) => [s.aws_instance_id, s.customer_id]));
+  return { now, accounts, resources, coverage, budgets, rules, serverCustomers };
 }
 
 // Worker job "aws-checks" (every 5 min): evaluate, keep issues current, and let issues whose AWS condition is no longer

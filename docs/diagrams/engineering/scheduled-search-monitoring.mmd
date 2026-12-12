@@ -1,0 +1,19 @@
+%% Purpose: judging whether an approved search ran. Not whether its detection is right.
+flowchart TB
+  st["Saved-search list over REST"]
+  run["Scheduler log joined with<br/>ERROR search messages by sid"]
+  e{"Exists, enabled<br/>and scheduled?"}
+  f{"Successful run within<br/>2 × its interval?"}
+  o{"Less often than approved, or<br/>repeated skips, delays, errors?"}
+  b1["Broken: disabled, unscheduled or deleted"]
+  b2["Broken: no successful run"]
+  d["Degraded"]
+  h["Healthy: ran on time"]
+  st --> e
+  run --> f
+  e -->|"no"| b1
+  e -->|"yes"| f
+  f -->|"no"| b2
+  f -->|"yes"| o
+  o -->|"yes"| d
+  o -->|"no"| h

@@ -1,0 +1,27 @@
+%% Purpose: one backup job, including what happens when it breaks.
+sequenceDiagram
+  autonumber
+  participant W as Worker
+  participant A as Agent on the server
+  participant S as STS and S3
+  participant D as Database
+  W->>D: due schedule or Back up now: one job per item
+  W->>W: at most 1 job per server, 3 in all
+  W->>S: repository exists? make it, escrow its password
+  W->>S: writer session for this application, 1 hour
+  W->>A: signed plan in chunks, secrets sealed to the server's key
+  A->>A: verify signature, dump databases, then restic backup
+  loop every 15 s
+    W->>A: status
+    A-->>W: step, bytes, speed
+    W->>A: new session after 40 min
+  end
+  alt finished
+    A-->>W: snapshot ids, file hashes, completeness
+    W->>S: read every dump back, compare SHA-256
+    W->>D: complete and verified, or why not
+  else interrupted
+    W->>A: continue: parts already in S3 aren't sent again
+  else failed
+    W->>D: retried up to the schedule's limit, then a notice
+  end

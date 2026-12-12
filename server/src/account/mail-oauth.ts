@@ -5,7 +5,7 @@ import { addressProblem } from "../execution/http-api";
 import { one, query } from "../db";
 import { open, seal } from "../security/secretbox";
 
-// A user's own mailbox as an email sender (Change Management C7): Gmail or Microsoft 365, connected by OAuth 2.0
+// A user's own mailbox as an email sender: Gmail or Microsoft 365, connected by OAuth 2.0
 // (authorization code + PKCE, confidential client). OpsX asks only for permission to send:
 //  - Google: `gmail.send` (a "sensitive" scope: an External app in production needs Google's verification; an
 //    Internal Workspace app or a Testing app with listed test users does not), plus `openid email` for the address;
@@ -24,7 +24,7 @@ export interface OAuthApp {
   clientId: string;
   tenant: string | null;
   secret: string;
-  // null = the shared app (Admin › Email sign-in); else the user whose own app it is.
+  // null = the shared app (Settings › Email sign-in); else the user whose own app it is.
   ownerId: string | null;
 }
 
@@ -269,7 +269,7 @@ export async function accessToken(acc: Account): Promise<string> {
     throw new Error(
       acc.app_user_id
         ? `Your ${acc.provider === "gmail" ? "Google" : "Microsoft"} sign-in app was removed (My account). Add it again and reconnect.`
-        : `${acc.provider === "gmail" ? "Google" : "Microsoft"} sign-in isn't set up in OpsX any more (Admin › Email sign-in).`,
+        : `${acc.provider === "gmail" ? "Google" : "Microsoft"} sign-in isn't set up in OpsX any more (Settings › Email sign-in).`,
     );
   try {
     const t = await tokenCall(a, {

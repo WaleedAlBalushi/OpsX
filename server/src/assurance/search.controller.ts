@@ -23,6 +23,7 @@ export interface Hit {
 
 @Controller()
 export class SearchController {
+  // Global search: customers, Splunk servers, hosts, open problems, changes. Each group is capped.
   @Get("search")
   async search(@Query("q") raw?: string): Promise<{ hits: Hit[] }> {
     const q = (raw ?? "").trim().slice(0, 80);
@@ -179,7 +180,7 @@ export class SearchController {
             s.kind === "telemetry_index"
               ? `index · ${s.customer}`
               : `${KIND[s.kind]} in ${splitSource(s.subject).index} · ${s.customer}`,
-          to: `/customers/${s.customer_id}?tab=topology`,
+          to: `/customers/${s.customer_id}/map`,
           condition: null,
         })),
       ],

@@ -23,6 +23,8 @@ export interface PortfolioRow {
   areas: Record<"telemetry" | "service" | "infrastructure", string | null>;
   checks: { total: number; healthy: number; unknown: number };
   licence: {
+    // "customer": the customer allowance over all its data (ADR-0025); "index": an optional index allowance.
+    scope: "customer" | "index";
     index: string;
     approvedMib: number;
     usedMib: number | null;
@@ -30,6 +32,9 @@ export interface PortfolioRow {
     condition: string;
     evaluatedAt: string | null;
   } | null;
+  /** Open problems by the server's one definition. Absent from a server older than R15. */
+  problems?: { open: number; broken: number };
+  /** Raw open alarms (one problem can carry several). */
   issues: {
     open: number;
     broken: number;
@@ -84,10 +89,19 @@ const RANK: Record<string, number> = {
   healthy: 3,
 };
 export const rankOf = (r: PortfolioRow) => RANK[r.overall ?? ""] ?? 4;
+
+/**
+ * A customer's open count for lists and pickers: problems when the server sends them, else alarms, labelled as
+ * alarms so an older server's number is never shown as a problem count.
+ */
+export function openOf(r: PortfolioRow): { open: number; broken: number; word: "problem" | "alarm" } {
+  return r.problems ? { ...r.problems, word: "problem" } : { open: r.issues.open, broken: r.issues.broken, word: "alarm" };
+}
+
 export const worstFirst = (a: PortfolioRow, b: PortfolioRow) =>
   rankOf(a) - rankOf(b) ||
-  b.issues.broken - a.issues.broken ||
-  b.issues.open - a.issues.open ||
+  openOf(b).broken - openOf(a).broken ||
+  openOf(b).open - openOf(a).open ||
   a.name.localeCompare(b.name);
 
 // Typing in a field must never trigger a page shortcut.

@@ -1,0 +1,19 @@
+%% Purpose: how every change is recorded by itself and ends in one tamper-evident history.
+flowchart LR
+  w["Any write through the API"]
+  rec["Change recorder<br/>handler's own entry, or a generic one;<br/>failures too; secrets removed"]
+  aud[("audit_log<br/>append-only")]
+  subgraph other["Other sources"]
+    ct["CloudTrail events"]
+    rc["AWS configuration changes"]
+    wf["Workflow runs"]
+    cv["Change verification"]
+  end
+  ing["Worker, every minute:<br/>normalize, classify, find the customer"]
+  chain[("activity_events<br/>each row holds the hash of the one before")]
+  hist["Change history page<br/>before and after"]
+  mgr["Send to manager"]
+  ver["Verify: walk the chain"]
+  w --> rec --> aud --> ing
+  other --> ing --> chain --> hist --> mgr
+  chain --> ver

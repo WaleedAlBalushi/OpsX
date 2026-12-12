@@ -7,7 +7,7 @@ import {
   useState,
   type DragEvent,
 } from "react";
-import { useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { useSearchParams } from "react-router-dom";
 import {
   addEdge,
   Background,
@@ -16,39 +16,23 @@ import {
   MarkerType,
   MiniMap,
   ReactFlow,
-  ReactFlowProvider,
   useEdgesState,
   useNodesState,
   useReactFlow,
   type Connection,
   type Edge,
 } from "@xyflow/react";
-import {
-  Copy,
-  Play,
-  Plus,
-  Save,
-  Search,
-  Trash2,
-  Upload,
-  FlaskConical,
-  ScanSearch,
-} from "lucide-react";
+import { Play, Plus, Save, Search, Trash2, Upload, FlaskConical, ScanSearch } from "lucide-react";
 import { api } from "../api";
 import { useAuth } from "../auth";
-import { Topbar } from "../kit";
-import { STUDIO_TABS } from "./ServersAccess";
 import { ErrorNote, Loading, useLoad } from "../ui";
 import { sinceAgo } from "../console/ui";
 import { Tag } from "../console/deck";
 import {
   CLASS_WORD,
-  MODE_WORD,
   NodeView,
   RunDialog,
   RunsPanel,
-  RUN_WORD,
-  runTone,
   TargetEditor,
   type Catalog,
   type CatalogNode,
@@ -63,9 +47,9 @@ import {
 } from "./WorkflowParts";
 
 // Workflow Studio: build a workflow visually, choose its targets, save, test and run it, and read the real results.
-// Owner APIs: /api/workflows, /api/workflows/catalog, /api/workflow-runs. Design: docs/WORKFLOW_STUDIO_DESIGN.md.
+// Owner APIs: /api/workflows, /api/workflows/catalog, /api/workflow-runs. Design: docs/automation/workflow-studio.md.
 
-interface ListItem {
+export interface ListItem {
   id: string;
   name: string;
   description: string;
@@ -122,271 +106,6 @@ function useRole() {
   };
 }
 
-export function WorkflowStudio() {
-  const { id } = useParams();
-  const list = useLoad(() => api.get<ListItem[]>("/workflows"));
-  const catalog = useLoad(() => api.get<Catalog>("/workflows/catalog"));
-  return (
-    <>
-      <Topbar
-        tabs={STUDIO_TABS("workflows")}
-        crumbs={[
-          "Workflow Studio",
-          ...(id
-            ? [list.data?.find((w) => w.id === id)?.name ?? "Workflow"]
-            : []),
-        ]}
-      />
-      <ErrorNote error={list.error ?? catalog.error} />
-      {(!list.data || !catalog.data) && !list.error && <Loading />}
-      {list.data && catalog.data && (
-        <div className="wf-studio">
-          <Library
-            items={list.data}
-            reload={list.reload}
-            activeId={id ?? null}
-          />
-          {id ? (
-            <ReactFlowProvider>
-              <Editor
-                key={id}
-                id={id}
-                catalog={catalog.data}
-                onSaved={list.reload}
-              />
-            </ReactFlowProvider>
-          ) : (
-            <Welcome count={list.data.length} catalog={catalog.data} />
-          )}
-        </div>
-      )}
-    </>
-  );
-}
-
-function Welcome({ count, catalog }: { count: number; catalog: Catalog }) {
-  const byCat = catalog.nodes.reduce<Record<string, number>>(
-    (a, n) => ({ ...a, [n.category]: (a[n.category] ?? 0) + 1 }),
-    {},
-  );
-  return (
-    <section className="wf-welcome">
-      <h1>Workflow Studio</h1>
-      <p className="dk-sentence">
-        Build your own workflows from nodes: pick targets, read Splunk, AWS and
-        OpsX evidence, decide with conditions, and record results.
-        {count
-          ? " Open a workflow on the left, or create a new one."
-          : " Create your first workflow on the left."}
-      </p>
-      <div className="dk-tiles">
-        {Object.entries(byCat).map(([c, n]) => (
-          <span key={c} className="dk-tile">
-            {c}
-            <b>
-              {n} node{n === 1 ? "" : "s"}
-            </b>
-          </span>
-        ))}
-      </div>
-      <ul className="dk-lines">
-        <li>
-          <Tag tone="ok">Diagnostic</Tag>
-          <span>
-            Reads systems through their existing OpsX connection: Splunk
-            searches (checked by Splunk's own parser), AWS, health reports.
-          </span>
-        </li>
-        <li>
-          <Tag tone="info">Internal</Tag>
-          <span>
-            Acts only inside OpsX: findings, results, notifications on
-            configured channels.
-          </span>
-        </li>
-        <li>
-          <Tag tone="unk">Change</Tag>
-          <span>Changing customer systems is switched off (ADR-0009).</span>
-        </li>
-      </ul>
-      {!catalog.enabled && (
-        <p className="dk-note" style={{ color: "var(--bad)" }}>
-          Custom workflows are switched off by an admin.
-        </p>
-      )}
-    </section>
-  );
-}
-
-function Library({
-  items,
-  reload,
-  activeId,
-}: {
-  items: ListItem[];
-  reload: () => void;
-  activeId: string | null;
-}) {
-  const nav = useNavigate();
-  const { canEdit, canPublish } = useRole();
-  const [text, setText] = useState("");
-  const [status, setStatus] = useState("all");
-  const [err, setErr] = useState<unknown>(null);
-  const shown = items
-    .filter((w) => status === "all" || w.status === status)
-    .filter(
-      (w) =>
-        !text ||
-        `${w.name} ${w.description} ${w.folder}`
-          .toLowerCase()
-          .includes(text.toLowerCase()),
-    );
-  const folders = [...new Set(shown.map((w) => w.folder || "No folder"))];
-  const create = async () => {
-    try {
-      const r = await api.post<{ id: string }>("/workflows", {
-        name: "Untitled workflow",
-      });
-      reload();
-      nav(`/workflows/${r.id}`);
-    } catch (e) {
-      setErr(e);
-    }
-  };
-  const act = async (w: ListItem, what: "duplicate" | "delete") => {
-    setErr(null);
-    try {
-      if (what === "delete") {
-        if (
-          !window.confirm(
-            `Delete "${w.name}"? Its runs stay in the history until retention removes them.`,
-          )
-        )
-          return;
-        await api.del(`/workflows/${w.id}`);
-        if (activeId === w.id) nav("/workflows");
-      } else {
-        const r = await api.post<{ id: string }>(
-          `/workflows/${w.id}/duplicate`,
-        );
-        nav(`/workflows/${r.id}`);
-      }
-      reload();
-    } catch (e) {
-      setErr(e);
-    }
-  };
-  return (
-    <aside className="wf-lib">
-      <div className="wf-lib-head">
-        <strong>Workflows</strong>
-        {canEdit && (
-          <button
-            type="button"
-            className="btn btn-sm btn-primary"
-            onClick={create}
-          >
-            <Plus size={14} /> Create
-          </button>
-        )}
-      </div>
-      <label className="wf-search">
-        <Search size={14} aria-hidden="true" />
-        <input
-          aria-label="Search workflows"
-          placeholder="Search"
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-        />
-      </label>
-      <span className="dk-toggle" role="group" aria-label="Status">
-        {(["all", "active", "draft", "disabled"] as const).map((s) => (
-          <button
-            key={s}
-            type="button"
-            aria-pressed={status === s}
-            onClick={() => setStatus(s)}
-          >
-            {s === "all" ? "All" : STATUS_WORD[s]}
-          </button>
-        ))}
-      </span>
-      <ErrorNote error={err} />
-      {folders.map((f) => (
-        <div key={f} className="wf-folder">
-          <span className="dk-label">{f}</span>
-          {shown
-            .filter((w) => (w.folder || "No folder") === f)
-            .map((w) => (
-              <div
-                key={w.id}
-                className={`wf-item${activeId === w.id ? " on" : ""}`}
-              >
-                <button
-                  type="button"
-                  className="wf-item-main"
-                  onClick={() => nav(`/workflows/${w.id}`)}
-                >
-                  <span className="wf-item-top">
-                    <strong>{w.name}</strong>
-                    <Tag tone={statusTone(w.status)}>
-                      {STATUS_WORD[w.status]}
-                    </Tag>
-                  </span>
-                  {w.description && (
-                    <span className="dk-note wf-clamp">{w.description}</span>
-                  )}
-                  <span className="dk-note">
-                    {w.published_version
-                      ? `v${w.published_version}`
-                      : "not published"}{" "}
-                    · {w.nodes} nodes · {w.runs} run{w.runs === 1 ? "" : "s"}
-                  </span>
-                  {w.last_run && (
-                    <span className="wf-item-last">
-                      <Tag tone={runTone(w.last_run.status)}>
-                        {RUN_WORD[w.last_run.status] ?? w.last_run.status}
-                      </Tag>
-                      <span className="dk-note">
-                        {MODE_WORD[w.last_run.mode]}{" "}
-                        {sinceAgo(w.last_run.queued_at)}
-                      </span>
-                    </span>
-                  )}
-                </button>
-                <span className="wf-item-act">
-                  {canEdit && (
-                    <button
-                      type="button"
-                      className="btn btn-sm"
-                      title="Duplicate"
-                      aria-label={`Duplicate ${w.name}`}
-                      onClick={() => act(w, "duplicate")}
-                    >
-                      <Copy size={13} />
-                    </button>
-                  )}
-                  {canPublish && (
-                    <button
-                      type="button"
-                      className="btn btn-sm"
-                      title="Delete"
-                      aria-label={`Delete ${w.name}`}
-                      onClick={() => act(w, "delete")}
-                    >
-                      <Trash2 size={13} />
-                    </button>
-                  )}
-                </span>
-              </div>
-            ))}
-        </div>
-      ))}
-      {items.length === 0 && <p className="dk-note">No workflow yet.</p>}
-    </aside>
-  );
-}
-
 // Layered layout: column = longest path from the trigger, row = order within the column. Used for nodes without a
 // saved position and by "Tidy layout".
 function layered(
@@ -434,7 +153,7 @@ function toFlow(def: Definition, catalog: Catalog) {
   return { nodes, edges };
 }
 
-function Editor({
+export function Editor({
   id,
   catalog,
   onSaved,

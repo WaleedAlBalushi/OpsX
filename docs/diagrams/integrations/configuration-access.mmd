@@ -1,0 +1,22 @@
+%% Purpose: reading a Splunk configuration file safely, then changing it only with approval.
+sequenceDiagram
+  autonumber
+  actor E as Engineer
+  participant A as OpsX API
+  participant R as Reader on the server
+  participant O as Operator
+  participant P as Apply step on the server
+  E->>A: open etc/apps/x/local/inputs.conf
+  A->>A: path rules, role on this Splunk
+  A->>R: read (as the Splunk user)
+  R->>R: real path inside the allowed folders? secrets masked
+  R-->>A: content, SHA-256
+  A-->>E: file, effective settings from btool, meaning from .spec
+  opt a change, where editing is switched on
+    E->>A: draft, refused if it holds a secret
+    A->>A: lint, diff, risk, approval
+    O->>P: stage, then apply if the SHA-256 is still the approved one
+    P->>P: backup, atomic write, btool check
+    O->>R: read back and compare
+    O-->>E: succeeded, failed or unknown
+  end

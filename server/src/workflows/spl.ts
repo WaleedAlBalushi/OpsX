@@ -1,7 +1,7 @@
 import { requestJson } from "../connectors/http";
 import type { SplunkTarget } from "../connectors/splunk";
 
-// Safe execution of custom Splunk searches (docs/WORKFLOW_STUDIO_DESIGN.md §8.1). Text checks are never trusted on
+// Safe execution of custom Splunk searches (docs/automation/workflow-studio.md). Text checks are never trusted on
 // their own: Splunk parses the search, OpsX checks the commands Splunk saw against an allow-list, at every subsearch
 // level. The read-only role and Splunk-side quotas remain the hard boundary; OpsX adds window, count and time limits.
 

@@ -1,0 +1,23 @@
+%% Purpose: signing in, the lock, and what the browser holds afterwards.
+sequenceDiagram
+  autonumber
+  actor P as Person
+  participant A as API /auth
+  participant D as Database
+  P->>A: POST /auth/login username, password
+  A->>D: find the user (lower case)
+  alt unknown username
+    A->>A: verify against a dummy hash, so the time is the same
+    A-->>P: 401 Username or password is wrong
+  else locked
+    A-->>P: 401 Account locked, try again after 15 minutes
+  else wrong password
+    A->>D: failed_attempts + 1, atomically
+    Note over A,D: the 5th failure sets locked_until = now + 15 min
+    A-->>P: 401 Username or password is wrong
+  else right password
+    A->>D: reset the counter, only if nothing locked it meanwhile
+    A->>D: store SHA-256 of a random 32-byte token, 8 h
+    A-->>P: cookie opsx_session: HttpOnly, SameSite=Strict
+    Note over P,A: a temporary password allows only choosing a new one
+  end

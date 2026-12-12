@@ -1,0 +1,25 @@
+%% Purpose: why the backend is five processes: each can stop or be slow without the others noticing.
+flowchart LR
+  q[("PostgreSQL<br/>rows are the queue")]
+  api["api<br/>writes requests"]
+  worker["worker<br/>loop, one round at a time"]
+  coll["aws-collector<br/>claims due reads"]
+  run["workflow-runner<br/>claims queued runs"]
+  op["operator<br/>claims approved operations<br/>and connection steps"]
+  api -->|"operations, workflow_runs, recovery_jobs, aws_refresh_requests, enrollments"| q
+  q --> worker
+  q --> coll
+  q --> run
+  q --> op
+  worker -->|"results, issues, situations"| q
+  coll -->|"resources, coverage, cost"| q
+  run -->|"steps, findings"| q
+  op -->|"steps, read-back, outcome"| q
+  note1["If it stops: pages say results are old"]
+  note2["If it stops: AWS pages say the collector isn't running"]
+  note3["If it stops: nothing changes anywhere;<br/>an interrupted operation is only read back"]
+  worker -.- note1
+  coll -.- note2
+  op -.- note3
+  classDef n fill:#fff8e6,stroke:#e0b54a
+  class note1,note2,note3 n

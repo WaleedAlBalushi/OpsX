@@ -50,8 +50,11 @@ export interface Member {
   notGreen?: string[];
   // Reporting check only: Late (needs a check), not yet Not reporting.
   late?: boolean;
-  // A Splunk server issue about its search scheduler (R2), not its health report.
+  // A Splunk server issue about its search scheduler, not its health report.
   scheduler?: boolean;
+  // An OpsX alarm on AWS facts (issue key "aws:…": status check, CloudWatch alarm, finding, unreadable check, budget).
+  // It has no baseline kind either, but it is not a Splunk health report: its cause and impact are worded for AWS.
+  aws?: boolean;
 }
 
 export interface Node extends Member {
@@ -131,7 +134,7 @@ export function linkBetween(a: Node, b: Node): string | null {
   if (!together) return null;
   if (!a.connectionId || a.connectionId !== b.connectionId) return null;
   const [up, down] = rank(a.level) <= rank(b.level) ? [a, b] : [b, a];
-  // Scheduled searches (R2) link only to each other and to the same Splunk's scheduler: a search not running does
+  // Scheduled searches link only to each other and to the same Splunk's scheduler: a search not running does
   // not stop data, and missing data is not why a search is skipped.
   // A search with its own clear cause (disabled, deleted, unscheduled, slower schedule, its own error) is not
   // explained by anything shared; only skipped or silently stopped searches can share the scheduler as a cause.
@@ -435,7 +438,9 @@ function potentialOf(
 ): Analysis["potential"] {
   const indexes = new Set(members.map((m) => m.index).filter(Boolean));
   const telemetry = items.filter((i) => i.kind.startsWith("telemetry_"));
-  const pick = root.scheduler
+  // An AWS alarm reaches no Splunk source by any link OpsX holds: listing "every source this Splunk indexes" would
+  // invent a dependency.
+  const pick = root.scheduler || root.aws
     ? { list: [], why: "" }
     : level === "server"
       ? {
@@ -600,6 +605,16 @@ export function explainCause(input: {
       };
     }
     case "server":
+      // R17 (25 Nov): an AWS budget was explained as "a health warning reported by the Splunk server".
+      if (root.aws)
+        return {
+          cause: "a condition AWS reports on the account (a budget, an alarm, a status check or a finding), not a Splunk or data-path problem",
+          evidence: [root.explanation],
+          unknown: [
+            "What changed in AWS to cause it: the AWS pages show the resources, their recent changes and the cost.",
+            "Whether any customer's monitoring is affected. Nothing links this alarm to a Splunk server or a source.",
+          ],
+        };
       if (root.scheduler)
         return {
           cause: `the search scheduler on ${splunk} is overloaded or stopped`,
@@ -679,10 +694,11 @@ export function explainCause(input: {
           ? [`Checked, nothing found: ${ruledNow.join(" · ")}.`]
           : [];
         return {
+          // The cause stays one readable line: the first log types and how many more (the full list is in the evidence).
           cause:
             lt.hosts.length === 1
-              ? `${lt.hosts[0]} stopped sending ${lt.types.join(", ")} while it still reports — why is not known yet`
-              : `${lt.types.join(", ")} stopped on ${plural(lt.hosts.length, "host")} at the same time — a shared problem is likely, where is not known yet`,
+              ? `${lt.hosts[0]} stopped sending ${someOf(lt.types)} while it still reports — why is not known yet`
+              : `${someOf(lt.types)} stopped on ${plural(lt.hosts.length, "host")} at the same time — a shared problem is likely, where is not known yet`,
           evidence: [
             lt.hosts.length === 1
               ? members.length === 1
@@ -849,11 +865,11 @@ export function analyse(input: {
   };
 }
 
-// --- Slack -----------------------------------------------------------------------------------
+// --- Notifications ---------------------------------------------------------------------------
 
 export type SituationEvent = "opened" | "worse";
 
-// Tell Slack once when a situation opens, again only when it gets worse (Broken, or a cause higher up), and when
+// Notify once when a situation opens, again only when it gets worse (Broken, or a cause higher up), and when
 // it is resolved (correlate.ts, at closing).
 // Every member is a reporting (silence) check that is only Late, not yet Not reporting.
 export const isLateOnly = (members: Node[]) =>
@@ -864,7 +880,7 @@ export const isLateOnly = (members: Node[]) =>
       !!m.kind &&
       SOURCE_KINDS.includes(m.kind) &&
       m.level === "source" &&
-      // A missing log type is Degraded too (partial reporting): only its Late state stays off Slack.
+      // A missing log type is Degraded too (partial reporting): only its Late state isn't notified.
       (m.kind !== LOGTYPE || m.late === true),
   );
 
@@ -874,7 +890,7 @@ export function eventFor(s: {
   notifiedCondition: string | null;
   level: Level;
   condition: string;
-  // Only sources that are Late (needs a check): shown on screen, Slack hears only when they stop reporting.
+  // Only sources that are Late (needs a check): shown on screen, notified only when they stop reporting.
   lateOnly?: boolean;
 }): SituationEvent | null {
   if (s.lateOnly) return null;
@@ -885,4 +901,10 @@ export function eventFor(s: {
     rank(s.level) < rank(s.notifiedLevel as Level);
   const broke = s.condition === "broken" && s.notifiedCondition !== "broken";
   return higher || broke ? "worse" : null;
+}
+
+/** "a, b, c and 19 more": a list kept to one readable line. Up to `n` items are named; three or fewer are all named. */
+export function someOf(items: string[], n = 3): string {
+  if (items.length <= n) return items.join(", ");
+  return `${items.slice(0, n).join(", ")} and ${items.length - n} more`;
 }

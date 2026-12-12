@@ -1,0 +1,19 @@
+%% Purpose: the life of one expectation. An approved row is never edited; a change is a new version.
+stateDiagram-v2
+  direction LR
+  state "Discovered fact" as fact
+  state "Proposed" as proposed
+  state "Approved, version n" as approved
+  state "Ignored" as ignored
+  state "Superseded" as old
+  state "Not watched" as off
+  [*] --> fact: discovery
+  fact --> proposed: a rule turns it into an expectation
+  proposed --> approved: SOC lead or admin approves
+  proposed --> ignored: ignored
+  ignored --> proposed: only if the value changes
+  approved --> proposed: discovery finds another value (version n + 1)
+  approved --> old: the new version is approved
+  approved --> off: engineer, with a reason
+  off --> approved: level set again
+  old --> [*]

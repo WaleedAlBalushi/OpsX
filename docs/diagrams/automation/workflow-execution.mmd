@@ -1,0 +1,20 @@
+%% Purpose: how the workflow runner executes a published version.
+flowchart TB
+  trig["A person runs it<br/>(or a test run of the draft)"]
+  run["workflow_runs row<br/>a copy of the version and limits"]
+  claim["Runner claims it<br/>heartbeat; resumes after a restart"]
+  next{"Next node<br/>by the graph"}
+  diag["Diagnostic: Splunk, AWS read,<br/>allowed command, HTTP read"]
+  inter["Internal: targets, problems, sources,<br/>stored AWS data, finding, email"]
+  logic["Logic: condition, loop, filter,<br/>transform, Code in a sandbox"]
+  appr["Approval: waits for another person"]
+  tgt["Per target, at most 10 at once"]
+  fin["Summary, steps with input and output,<br/>kept 90 days"]
+  no["Nodes that change systems<br/>are refused by the registry"]
+  trig --> run --> claim --> next
+  next --> diag --> tgt --> next
+  next --> inter --> next
+  next --> logic --> next
+  next --> appr --> next
+  next -->|"end, limit or cancel"| fin
+  no -.- next

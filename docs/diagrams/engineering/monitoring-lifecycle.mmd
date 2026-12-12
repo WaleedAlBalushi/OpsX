@@ -1,0 +1,14 @@
+%% Purpose: the loop OpsX runs for every expectation, from learning to verified recovery.
+flowchart LR
+  learn["Learn<br/>discovery, every 6 h"]
+  approve["Approve<br/>a person decides"]
+  watch["Watch<br/>checks, every 1 to 5 min"]
+  explain["Explain<br/>problem, investigation, situation"]
+  fix["Fix<br/>outside OpsX, or as an<br/>approved operation"]
+  verify["Verify<br/>3 healthy checks in a row"]
+  learn --> approve --> watch
+  watch -->|"Healthy"| watch
+  watch -->|"anything else"| explain --> fix --> verify
+  verify -->|"recovered"| watch
+  verify -->|"not healthy again"| explain
+  learn -.->|"new facts become new proposals"| approve

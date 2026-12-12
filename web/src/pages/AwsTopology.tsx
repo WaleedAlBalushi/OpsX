@@ -411,6 +411,8 @@ function Diagram({
   });
   const [open, setOpen] = useState<string | null>(null);
   const [edge, setEdge] = useState<TEdge | null>(null);
+  // Hover a resource: its discovered relationships stay lit (and flow), everything else fades back.
+  const [hot, setHot] = useState<string | null>(null);
   const viewKey = `${view}:${region || "all"}`;
   const [saved, setSaved] = useState<Record<string, [number, number]>>(
     data.layouts[viewKey] ?? {},
@@ -527,6 +529,23 @@ function Diagram({
         };
       });
   }, [data.edges, layout, layers, view]);
+  const near = useMemo(() => {
+    if (!hot) return null;
+    const ids = new Set([hot]);
+    for (const e of edges) if (e.source === hot || e.target === hot) ids.add(e.source).add(e.target);
+    return ids.size > 1 ? ids : null;
+  }, [hot, edges]);
+  const shownNodes = near
+    ? nodes.map((n) => (n.type === "awsgroup" ? n : { ...n, className: near.has(n.id) ? "aws-n-on" : "aws-n-off" }))
+    : nodes;
+  const shownEdges = near
+    ? edges.map((e) =>
+        e.source === hot || e.target === hot
+          ? // Lit, not animated: these are configuration relationships, not measured traffic.
+            { ...e, className: `${e.className ?? ""} aws-e-on`, zIndex: 3 }
+          : { ...e, className: `${e.className ?? ""} aws-e-off` },
+      )
+    : edges;
   const { fitView } = useReactFlow();
   const saveTimer = useMemo(() => ({ t: 0 as number | undefined }), []);
   const persist = (next: Record<string, [number, number]>) => {
@@ -599,6 +618,11 @@ function Diagram({
           </button>
         </form>
         {view === "architecture" ? (
+          // One "Layers" menu instead of a row of checkboxes (redesign: the map starts higher).
+          <details className="aws-layer-menu">
+            <summary className="btn btn-sm">
+              Layers · {(["route", "lb", "connectivity", "inferred"] as const).filter((k) => layers[k]).length} on
+            </summary>
           <span className="aws-layers">
             {(
               [
@@ -624,6 +648,7 @@ function Diagram({
               collected)
             </label>
           </span>
+          </details>
         ) : (
           <span className="aws-layers">
             <label>
@@ -671,12 +696,8 @@ function Diagram({
                 ? "Read in full"
                 : "Not read yet"}
         </Tag>
-        <span>
-          {oldest
-            ? `Diagram as of ${sinceAgo(oldest)} (oldest part). `
-            : "Some parts have never been read. "}
-          Updates by itself: network and compute are re-read every 15 minutes.
-          AWS changes can take a few minutes to appear; this isn't real time.
+        <span title="Updates by itself: network and compute are re-read every 15 minutes. AWS changes can take a few minutes to appear; this isn't real time.">
+          {oldest ? `As of ${sinceAgo(oldest)} (oldest part)` : "Some parts never read"}
           {gaps.length > 0 && (
             <>
               {" "}
@@ -709,10 +730,13 @@ function Diagram({
           aria-label="AWS architecture diagram"
         >
           <ReactFlow
-            nodes={nodes}
-            edges={edges}
+            nodes={shownNodes}
+            edges={shownEdges}
             nodeTypes={nodeTypes}
             onNodesChange={onNodesChange}
+            onNodeMouseEnter={(_, n) => n.type !== "awsgroup" && setHot(n.id)}
+            onNodeMouseLeave={() => setHot(null)}
+            onNodeDragStart={() => setHot(null)}
             onNodeDragStop={(_, n) => {
               const next = {
                 ...saved,

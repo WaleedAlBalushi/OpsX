@@ -1,7 +1,7 @@
 import { listTargets, TARGET_TYPES, type TargetType } from "../targets";
 import type { NodeContext, NodeType, TargetRef } from "../types";
 
-// Targets & loops (docs/WORKFLOW_STUDIO_UNIVERSAL_ACTIONS.md, U1). Select targets reads OpsX's own inventory; For each
+// Targets & loops (docs/automation/workflow-studio.md, U1). Select targets reads OpsX's own inventory; For each
 // and Collect are run by the engine itself (engine.ts), these definitions give the editor its palette and forms.
 
 const text = (v: unknown) =>

@@ -1,23 +1,10 @@
-import {
-  BadRequestException,
-  Body,
-  Controller,
-  Delete,
-  Get,
-  NotFoundException,
-  Param,
-  Post,
-  Query,
-  Req,
-  Res,
-} from "@nestjs/common";
+import { BadRequestException, Body, Controller, Get, NotFoundException, Param, Post, Query, Req, Res } from "@nestjs/common";
 import { randomUUID } from "node:crypto";
 import type { Response } from "express";
 import { audit, clientIp } from "../audit";
 import { Roles, type AuthedRequest } from "../auth/guard";
 import { one, query } from "../db";
 import { text, uuid } from "../validate";
-import { accounts, scopeRegions } from "../aws/inventory";
 import { REGION } from "./types";
 import { STACK_NAME } from "./actions-stack";
 import {
@@ -26,14 +13,7 @@ import {
   diffTemplates,
   type Row,
 } from "./templates";
-import {
-  PROVIDERS,
-  assess,
-  clonePlan,
-  readiness,
-  type CloneStep,
-  type Provider,
-} from "./planning";
+import { PROVIDERS, assess, clonePlan, type CloneStep, type Provider } from "./planning";
 
 // Templates & Migration and Backup & Recovery (Cloud Operations Phases 3–5). Everything here reads or plans; every
 // step that changes AWS is an operation (/api/aws/operations) with its own preview, policy, approval and audit.
@@ -56,11 +36,13 @@ const TEMPLATE_LIST = `SELECT DISTINCT ON (t.id) t.id, t.version, t.name, t.note
 @Controller("aws/templates")
 @Roles("engineer", "soc_lead", "admin")
 export class TemplatesController {
+  // The infrastructure templates made from discovered VPCs.
   @Get()
   list() {
     return query(`${TEMPLATE_LIST} ORDER BY t.id, t.version DESC`);
   }
 
+  // The discovered VPCs a template can be made from.
   @Get("vpcs")
   vpcs(@Query("accountRef") accountRef: string) {
     return query(
@@ -144,6 +126,7 @@ export class TemplatesController {
     };
   }
 
+  // The current values a template's parameters need in a Region.
   @Get("resolve")
   async resolve(
     @Query("accountRef") accountRef: string,
@@ -161,6 +144,7 @@ export class TemplatesController {
     return { row: r?.id ?? null };
   }
 
+  // How each resource type could move to another Region or provider. An assessment, not a migration.
   @Get("portability")
   async portability(
     @Query("accountRef") accountRef: string,
@@ -192,6 +176,7 @@ export class TemplatesController {
 
   // ---- Clone plans ----
 
+  // The plans to copy an environment to another Region or account.
   @Get("clone-plans")
   clonePlans() {
     return query(
@@ -202,6 +187,7 @@ export class TemplatesController {
     );
   }
 
+  // Make a clone plan: operations, checks and manual steps in order.
   @Post("clone-plans")
   async createClonePlan(@Body() b: B, @Req() req: AuthedRequest) {
     const templateId = uuid(String(b?.templateId ?? ""));
@@ -277,6 +263,7 @@ export class TemplatesController {
     return row;
   }
 
+  // One clone plan with the state of each step.
   @Get("clone-plans/:id")
   async clonePlanDetail(@Param("id") id: string) {
     const c = await one<{
@@ -346,6 +333,7 @@ export class TemplatesController {
     return { ok: true };
   }
 
+  // A template version as a CloudFormation file.
   @Get(":id/:version/download")
   async download(
     @Param("id") id: string,
@@ -366,6 +354,7 @@ export class TemplatesController {
     res.end(JSON.stringify(t.body, null, 2));
   }
 
+  // A template's versions.
   @Get(":id")
   async versions(@Param("id") id: string) {
     const v = await query(
@@ -377,6 +366,7 @@ export class TemplatesController {
     return v;
   }
 
+  // One version of a template, with what it can't recreate.
   @Get(":id/:version")
   async version(@Param("id") id: string, @Param("version") version: string) {
     const t = await one<{ body: Record<string, unknown> }>(
@@ -389,284 +379,5 @@ export class TemplatesController {
       [id, Number(version) - 1],
     );
     return { ...t, diff: prev ? diffTemplates(prev.body, t.body) : null };
-  }
-}
-
-// ---------------------------------------------------------------- Backup & Recovery
-
-@Controller("aws/recovery")
-@Roles("engineer", "soc_lead", "admin")
-export class RecoveryController {
-  // Per volume and instance: newest completed snapshot / OpsX image, and the newest restore test. "Backed up" and
-  // "recovery verified" are separate answers.
-  @Get("backups")
-  async backups(@Query("accountRef") accountRef: string | undefined) {
-    const acc = accountRef ? uuid(accountRef) : null;
-    const volumes = await query(
-      `SELECT v.id AS row, v.account_id AS account_ref, v.resource_id, v.name, v.region, v.state, v.config->'attachments' AS attachments,
-         s.resource_id AS last_snapshot, s.id AS snapshot_row, s.config->>'startTime' AS last_at,
-         (SELECT count(*)::int FROM aws_resources x WHERE x.account_id = v.account_id AND x.type = 'ebs_snapshot' AND x.gone_at IS NULL AND x.config->>'volumeId' = v.resource_id) AS snapshots,
-         rt.at AS tested_at, rt.ok AS tested_ok, rt.snapshot_id AS tested_snapshot
-       FROM aws_resources v
-       LEFT JOIN LATERAL (SELECT * FROM aws_resources x WHERE x.account_id = v.account_id AND x.type = 'ebs_snapshot' AND x.gone_at IS NULL
-         AND x.state = 'completed' AND x.config->>'volumeId' = v.resource_id ORDER BY x.config->>'startTime' DESC LIMIT 1) s ON true
-       LEFT JOIN LATERAL (SELECT t.* FROM restore_tests t JOIN aws_resources x ON x.account_id = t.account_ref AND x.resource_id = t.snapshot_id
-         AND x.type = 'ebs_snapshot' WHERE x.config->>'volumeId' = v.resource_id ORDER BY t.at DESC LIMIT 1) rt ON true
-       WHERE v.type = 'ebs_volume' AND v.gone_at IS NULL AND ($1::uuid IS NULL OR v.account_id = $1)
-       ORDER BY s.config->>'startTime' NULLS FIRST, v.name`,
-      [acc],
-    );
-    const instances = await query(
-      `SELECT i.id AS row, i.account_id AS account_ref, i.resource_id, i.name, i.region, i.state, i.config->'volumes' AS volumes,
-         img.resource_id AS last_image, img.config->>'created' AS image_at
-       FROM aws_resources i
-       LEFT JOIN LATERAL (SELECT * FROM aws_resources x WHERE x.account_id = i.account_id AND x.type = 'ami' AND x.gone_at IS NULL
-         AND x.region = i.region AND x.tags->>'opsx:source-instance' = i.resource_id ORDER BY x.config->>'created' DESC LIMIT 1) img ON true
-       WHERE i.type = 'ec2_instance' AND i.gone_at IS NULL AND ($1::uuid IS NULL OR i.account_id = $1) ORDER BY i.name`,
-      [acc],
-    );
-    const plans = await one<{ n: number }>(
-      "SELECT count(*)::int AS n FROM aws_resources WHERE type LIKE 'backup%' AND gone_at IS NULL AND ($1::uuid IS NULL OR account_id = $1)",
-      [acc],
-    );
-    return { volumes, instances, aws_backup_resources: plans?.n ?? 0 };
-  }
-
-  @Get("restore-tests")
-  restoreTests() {
-    return query(
-      `SELECT t.*, o.number, a.account_id AS aws_account FROM restore_tests t LEFT JOIN operations o ON o.id = t.operation_id
-       JOIN aws_accounts a ON a.id = t.account_ref ORDER BY t.at DESC LIMIT 200`,
-    );
-  }
-
-  @Get("plans")
-  plans() {
-    return query(
-      `SELECT p.id, p.name, p.region, p.dr_region, p.rpo_minutes, p.rto_minutes, p.stack_name, a.account_id AS aws_account,
-         cardinality(p.instances) AS instances, cardinality(p.volumes) AS volumes, p.created_at,
-         (SELECT max(finished_at) FROM recovery_drills d WHERE d.plan_id = p.id) AS last_drill
-       FROM recovery_plans p JOIN aws_accounts a ON a.id = p.account_ref ORDER BY p.name`,
-    );
-  }
-
-  @Post("plans")
-  async createPlan(@Body() b: B, @Req() req: AuthedRequest) {
-    const accountRef = uuid(String(b?.accountRef ?? ""));
-    const name = text(b, "name", { max: 120 })!;
-    const region = String(b?.region ?? "");
-    const dr = String(b?.drRegion ?? "");
-    const rpo = Number(b?.rpoMinutes);
-    const rto = Number(b?.rtoMinutes);
-    const stack = String(b?.stackName ?? "");
-    if (!REGION.test(region) || !REGION.test(dr) || region === dr)
-      throw new BadRequestException("Give two different Regions.");
-    if (
-      !Number.isInteger(rpo) ||
-      rpo <= 0 ||
-      !Number.isInteger(rto) ||
-      rto <= 0
-    )
-      throw new BadRequestException("RPO and RTO are whole minutes above 0.");
-    if (!STACK_NAME.test(stack))
-      throw new BadRequestException(
-        "Stack names start with opsx- (letters, digits, -).",
-      );
-    const ids = (k: string, re: RegExp) => {
-      const v = Array.isArray(b?.[k]) ? (b![k] as unknown[]).map(String) : [];
-      if (v.length > 50 || v.some((x) => !re.test(x)))
-        throw new BadRequestException(`Invalid ${k}.`);
-      return v;
-    };
-    const instances = ids("instances", /^i-[0-9a-f]{8,17}$/);
-    const volumes = ids("volumes", /^vol-[0-9a-f]{8,17}$/);
-    const templateId = b?.templateId ? uuid(String(b.templateId)) : null;
-    const version = templateId ? Number(b?.templateVersion) : null;
-    const row = await one<{ id: string }>(
-      `INSERT INTO recovery_plans (name, account_ref, region, dr_region, rpo_minutes, rto_minutes, template_id, template_version, instances, volumes, stack_name, created_by)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING id`,
-      [
-        name,
-        accountRef,
-        region,
-        dr,
-        rpo,
-        rto,
-        templateId,
-        version,
-        instances,
-        volumes,
-        stack,
-        req.auth.user.id,
-      ],
-    );
-    await audit(
-      req.auth.user,
-      "recovery_plan.created",
-      { type: "recovery_plan", id: row!.id },
-      {
-        name,
-        region,
-        dr,
-        rpo,
-        rto,
-        instances: instances.length,
-        volumes: volumes.length,
-      },
-      clientIp(req),
-    );
-    return row;
-  }
-
-  @Get("plans/:id")
-  async plan(@Param("id") id: string) {
-    const p = await one<{
-      id: string;
-      account_ref: string;
-      region: string;
-      dr_region: string;
-      rpo_minutes: number;
-      rto_minutes: number;
-      template_id: string | null;
-      template_version: number | null;
-      instances: string[];
-      volumes: string[];
-      stack_name: string;
-    }>(
-      "SELECT p.*, a.account_id AS aws_account FROM recovery_plans p JOIN aws_accounts a ON a.id = p.account_ref WHERE p.id = $1",
-      [uuid(id)],
-    );
-    if (!p) throw new NotFoundException();
-    const [acc] = await accounts(p.account_ref);
-    const drInScope = !!acc && scopeRegions(acc).includes(p.dr_region);
-    const volumeCopies: Record<string, string | null> = {};
-    for (const v of p.volumes)
-      volumeCopies[v] =
-        (
-          await one<{ at: string | null }>(
-            `SELECT max(src.config->>'startTime') AS at FROM aws_resources dr JOIN aws_resources src ON src.account_id = dr.account_id
-             AND src.type = 'ebs_snapshot' AND src.resource_id = dr.tags->>'opsx:source-snapshot'
-           WHERE dr.account_id = $1 AND dr.region = $2 AND dr.type = 'ebs_snapshot' AND dr.state = 'completed' AND dr.gone_at IS NULL AND src.config->>'volumeId' = $3`,
-            [p.account_ref, p.dr_region, v],
-          )
-        )?.at ?? null;
-    const instanceImages: Record<string, string | null> = {};
-    for (const i of p.instances)
-      instanceImages[i] =
-        (
-          await one<{ at: string | null }>(
-            `SELECT max(src.config->>'created') AS at FROM aws_resources dr JOIN aws_resources src ON src.account_id = dr.account_id AND src.type = 'ami'
-             AND src.region = $4 AND src.tags->>'opsx:operation' = dr.tags->>'opsx:operation'
-           WHERE dr.account_id = $1 AND dr.region = $2 AND dr.type = 'ami' AND dr.state = 'available' AND dr.gone_at IS NULL AND dr.tags->>'opsx:source-instance' = $3`,
-            [p.account_ref, p.dr_region, i, p.region],
-          )
-        )?.at ?? null;
-    const conn = await one<{
-      enabled: boolean;
-      doctor: { status?: string } | null;
-    }>(
-      "SELECT enabled, doctor FROM aws_change_connections WHERE account_ref = $1 AND tier = 'build'",
-      [p.account_ref],
-    );
-    const drills = await query<{
-      kind: string;
-      result: string;
-      started_at: string;
-      finished_at: string;
-      data_point: string | null;
-    }>(
-      `SELECT d.id, d.kind, d.result, d.started_at::text, d.finished_at::text, d.data_point::text, d.notes, d.operations, u.name AS recorded_by, d.recorded_at
-       FROM recovery_drills d LEFT JOIN users u ON u.id = d.recorded_by WHERE d.plan_id = $1 ORDER BY d.started_at DESC`,
-      [p.id],
-    );
-    const ready = readiness({
-      plan: { ...p, has_template: !!p.template_id },
-      drInScope,
-      volumeCopies,
-      instanceImages,
-      connection: !conn
-        ? "missing"
-        : !conn.enabled
-          ? "disabled"
-          : !conn.doctor
-            ? "untested"
-            : conn.doctor.status === "fail"
-              ? "failed"
-              : "ok",
-      drills,
-      now: Date.now(),
-    });
-    return { ...p, readiness: ready, drills };
-  }
-
-  // A person records a drill or failover after doing it: the times are measured, never estimated.
-  @Post("plans/:id/drills")
-  async recordDrill(
-    @Param("id") id: string,
-    @Body() b: B,
-    @Req() req: AuthedRequest,
-  ) {
-    const kind = String(b?.kind ?? "");
-    const result = String(b?.result ?? "");
-    if (!["drill", "failover", "failback"].includes(kind))
-      throw new BadRequestException("Kind is drill, failover or failback.");
-    if (!["succeeded", "partial", "failed"].includes(result))
-      throw new BadRequestException("Result is succeeded, partial or failed.");
-    const t = (k: string, optional = false) => {
-      const v = b?.[k];
-      if (optional && (v === undefined || v === null || v === "")) return null;
-      if (typeof v !== "string" || Number.isNaN(Date.parse(v)))
-        throw new BadRequestException(`${k} is a date and time.`);
-      return new Date(v).toISOString();
-    };
-    const started = t("startedAt")!;
-    const finished = t("finishedAt")!;
-    if (finished < started)
-      throw new BadRequestException("It can't finish before it started.");
-    const ops = Array.isArray(b?.operations)
-      ? (b!.operations as unknown[]).map((x) => uuid(String(x)))
-      : [];
-    const r = await one<{ id: string }>(
-      `INSERT INTO recovery_drills (plan_id, kind, started_at, finished_at, result, data_point, notes, operations, recorded_by)
-       SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9 WHERE EXISTS (SELECT 1 FROM recovery_plans WHERE id = $1) RETURNING id`,
-      [
-        uuid(id),
-        kind,
-        started,
-        finished,
-        result,
-        t("dataPoint", true),
-        text(b, "notes", { optional: true, max: 4000 }),
-        ops,
-        req.auth.user.id,
-      ],
-    );
-    if (!r) throw new NotFoundException();
-    await audit(
-      req.auth.user,
-      "recovery_plan.drill_recorded",
-      { type: "recovery_plan", id },
-      { kind, result, started, finished },
-      clientIp(req),
-    );
-    return r;
-  }
-
-  @Delete("plans/:id")
-  @Roles("soc_lead", "admin")
-  async removePlan(@Param("id") id: string, @Req() req: AuthedRequest) {
-    const r = await one<{ name: string }>(
-      "DELETE FROM recovery_plans WHERE id = $1 RETURNING name",
-      [uuid(id)],
-    );
-    if (!r) throw new NotFoundException();
-    await audit(
-      req.auth.user,
-      "recovery_plan.deleted",
-      { type: "recovery_plan", id },
-      { name: r.name },
-      clientIp(req),
-    );
-    return { ok: true };
   }
 }

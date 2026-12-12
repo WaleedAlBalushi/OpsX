@@ -5,11 +5,12 @@ import { Segmented } from "../kit";
 import { ErrorNote, useLoad } from "../ui";
 import { Tag } from "../console/deck";
 import { fmt } from "./ChangeShared";
+import { Explain } from "../app/explain";
 
-// Approval & Notifications (Change Management C7): who decides, who is told, which mailbox sends, a preview of the
+// Approval & Notifications: who decides, who is told, which mailbox sends, a preview of the
 // exact emails, and what each send returned. Notified people only read the request; approving stays with OpsX
-// SOC leads and admins signed in with MFA. API: /api/changes/channels/senders, PUT /api/changes/:id/recipients,
-// POST /api/changes/:id/send/preview|now|slack, GET /api/changes/:id/messages.
+// SOC leads and admins signed in to OpsX. API: /api/changes/channels/senders, PUT /api/changes/:id/recipients,
+// POST /api/changes/:id/send/preview|now, GET /api/changes/:id/messages.
 
 export interface Sender {
   key: string;
@@ -229,11 +230,7 @@ export function EmailPreview({
             src={`/api/changes/${changeId}/send/preview.html?kind=${tab}&t=${stamp}`}
           />
           {tab === "approval" && (
-            <p className="muted small">
-              In the real email each button carries a single-use link for this
-              approver only; it opens OpsX, where they sign in with MFA and
-              confirm.
-            </p>
+            <p className="muted small"><Explain>{"In the real email each button carries a single-use link for this approver only; it opens OpsX, where they sign in and confirm."}</Explain></p>
           )}
         </>
       )}
@@ -314,15 +311,12 @@ export function DeliveryLog({
           ))}
         </tbody>
       </table>
-      <p className="muted small">
-        “Accepted” means the mail service took the email; OpsX can't see the
-        recipient's inbox. Bounces arrive in the sender's mailbox.
-      </p>
+      <p className="muted small"><Explain>{"\u201cAccepted\u201d means the mail service took the email; OpsX can't see the recipient's inbox. Bounces arrive in the sender's mailbox."}</Explain></p>
     </div>
   );
 }
 
-// On a submitted request: recipients (editable while it waits), preview, send, Slack, and the delivery log.
+// On a submitted request: recipients (editable while it waits), preview, send, and the delivery log.
 export function ApprovalNotifications({
   c,
   canSend,
@@ -342,11 +336,6 @@ export function ApprovalNotifications({
     api.get<{ approvers: Approver[] }>("/changes/assets"),
   );
   const approvers = assets.data?.approvers ?? [];
-  const slack = useLoad(() =>
-    api.get<{ slack: Array<{ id: string; name: string }> }>(
-      "/changes/channels/status",
-    ),
-  );
   const [r, setR] = useState<Recipients>({
     approverId: c.approver_id ?? "",
     notifyTo: c.notify_to.join(", "),
@@ -356,7 +345,6 @@ export function ApprovalNotifications({
   const [edit, setEdit] = useState(false);
   const [preview, setPreview] = useState<Preview | null>(null);
   const [stamp, setStamp] = useState(0);
-  const [slackId, setSlackId] = useState("");
   const [msg, setMsg] = useState<string | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
@@ -385,11 +373,7 @@ export function ApprovalNotifications({
       <div className="section-head">
         <div>
           <h2>Approval & notifications</h2>
-          <p className="muted small">
-            The request waits in Pending approvals either way. Emails bring
-            people to it; only an OpsX SOC lead or admin, signed in with MFA,
-            can decide.
-          </p>
+          <p className="muted small"><Explain>{"The request waits in Pending approvals either way. Emails bring people to it; only an OpsX SOC lead or admin, signed in to OpsX, can decide."}</Explain></p>
         </div>
       </div>
       {canSend && waiting && edit ? (
@@ -476,37 +460,6 @@ export function ApprovalNotifications({
           >
             Send now
           </button>
-          {(slack.data?.slack.length ?? 0) > 0 && (
-            <>
-              <select
-                aria-label="Slack connection"
-                value={slackId}
-                onChange={(e) => setSlackId(e.target.value)}
-              >
-                <option value="">Post to Slack…</option>
-                {slack.data!.slack.map((k) => (
-                  <option key={k.id} value={k.id}>
-                    {k.name}
-                  </option>
-                ))}
-              </select>
-              <button
-                type="button"
-                className="btn btn-sm"
-                disabled={busy || !slackId}
-                onClick={() =>
-                  run(async () => {
-                    await api.post(`/changes/${c.id}/send/slack`, {
-                      connectionId: slackId,
-                    });
-                    return "Posted to Slack.";
-                  })
-                }
-              >
-                Post
-              </button>
-            </>
-          )}
         </div>
       )}
       {msg && <p className="small">{msg}</p>}

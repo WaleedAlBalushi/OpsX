@@ -1,0 +1,26 @@
+%% Purpose: the worker's loop: what runs each round and how often. One failing job never stops the others.
+flowchart TB
+  start(["Round starts<br/>30 s after the last one ended"])
+  subgraph every["Every round"]
+    hb["heartbeat, expired sessions"]
+    sit["situations: correlate, notify"]
+  end
+  subgraph fast["About every minute"]
+    sil["silence checks<br/>Critical and High sources"]
+    chg["change verification"]
+    act["activity log copy"]
+  end
+  subgraph five["Every 5 minutes"]
+    chk["all other checks"]
+    awsc["AWS conditions"]
+    health["Splunk health, resources,<br/>forwarders, scheduler"]
+    blind["blind periods searched again"]
+  end
+  subgraph slow["Slower"]
+    disc["discovery, every 6 h<br/>skips a Splunk that isn't answering"]
+    daily["daily: retention, monthly KPIs"]
+  end
+  rec["recovery tick, every 10 s:<br/>jobs, schedules, upkeep"]
+  done(["worker_cycles row:<br/>duration and failed jobs"])
+  start --> hb --> chk --> sil --> awsc --> health --> sit --> disc --> blind --> daily --> chg --> act --> rec --> done
+  done -.-> start

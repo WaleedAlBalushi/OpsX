@@ -1,0 +1,20 @@
+%% Purpose: how AWS resources are read and kept true.
+flowchart TB
+  plan["Scheduler: which collector is due,<br/>per account and Region"]
+  run["Collector: Describe, List, Get metadata<br/>pages limited"]
+  r{"Answer?"}
+  full["Complete listing"]
+  part["Partial listing"]
+  fail["Denied, throttled, not enabled"]
+  store["Upsert resources and links;<br/>compare with the last read by hash"]
+  gone["Absent from a complete listing:<br/>marked gone, removed after 30 days"]
+  cov["Coverage row: what is known,<br/>what isn't, which permission is missing"]
+  trail["CloudTrail, every 5 min:<br/>asks for an early read of what changed"]
+  first["The first read is the baseline:<br/>it records no change"]
+  plan --> run --> r
+  r -->|"all pages"| full --> store --> gone
+  r -->|"some"| part --> store
+  r -->|"none"| fail --> cov
+  store --> cov
+  trail -.-> plan
+  store -.- first

@@ -2,8 +2,8 @@ import { api } from "../api";
 import { ErrorNote, Loading, PageHead, useLoad } from "../ui";
 import { useInScope } from "../scope";
 import { Visibility } from "../console/Visibility";
-import { TELEMETRY_TABS } from "./Telemetry";
-import { LimitBar, Progress, StateBadge, Topbar, Verdict } from "../kit";
+import { LimitBar, StateBadge, Verdict } from "../kit";
+import { Explain } from "../app/explain";
 
 // Monitoring coverage. Primary question: "What can we verify right now?"
 // Condition and evidence are two separate answers. Owner API: GET /api/coverage.
@@ -66,7 +66,6 @@ export function Coverage() {
     data?.totals.cells ? Math.round((n / data.totals.cells) * 100) : 0;
   return (
     <>
-      <Topbar crumbs={["Telemetry", "Coverage"]} tabs={TELEMETRY_TABS} />
       <Visibility />
       <PageHead
         title="Technical monitoring coverage"
@@ -163,10 +162,7 @@ export function Coverage() {
               </tbody>
             </table>
           </section>
-          <p className="muted small">
-            A last Healthy reading with stale evidence shows "Unknown · Stale" —
-            history is never shown as current health.
-          </p>
+          <p className="muted small"><Explain>{"A last Healthy reading with stale evidence shows \"Unknown \u00b7 Stale\" \u2014 history is never shown as current health."}</Explain></p>
         </>
       )}
     </>

@@ -9,8 +9,11 @@ import {
   type Ec2Port,
   type InstanceLive,
 } from "./catalog";
-import { decide, type PolicyContext, type PolicyRule } from "./policy";
+import { ALWAYS_APPROVE, decide, type PolicyContext, type PolicyRule } from "./policy";
 import { refused, runOperation, type Deps, type OpRow } from "./run";
+import { SPLUNK_ACTION, type SplunkActionId } from "./splunk-control";
+import { isMacroAction, MACRO_ACTION } from "../search-studio/splunk-macro";
+import { CONFIG_ACTION, isConfigAction } from "../splunk-config/change";
 
 const rule = (p: Partial<PolicyRule>): PolicyRule => ({
   id: "r",
@@ -38,6 +41,11 @@ const ctx = (p: Partial<PolicyContext> = {}): PolicyContext => ({
 });
 
 describe("operation policy", () => {
+  it("a rule for one resource covers that resource and nothing else", () => {
+    const r = [rule({ effect: "approve", resource_id: "splunk-1", resource_type: "splunk_service" })];
+    expect(decide(r, ctx({ resource_type: "splunk_service", resource_id: "splunk-1", action: "splunk.start" })).decision).toBe("approve");
+    for (const other of ["splunk-2", undefined]) expect(decide(r, ctx({ resource_type: "splunk_service", resource_id: other, action: "splunk.start" })).decision).toBe("deny");
+  });
   it("denies by default and for viewers", () => {
     expect(decide([], ctx()).decision).toBe("deny");
     expect(
@@ -69,6 +77,27 @@ describe("operation policy", () => {
         .decision,
     ).toBe("allow");
     expect(decide([rule({ account_ref: "x" })], ctx()).decision).toBe("deny");
+  });
+  it("tag changes always need an approver, even at low risk under an allow rule (Q7)", () => {
+    const d = decide([rule({})], ctx({ action: "ec2.tags", risk: "low" }));
+    expect(d).toMatchObject({ decision: "approve", approvals: 1 });
+    expect(d.reason).toMatch(/Tag changes always need an approver/);
+    // A deny still wins, and other low-risk actions keep their rule.
+    expect(decide([rule({ effect: "deny", actions: ["ec2.tags"] })], ctx({ action: "ec2.tags" })).decision).toBe("deny");
+    expect(decide([rule({})], ctx({ action: "ec2.start", risk: "low" })).decision).toBe("allow");
+  });
+  it("every always-approve action exists in the catalog (a rename can't drop the rule)", () => {
+    // AWS actions are in the catalog; Splunk service actions (ADR-0011) in SPLUNK_ACTION; macro changes (ADR-0012) in MACRO_ACTION.
+    for (const id of Object.keys(ALWAYS_APPROVE)) expect(ACTION.has(id) || SPLUNK_ACTION.has(id as SplunkActionId) || isMacroAction(id) || isConfigAction(id)).toBe(true);
+    for (const id of MACRO_ACTION.keys()) expect(ALWAYS_APPROVE[id]).toBeTruthy();
+    for (const id of CONFIG_ACTION.keys()) expect(ALWAYS_APPROVE[id]).toBeTruthy();
+  });
+  it("stop and reboot always need an approver too (Q8)", () => {
+    for (const action of ["ec2.stop", "ec2.reboot"]) {
+      const d = decide([rule({})], ctx({ action, risk: "medium" }));
+      expect(d).toMatchObject({ decision: "approve", approvals: 1 });
+      expect(d.reason).toMatch(/always needs an approver/);
+    }
   });
   it("high risk needs one approver and critical two, whatever the rules say", () => {
     expect(decide([rule({})], ctx({ risk: "high" }))).toMatchObject({

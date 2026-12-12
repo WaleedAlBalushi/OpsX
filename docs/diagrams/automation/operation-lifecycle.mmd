@@ -1,0 +1,23 @@
+%% Purpose: the states of one operation (AWS or Splunk).
+stateDiagram-v2
+  state "Waiting for approval" as wait
+  state "Queued" as queued
+  state "Prechecking" as pre
+  state "Executing" as exec
+  state "Verifying" as ver
+  state "Succeeded" as ok
+  state "Failed" as failed
+  state "Unknown" as unknown
+  state "Rejected, cancelled or expired" as ended
+  [*] --> wait: policy or risk needs a person
+  [*] --> queued: policy allows it directly
+  wait --> queued: enough approvals
+  wait --> ended: rejected, cancelled, too old
+  queued --> pre: operator claims it
+  pre --> failed: state changed, policy or set-up no longer fits
+  pre --> exec: everything still true
+  exec --> ver: request accepted
+  exec --> failed: refused: nothing happened
+  ver --> ok: expected state read back
+  ver --> failed: clearly didn't happen
+  ver --> unknown: can't be told

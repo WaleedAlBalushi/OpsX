@@ -1,19 +1,6 @@
 import { Tag, type DeckTone } from "../console/deck";
 
-// Change Management shared parts (docs/CHANGE_MANAGEMENT_PLAN.md): tabs, types, status words and the lifecycle track.
-
-export const CHANGE_TABS = (
-  on: "new" | "pending" | "scheduled" | "history" | null,
-) => [
-  { label: "New change request", to: "/changes/new", active: on === "new" },
-  { label: "Pending approvals", to: "/changes", active: on === "pending" },
-  {
-    label: "Approved & scheduled",
-    to: "/changes/scheduled",
-    active: on === "scheduled",
-  },
-  { label: "Change history", to: "/changes/history", active: on === "history" },
-];
+// Change Management shared parts (docs/automation/change-management.md): tabs, types, status words and the lifecycle track.
 
 export type Status =
   | "draft"

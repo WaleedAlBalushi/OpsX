@@ -1,6 +1,6 @@
 ---
 name: opsx-connector
-description: Use when adding or changing an OpsX connector or integration (Splunk, AWS CloudWatch/SSM, Sentinel, Slack, email, Push API, OpenTelemetry) — its client, queries, credentials, Connection Doctor checks or tests. Not for UI-only changes.
+description: Use when adding or changing an OpsX connector or integration (Splunk, AWS, SSH/SSM, email, HTTP APIs, a new SIEM or cloud) — its client, queries, credentials, Connection Doctor checks or tests. Not for UI-only changes.
 ---
 
 # OpsX connector
@@ -16,17 +16,17 @@ A connector reads evidence from another system and maps it to OpsX's normalized 
 6. **Normalize at the edge.** Vendor field names stop inside the connector; the rest of OpsX sees the normalized model.
 
 ## Connection Doctor
-Every connector implements the same 6 checks, used by both the UI and `opsxctl connector test`:
+Every connector implements the same 6 checks, used by the UI:
 DNS → Network (port) → TLS (validity, expiry) → Login → Permission (each required capability) → Test query.
 Each failed check returns a plain-English fix hint.
 
 ## Tests
-- Record real responses once (lab) into `test/fixtures/<connector>/` with secrets and customer data removed.
+- Record real responses once (lab) into `server/test/fixtures/<connector>/` with secrets and customer data removed.
 - Test: success, empty result, auth failure, permission denied, timeout, malformed response.
 - No fixtures in the product database.
 
 ## Done when
-- [ ] Permissions documented in `docs/runbooks/<connector>-setup.md`
+- [ ] Permissions documented in `docs/integrations/<connector>.md`
 - [ ] Timeouts + typed errors + Connection Doctor implemented
 - [ ] Fixture tests pass
 - [ ] `security-review` run on the change

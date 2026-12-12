@@ -49,7 +49,7 @@ import {
   paged,
 } from "./types";
 
-// Stage C services (docs/AWS_ACCOUNT_INTELLIGENCE_PLAN.md §12): containers, DynamoDB, EFS, Backup, Route 53,
+// Stage C services (docs/integrations/aws.md): containers, DynamoDB, EFS, Backup, Route 53,
 // CloudFront and API Gateway. Metadata only: no table items, file contents, DNS records, API definitions or
 // secrets are read. Links come only from fields AWS returns (subnets, security groups, target groups, VPCs); a
 // CloudFront origin is linked to a bucket or load balancer only when its domain names that exact resource, and is

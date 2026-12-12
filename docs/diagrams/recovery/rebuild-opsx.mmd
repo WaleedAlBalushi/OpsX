@@ -1,0 +1,13 @@
+%% Purpose: rebuilding OpsX itself from the bucket when its server is gone.
+flowchart TB
+  a["Bucket + a recovery private key"]
+  b["escrow: opsx-self.age and<br/>opsx-master-key.age"]
+  c["restic restore opsx-self:<br/>database dump, ENVIRONMENT.md"]
+  d["New server: clone the repository<br/>at the release tag"]
+  e["deploy/.env with the recovered<br/>master key"]
+  f["pg_restore into an empty database"]
+  g["opsxctl start: migrations, health"]
+  h["Connections: stored credentials open again;<br/>a new instance role must be trusted"]
+  a --> b --> c --> f
+  b --> e
+  d --> e --> f --> g --> h

@@ -1,3 +1,4 @@
+// Password hashing with scrypt, the password rules and temporary passwords.
 import { randomBytes, scrypt, timingSafeEqual } from "crypto";
 
 const N = 16384,

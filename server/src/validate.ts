@@ -1,3 +1,4 @@
+// Reads and checks request fields. A bad value becomes a 400 that names the field.
 import { BadRequestException } from "@nestjs/common";
 
 type Body = Record<string, unknown> | undefined;
@@ -64,6 +65,21 @@ export function uuid(value: string): string {
   )
     throw new BadRequestException("Invalid id.");
   return value;
+}
+
+/** Sign-in name: stored in lower case, 3–32 characters. Same rule as the database (users_username_format). */
+export function username(body: Body, key = "username"): string {
+  const value = req(body, key, 64).toLowerCase();
+  if (!/^[a-z0-9][a-z0-9._-]{2,31}$/.test(value))
+    throw new BadRequestException(
+      "A username is 3–32 characters: letters, digits, dot, dash or underscore, starting with a letter or digit.",
+    );
+  return value;
+}
+
+/** An email that may be left out (null). */
+export function optionalEmail(body: Body, key = "email"): string | null {
+  return text(body, key, { optional: true, max: 254 }) ? email(body, key) : null;
 }
 
 export function email(body: Body, key = "email"): string {

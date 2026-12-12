@@ -1,0 +1,18 @@
+%% Purpose: how open problems become one situation with a probable cause.
+flowchart TB
+  i["All open problems"]
+  t{"Started within 30 min<br/>of each other?"}
+  p{"On the same path: same Splunk,<br/>forwarder, host or index?<br/>Never across customers"}
+  g["One situation"]
+  alone["Its own situation"]
+  order["Probable cause = the highest link:<br/>1 OpsX access<br/>2 Splunk server<br/>3 forwarder<br/>4 source (whole index before one host)<br/>5 volume and quality"]
+  eff["Everything below it<br/>is an effect"]
+  add["Added facts: what is affected, what was ruled out,<br/>changes in the 2 h before, seen before"]
+  person["A person may split or merge;<br/>the worker never undoes it"]
+  note["Notify once: when it opens,<br/>gets worse, or is resolved"]
+  i --> t
+  t -->|"no"| alone
+  t -->|"yes"| p
+  p -->|"no"| alone
+  p -->|"yes"| g --> order --> eff --> add --> note
+  person -.-> g

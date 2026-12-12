@@ -1,10 +1,4 @@
-import {
-  Controller,
-  Get,
-  NotFoundException,
-  Param,
-  Query,
-} from "@nestjs/common";
+import { Controller, Get, NotFoundException, Param } from "@nestjs/common";
 import { STALE_MINUTES } from "./states";
 import { one, query } from "../db";
 import { uuid } from "../validate";
@@ -105,45 +99,9 @@ function groupCell(items: Latest[], noun: string): Cell {
   };
 }
 
-// Forwarders seen by the customer's Splunk (metrics.log), or an honest "not monitored" row when none are seen.
-async function forwarderComponents(connectionIds: string[]) {
-  const rows = connectionIds.length
-    ? await query<{
-        name: string;
-        forwarders: Array<{ name: string; last: string }> | null;
-      }>(
-        `SELECT k.name, f.value->'forwarders' AS forwarders FROM discovered_facts f JOIN connections k ON k.id = f.connection_id
-         WHERE f.connection_id = ANY($1) AND f.kind = 'host_metrics'`,
-        [connectionIds],
-      )
-    : [];
-  const list = rows.flatMap((r) =>
-    (r.forwarders ?? []).map((f) => ({ ...f, splunk: r.name })),
-  );
-  if (!list.length)
-    return [
-      {
-        component: "Forwarders / transport",
-        requirement: "—",
-        owner: "SOC Engineering",
-        dependsOn: "—",
-        how: "not monitored · none seen",
-      },
-    ];
-  return list.map((f) => ({
-    component: `Forwarder ${f.name}`,
-    requirement: "connected · seen ≤ 15 min",
-    owner: "SOC Engineering",
-    dependsOn: f.splunk,
-    how:
-      Date.now() - new Date(f.last).getTime() < STALE_MINUTES * 60_000
-        ? "confirmed · metrics.log"
-        : `assumed · last seen ${ago(f.last)}`,
-  }));
-}
-
 @Controller()
 export class ServiceController {
+  // What OpsX can verify per customer: every expected item with its monitoring state and evidence.
   @Get("coverage")
   async coverage() {
     const customers = await query<{ id: string; name: string; status: string }>(
@@ -229,7 +187,9 @@ export class ServiceController {
         area: "Service",
         cell: (c) => {
           const a = latest.filter(
-            (l) => l.customer_id === c.id && l.kind === "ingestion_allowance",
+            (l) =>
+              l.customer_id === c.id &&
+              (l.kind === "ingestion_allowance" || l.kind === "customer_allowance"),
           );
           if (!a.length)
             return {
@@ -506,6 +466,11 @@ export class ServiceController {
          (SELECT count(*) FROM assurance_results WHERE customer_id = $1 AND evaluated_at > NOW() - interval '7 days')::int AS total`,
       [c.id],
     );
+    const allowance = await one<{ value: number }>(
+      `SELECT expected_value::float8 AS value FROM baseline_items
+       WHERE customer_id = $1 AND kind = 'customer_allowance' AND status = 'approved'`,
+      [c.id],
+    );
     const doctor = conns.map((k) => ({
       ok: (k.last_test_result ?? []).filter((x) => x.state === "ok").length,
       of: (k.last_test_result ?? []).length,
@@ -552,6 +517,15 @@ export class ServiceController {
           ? `${counts.facts} sources found · ${counts.approved} approved · ${counts.proposed} waiting`
           : "not run yet",
       },
+      // ADR-0025: the contract's daily total. Shown in the pipeline but not required: some contracts have no cap.
+      {
+        name: "Ingestion allowance",
+        state: allowance ? "ok" : "warn",
+        detail: allowance
+          ? `${allowance.value >= 1024 ? `${Math.round((allowance.value / 1024) * 100) / 100} GiB` : `${allowance.value} MiB`} per day for the whole customer`
+          : "not set · the daily total from the contract",
+        action: "allowance",
+      },
       {
         name: "Shadow observation",
         state:
@@ -576,7 +550,10 @@ export class ServiceController {
             : "one click · alerts and notifications start",
       },
     ];
-    const ready = steps.slice(0, 6).every((x) => x.state === "ok");
+    const optional = ["Ingestion allowance", "Go live"];
+    const ready = steps
+      .filter((x) => !optional.includes(x.name))
+      .every((x) => x.state === "ok");
     return {
       customer: c,
       steps,

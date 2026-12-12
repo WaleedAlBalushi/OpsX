@@ -1,0 +1,24 @@
+%% Purpose: one action from the button to the audit entry.
+sequenceDiagram
+  autonumber
+  actor R as Requester
+  participant A as API
+  participant D as Database
+  actor P as Approver
+  participant O as Operator
+  participant T as Target (AWS or server)
+  R->>A: preview
+  A->>T: read the current state
+  A-->>R: changes, impact, risk, approvals needed
+  R->>A: request, with an idempotency key
+  A->>D: operation with the state hash
+  P->>A: approve (critical: with password, two people)
+  A->>D: approval, the trigger refuses the requester
+  O->>D: claim
+  O->>T: read again: same state hash?
+  O->>T: execute once, with the change role or fixed program
+  loop until seen or timed out
+    O->>T: read back
+  end
+  O->>D: outcome, every step, audit entry
+  D-->>R: Change history shows it, it can be sent to a manager

@@ -1,18 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { formatSituation, slackUrl } from "./notify";
+import { formatSituation } from "./notify";
 
-describe("slack notifications", () => {
-  it("accepts only https Slack webhook URLs", () => {
-    expect(slackUrl("https://hooks.slack.com/services/T0/B0/x")?.pathname).toBe(
-      "/services/T0/B0/x",
-    );
-    for (const bad of [
-      "http://hooks.slack.com/services/x",
-      "https://evil.example/services/x",
-      "not a url",
-    ])
-      expect(slackUrl(bad)).toBeNull();
-  });
+describe("situation notifications (email)", () => {
   it("one message per situation: root cause, effects, impact, ruled out, change", () => {
     expect(
       formatSituation("opened", {
@@ -35,7 +24,7 @@ describe("slack notifications", () => {
       }),
     ).toBe(
       [
-        ":red_circle: Broken — Aster Finance · Forwarder uf-01 lost · 2 related alarms",
+        "Broken — Aster Finance · Forwarder uf-01 lost · 2 related alarms",
         "Probable root cause: Forwarder connected · uf-01 (forwarder), first seen 09:41 UTC.",
         "Effects: Host keeps sending · h1 · Host keeps sending · h2",
         "Impact: 2 sources blind for 37 min (alarm since 09:51 UTC).",
@@ -51,7 +40,7 @@ describe("slack notifications", () => {
         members: 1,
         analysis: {},
       }),
-    ).toBe(":red_circle: Worse: Broken — Aster · t");
+    ).toBe("Worse: Broken — Aster · t");
     expect(
       formatSituation("resolved", {
         title: "t",
@@ -61,7 +50,7 @@ describe("slack notifications", () => {
         analysis: {},
       }),
     ).toBe(
-      ":large_green_circle: Resolved — Aster · t (all 3 alarms recovered, verified)",
+      "Resolved — Aster · t (all 3 alarms recovered, verified)",
     );
   });
 });

@@ -1,57 +1,43 @@
 import { knownLine } from "./assurance/known";
-import * as https from "https";
+import { mailConnection, sendMail } from "./assurance/change-mail";
 import { one, query } from "./db";
-import { open } from "./security/secretbox";
 import type { Analysis } from "./assurance/situations";
 
-// Situation notifications to Slack incoming webhooks (connection kind "slack", secret = the webhook URL).
-// Only for live customers and shared (SOC-owned) servers — onboarding and shadow customers are never alerted.
+// Notifications go by email only (no chat channel). The organization's email sender (Settings ›
+// Connections, the one change emails use) writes to every active SOC lead and admin with an address. Only for live
+// customers and shared (SOC-owned) servers — onboarding and shadow customers are never alerted. Each send is written
+// to notification_log (delivery status) without the message body's secrets: the text never carries any.
 
-// The webhook URL is a secret: only https://hooks.slack.com/... is accepted, and it is never logged.
-export function slackUrl(secret: string): URL | null {
-  try {
-    const u = new URL(secret.trim());
-    return u.protocol === "https:" && u.hostname === "hooks.slack.com"
-      ? u
-      : null;
-  } catch {
-    return null;
+const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
+
+/** Email `text` to the leads. Returns whether the sender accepted it; never throws. */
+export async function emailLeads(subject: string, text: string, kind: string, ref: string | null = null): Promise<boolean> {
+  const to = (
+    await query<{ email: string }>(
+      "SELECT email FROM users WHERE NOT disabled AND role IN ('soc_lead', 'admin') AND email IS NOT NULL AND email <> '' ORDER BY email",
+    )
+  ).map((r) => r.email).slice(0, 20);
+  const mail = await mailConnection().catch(() => null);
+  // No sender or nobody to tell: nothing is attempted (the Notifications page says so), nothing is logged.
+  if (!mail || !to.length) return false;
+  let ok = false;
+  let detail: string;
+  {
+    try {
+      detail = await sendMail(mail, { to, subject: subject.slice(0, 200), text, html: `<pre style="font:14px/1.5 system-ui,sans-serif;white-space:pre-wrap">${esc(text)}</pre>` });
+      ok = true;
+    } catch (e) {
+      detail = (e as Error).message.slice(0, 300);
+      console.error(`email notification failed: ${detail}`);
+    }
   }
+  await query(
+    "INSERT INTO notification_log (kind, ref, subject, recipients, ok, detail) VALUES ($1, $2, $3, $4, $5, $6)",
+    [kind, ref, subject.slice(0, 200), to.length, ok, detail],
+  ).catch(() => undefined);
+  return ok;
 }
 
-export function postSlack(
-  url: URL,
-  text: string,
-): Promise<{ ok: true } | { ok: false; detail: string }> {
-  return new Promise((resolve) => {
-    const req = https.request(
-      {
-        method: "POST",
-        hostname: url.hostname,
-        path: url.pathname,
-        headers: { "Content-Type": "application/json" },
-        timeout: 5000,
-      },
-      (res) => {
-        res.resume();
-        resolve(
-          res.statusCode === 200
-            ? { ok: true }
-            : { ok: false, detail: `HTTP ${res.statusCode}` },
-        );
-      },
-    );
-    req.on("timeout", () => req.destroy(new Error("timeout")));
-    req.on("error", (e) => resolve({ ok: false, detail: e.message }));
-    req.end(JSON.stringify({ text }));
-  });
-}
-
-const ICON: Record<string, string> = {
-  broken: ":red_circle:",
-  degraded: ":large_orange_circle:",
-  unknown: ":white_circle:",
-};
 
 // One message per situation: the probable root cause, what follows from it, what it harms, what was ruled out.
 export function formatSituation(
@@ -65,12 +51,12 @@ export function formatSituation(
   },
 ): string {
   if (event === "resolved")
-    return `:large_green_circle: Resolved — ${s.who} · ${s.title}${s.members > 1 ? ` (all ${s.members} alarms recovered, verified)` : ""}`;
+    return `Resolved — ${s.who} · ${s.title}${s.members > 1 ? ` (all ${s.members} alarms recovered, verified)` : ""}`;
   const state = s.condition.charAt(0).toUpperCase() + s.condition.slice(1);
   const a = s.analysis;
   const effects = (a.chain ?? []).slice(1);
   return [
-    `${ICON[s.condition] ?? ""} ${event === "worse" ? "Worse: " : ""}${state} — ${s.who} · ${s.title}`,
+    `${event === "worse" ? "Worse: " : ""}${state} — ${s.who} · ${s.title}`,
     ...(a.summary ? [a.summary] : []),
     ...(effects.length
       ? [
@@ -96,17 +82,12 @@ export function formatSituation(
   ].join("\n");
 }
 
-async function webhooks(): Promise<Array<{ name: string; url: URL }>> {
-  const rows = await query<{ name: string; ciphertext: string }>(
-    `SELECT k.name, s.ciphertext FROM connections k JOIN secrets s ON s.id = k.secret_id WHERE k.kind = 'slack'`,
-  );
-  return rows.flatMap((r) => {
-    const url = slackUrl(open(r.ciphertext));
-    return url ? [{ name: r.name, url }] : [];
-  });
+/** A plain notice to the leads by email (backup failures, for example). True when the sender took it. */
+export async function notifyText(text: string): Promise<boolean> {
+  return emailLeads(`[OpsX] ${text.split("\n")[0]!.slice(0, 150)}`, text, "backup.problem");
 }
 
-// Returns true when at least one webhook took the message. Onboarding and shadow customers are never alerted;
+// Returns true when the email sender took the message. Onboarding and shadow customers are never alerted;
 // maintenance on the customer or its server mutes it (evidence and situations are still recorded).
 export async function notifySituation(
   situationId: string,
@@ -145,8 +126,12 @@ export async function notifySituation(
     [s.customer_id, s.connection_id, situationId],
   );
   if (muted) return false;
-  const hooks = await webhooks();
-  if (!hooks.length) return false;
+  // A failed send is retried by the next correlation run; at most one attempt per situation and event every 15 min.
+  const recent = await one(
+    "SELECT 1 FROM notification_log WHERE ref = $1 AND kind = $2 AND at > NOW() - INTERVAL '15 minutes'",
+    [situationId, `situation.${event}`],
+  ).catch(() => null);
+  if (recent) return false;
   const text = formatSituation(event, {
     title: s.title,
     condition: s.condition,
@@ -158,11 +143,5 @@ export async function notifySituation(
     members: s.members,
     analysis: s.analysis,
   });
-  let sent = false;
-  for (const h of hooks) {
-    const r = await postSlack(h.url, text);
-    if (r.ok) sent = true;
-    else console.error(`slack notification via ${h.name} failed: ${r.detail}`);
-  }
-  return sent;
+  return emailLeads(`[OpsX] ${text.split("\n")[0]}`.slice(0, 200), text, `situation.${event}`, situationId);
 }

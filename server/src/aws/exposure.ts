@@ -5,8 +5,9 @@ import {
   type Row,
   type Unread,
 } from "./topology";
+import { guideFor, type Guide } from "./finding-guide";
 
-// B2 exposure and hygiene indicators (plan §8.2). Deterministic rules over what OpsX read from AWS. Each indicator
+// B2 exposure and hygiene indicators. Deterministic rules over what OpsX read from AWS. Each indicator
 // cites the exact configuration it comes from and says what it does NOT prove. No indicator claims effective access,
 // exploitation or traffic: "configured as reachable" needs public address + route + NACL + security group together,
 // and still says nothing about the host itself.
@@ -25,6 +26,7 @@ export interface Indicator {
   } | null;
   evidence: Array<{ source: string; detail: string }>;
   limits: string;
+  guide?: Guide;
 }
 
 const OPEN = (r: { cidrs?: string[]; ipv6?: string[] }) =>
@@ -480,8 +482,11 @@ export function indicators(
     low: 2,
     info: 3,
   };
-  return out.sort(
-    (a, b) =>
-      order[a.severity] - order[b.severity] || a.title.localeCompare(b.title),
-  );
+  // Plain words, class, response and the approved action that can help (stage C3, finding-guide.ts).
+  return out
+    .map((i) => ({ ...i, guide: guideFor(i) }))
+    .sort(
+      (a, b) =>
+        order[a.severity] - order[b.severity] || a.title.localeCompare(b.title),
+    );
 }

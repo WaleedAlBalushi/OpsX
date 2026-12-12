@@ -24,6 +24,7 @@ const LEAD = ["admin", "soc_lead"] as const;
 
 @Controller("integration-packages")
 export class IntegrationPackagesController {
+  // The API integration packages (allowed HTTP operations) with their state.
   @Get()
   async list() {
     return query(
@@ -53,6 +54,7 @@ export class IntegrationPackagesController {
         };
   }
 
+  // Import an integration package from its manifest; it waits for approval.
   @Post()
   @Roles("admin")
   async create(
@@ -84,6 +86,7 @@ export class IntegrationPackagesController {
     }
   }
 
+  // Approve a package. Nobody approves their own.
   @Post(":id/approve")
   @Roles(...LEAD)
   async approve(@Param("id") id: string, @Req() req: AuthedRequest) {
@@ -124,6 +127,7 @@ export class IntegrationPackagesController {
     return { ok: true };
   }
 
+  // Set who may use a package and whether each run needs an approval.
   @Post(":id/policy")
   @Roles(...LEAD)
   policy(
@@ -134,6 +138,7 @@ export class IntegrationPackagesController {
     return setPolicy("integration_packages", id, body, req);
   }
 
+  // Switch off a package.
   @Post(":id/disable")
   @Roles(...LEAD)
   async disable(@Param("id") id: string, @Req() req: AuthedRequest) {
@@ -152,6 +157,7 @@ export class IntegrationPackagesController {
     return { ok: true };
   }
 
+  // Remove a package that isn't approved.
   @Delete(":id")
   @Roles("admin")
   async remove(@Param("id") id: string, @Req() req: AuthedRequest) {

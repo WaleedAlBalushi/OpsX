@@ -51,6 +51,7 @@ function range(raw: unknown) {
 
 @Controller("logs/splunkd")
 export class LogsController {
+  // One Splunk's splunkd.log as patterns: new, rising, steady and known noise.
   @Get(":id")
   async summary(@Param("id") id: string, @Query("range") rawRange?: string) {
     const r = range(rawRange);
@@ -78,6 +79,9 @@ export class LogsController {
       return {
         ...base,
         error: `${read.patterns.kind.replace("_", " ")}: ${read.patterns.detail}`,
+        // the kind on its own, so the page says which of connection, sign-in, permission, slow search or
+        // missing data it was, and what to do.
+        errorKind: read.patterns.kind,
       };
     const now = new Date();
     const patterns = rankPatterns(

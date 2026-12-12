@@ -112,7 +112,7 @@ async function saveCheck(
   );
 }
 
-async function pinOf(serverId: string, connId: string): Promise<string | null> {
+export async function pinOf(serverId: string, connId: string): Promise<string | null> {
   return (
     (
       await one<{ host_key: string | null }>(

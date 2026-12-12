@@ -25,7 +25,9 @@ import { Condition, dayStart, overall } from "./checks";
 import { itemConnectionId, loadSplunkTarget } from "./discovery";
 import { concludeHealth, DATA_PATH } from "./playbooks";
 import { explainUsage } from "./investigate";
+import { OWNS_INDEX } from "./customer-resources";
 import { RECOVERY_NEEDED_SQL } from "./runner";
+import { problemSummary } from "./problems";
 
 // Data for charts and diagrams. Everything comes from stored results or a live read-only Splunk search;
 // a missing value stays null (drawn as a gap), never 0.
@@ -39,11 +41,11 @@ const TELEMETRY = [
   "telemetry_quality",
   "telemetry_forwarder",
 ];
-const SERVICE = ["ingestion_allowance", "index_retention"];
+const SERVICE = ["customer_allowance", "ingestion_allowance", "index_retention"];
 
 // Live Splunk reads for charts are cached briefly so a page refresh does not search again.
 const cache = new Map<string, { at: number; value: unknown }>();
-async function cached<T>(
+export async function cached<T>(
   key: string,
   ms: number,
   load: () => Promise<T>,
@@ -61,7 +63,7 @@ async function ownConnectionId(
 ): Promise<string | null> {
   const row = await one<{ id: string }>(
     `SELECT f.connection_id AS id FROM discovered_facts f JOIN connections k ON k.id = f.connection_id
-     WHERE f.kind IN ('index_activity', 'index_config') AND f.subject = $1 AND k.customer_id = $2
+     WHERE f.kind IN ('index_activity', 'index_config') AND f.subject = $1 AND ${OWNS_INDEX("$1", "$2")}
      ORDER BY f.observed_at DESC LIMIT 1`,
     [index, customerId],
   );
@@ -94,7 +96,7 @@ async function latestResults(): Promise<Latest[]> {
 }
 
 function data_note(i: Record<string, unknown>): string {
-  return i.kind === "ingestion_allowance"
+  return i.kind === "ingestion_allowance" || i.kind === "customer_allowance"
     ? "over its daily allowance"
     : i.kind
       ? "source checks failing"
@@ -439,6 +441,28 @@ export class ChartsController {
             [customer.id, name],
           )
         : [];
+    // Host only: what it is (host profile) and every log type discovery learned on it, with its evidence.
+    const profile =
+      type === "host"
+        ? ((
+            await one<{ value: Record<string, unknown>; observed_at: string; connection: string }>(
+              `SELECT f.value, f.observed_at, k.name AS connection FROM discovered_facts f JOIN connections k ON k.id = f.connection_id
+               WHERE k.customer_id = $1 AND f.kind = 'host_profile' AND f.subject = $2 ORDER BY f.observed_at DESC LIMIT 1`,
+              [customer.id, name],
+            )
+          ) ?? null)
+        : null;
+    const logTypes =
+      type === "host"
+        ? await query<{ subject: string; value: Record<string, unknown>; observed_at: string; connection: string }>(
+            `SELECT DISTINCT ON (f.subject) f.subject, f.value, f.observed_at, k.name AS connection
+             FROM discovered_facts f JOIN connections k ON k.id = f.connection_id
+             WHERE k.customer_id = $1 AND f.kind = 'logtype_pattern'
+               AND split_part(substring(f.subject from position('/' in f.subject) + 1), '|', 1) = $2
+             ORDER BY f.subject, f.observed_at DESC LIMIT 200`,
+            [customer.id, name],
+          )
+        : [];
     // Related sources: the other side of the host / index / sourcetype relationship, as OpsX's expectations record it.
     const indexes = [
       ...new Set(
@@ -497,6 +521,8 @@ export class ChartsController {
       proofs,
       deliverable: deliverable.map((d) => d.subject),
       seen,
+      profile,
+      logTypes,
       related,
       volume: chart,
     };
@@ -577,173 +603,6 @@ export class ChartsController {
     };
   }
 
-  // Overview: "What needs attention, and what proves it — and what proves it?"
-  // customerId narrows everything to one customer; shared servers and their issues stay in,
-  // because a shared server's problem affects that customer too.
-  @Get("control-tower")
-  async controlTower(
-    @Query("days") daysRaw?: string,
-    @Query("customerId") customerRaw?: string,
-  ) {
-    const days = [1, 7, 30].includes(Number(daysRaw)) ? Number(daysRaw) : 30;
-    const only = customerRaw ? uuid(customerRaw) : null;
-    const customers = await query<{
-      id: string;
-      name: string;
-      status: string;
-      timezone: string;
-    }>(
-      "SELECT id, name, status, timezone FROM customers WHERE $1::uuid IS NULL OR id = $1 ORDER BY lower(name)",
-      [only],
-    );
-    if (only && !customers.length) throw new NotFoundException();
-    const latest = (await latestResults()).filter(
-      (l) => !only || l.customer_id === only,
-    );
-    const health = await query<{
-      id: string;
-      name: string;
-      customer_id: string | null;
-      customer_name: string | null;
-      status: string;
-      condition: string | null;
-      explanation: string | null;
-      observed_at: string | null;
-    }>(
-      `SELECT k.id, k.name, k.customer_id, c.name AS customer_name, k.status,
-         CASE WHEN f.observed_at < NOW() - make_interval(mins => $1) THEN 'unknown' ELSE f.value->>'condition' END AS condition,
-         f.value->>'explanation' AS explanation, f.observed_at
-       FROM connections k LEFT JOIN customers c ON c.id = k.customer_id
-       LEFT JOIN discovered_facts f ON f.connection_id = k.id AND f.kind = 'health_report'
-       WHERE k.kind = 'splunk' AND ($2::uuid IS NULL OR k.customer_id = $2 OR k.customer_id IS NULL)
-       ORDER BY lower(k.name)`,
-      [STALE_MINUTES, only],
-    );
-    const slo = await query<{
-      customer_id: string;
-      healthy: number;
-      total: number;
-    }>(
-      `SELECT r.customer_id, count(*) FILTER (WHERE r.condition = 'healthy')::int AS healthy, count(*)::int AS total
-       FROM assurance_results r JOIN baseline_items b ON b.id = r.baseline_item_id
-       WHERE r.evaluated_at > NOW() - make_interval(days => $1) AND b.kind = ANY($2)
-         AND ($3::uuid IS NULL OR r.customer_id = $3)
-       GROUP BY r.customer_id`,
-      [days, TELEMETRY, only],
-    );
-    // Per bucket (hour for 24 h, day otherwise): share of telemetry results that were Healthy. No results → null.
-    const series = await query<{
-      bucket: string;
-      healthy: number;
-      total: number;
-    }>(
-      `SELECT date_trunc($3::text, r.evaluated_at) AS bucket,
-         count(*) FILTER (WHERE r.condition = 'healthy')::int AS healthy, count(*)::int AS total
-       FROM assurance_results r JOIN baseline_items b ON b.id = r.baseline_item_id
-       WHERE r.evaluated_at > NOW() - make_interval(days => $1) AND b.kind = ANY($2)
-         AND ($4::uuid IS NULL OR r.customer_id = $4)
-       GROUP BY 1 ORDER BY 1`,
-      [days, TELEMETRY, days === 1 ? "hour" : "day", only],
-    );
-    const issues = await query<{
-      customer_id: string | null;
-      condition: string;
-      n: number;
-    }>(
-      `SELECT customer_id, condition::text, count(*)::int AS n FROM issues
-       WHERE closed_at IS NULL AND ($1::uuid IS NULL OR customer_id = $1 OR customer_id IS NULL) GROUP BY 1, 2`,
-      [only],
-    );
-
-    const area = (customerId: string, kinds: string[]) => {
-      const c = latest
-        .filter((l) => l.customer_id === customerId && kinds.includes(l.kind))
-        .map((l) => l.condition);
-      return c.length ? overall(c) : null;
-    };
-    const rows = customers.map((c) => {
-      const infra = health
-        .filter((h) => h.customer_id === c.id)
-        .map((h) => (h.condition ?? "unknown") as Condition);
-      const s = slo.find((x) => x.customer_id === c.id);
-      return {
-        id: c.id,
-        name: c.name,
-        status: c.status,
-        telemetry: area(c.id, TELEMETRY),
-        service: area(c.id, SERVICE),
-        infrastructure: infra.length ? overall(infra) : null,
-        slo:
-          s && s.total ? Math.round((s.healthy / s.total) * 1000) / 10 : null,
-        sloResults: s?.total ?? 0,
-        openIssues: issues
-          .filter((i) => i.customer_id === c.id)
-          .reduce((n, i) => n + i.n, 0),
-      };
-    });
-    const checked = rows.filter(
-      (r) => r.telemetry || r.service || r.infrastructure,
-    );
-    const onPromise = checked.filter((r) =>
-      [r.telemetry, r.service, r.infrastructure].every(
-        (x) => x === null || x === "healthy",
-      ),
-    );
-    const all = slo.reduce(
-      (t, s) => ({ h: t.h + s.healthy, n: t.n + s.total }),
-      { h: 0, n: 0 },
-    );
-    // What changed: the latest problems opened and closed.
-    const recent = await query<{
-      id: string;
-      title: string;
-      condition: string;
-      at: string;
-      what: string;
-      customer: string | null;
-    }>(
-      `SELECT * FROM (
-         SELECT i.id, i.title, i.condition::text AS condition, i.opened_at AS at, 'opened' AS what, c.name AS customer
-         FROM issues i LEFT JOIN customers c ON c.id = i.customer_id
-         WHERE i.opened_at > NOW() - interval '24 hours' AND ($1::uuid IS NULL OR i.customer_id = $1 OR i.customer_id IS NULL)
-         UNION ALL
-         SELECT i.id, i.title, 'healthy', i.closed_at, 'recovered', c.name
-         FROM issues i LEFT JOIN customers c ON c.id = i.customer_id
-         WHERE i.closed_at > NOW() - interval '24 hours' AND ($1::uuid IS NULL OR i.customer_id = $1 OR i.customer_id IS NULL)
-       ) x ORDER BY at DESC LIMIT 8`,
-      [only],
-    );
-    return {
-      days,
-      recent,
-      kpis: {
-        onPromise: onPromise.length,
-        checkedCustomers: checked.length,
-        slo: all.n ? Math.round((all.h / all.n) * 1000) / 10 : null,
-        sloResults: all.n,
-        openIssues: issues.reduce((n, i) => n + i.n, 0),
-        brokenIssues: issues
-          .filter((i) => i.condition === "broken")
-          .reduce((n, i) => n + i.n, 0),
-        visibilityGaps: latest.filter((l) => l.condition === "unknown").length,
-        evaluated: latest.length,
-      },
-      customers: rows,
-      estate: health,
-      series: series.map((s) => ({
-        bucket: s.bucket,
-        percent: s.total ? Math.round((s.healthy / s.total) * 1000) / 10 : null,
-        results: s.total,
-      })),
-      lastCheck:
-        (
-          await one<{ at: string | null }>(
-            "SELECT max(evaluated_at) AS at FROM assurance_results WHERE $1::uuid IS NULL OR customer_id = $1",
-            [only],
-          )
-        )?.at ?? null,
-    };
-  }
 
   // Customers · portfolio: one card per customer so engineers can go through them quickly —
   // the three areas, today's licence use, open issues, 14 days of results and what setup step is missing.
@@ -779,6 +638,7 @@ export class ChartsController {
     );
     const licence = await query<{
       customer_id: string;
+      kind: string;
       subject: string;
       approved: number;
       condition: string | null;
@@ -787,13 +647,13 @@ export class ChartsController {
       evaluated_at: string | null;
       stale: boolean | null;
     }>(
-      `SELECT b.customer_id, b.subject, b.expected_value::float8 AS approved, r.condition::text AS condition,
+      `SELECT b.customer_id, b.kind, b.subject, b.expected_value::float8 AS approved, r.condition::text AS condition,
          (r.detail->>'usedMib')::float8 AS used, (r.detail->>'percent')::float8 AS percent, r.evaluated_at,
          r.evaluated_at < NOW() - make_interval(mins => $1) AS stale
        FROM baseline_items b
        LEFT JOIN LATERAL (SELECT condition, detail, evaluated_at FROM assurance_results
                           WHERE baseline_item_id = b.id ORDER BY evaluated_at DESC LIMIT 1) r ON true
-       WHERE b.status = 'approved' AND b.kind = 'ingestion_allowance'`,
+       WHERE b.status = 'approved' AND b.kind IN ('customer_allowance', 'ingestion_allowance')`,
       [STALE_MINUTES],
     );
     const issues = await query<{
@@ -810,6 +670,7 @@ export class ChartsController {
        FROM issues WHERE closed_at IS NULL AND customer_id IS NOT NULL
        ORDER BY customer_id, CASE condition WHEN 'broken' THEN 0 WHEN 'degraded' THEN 1 ELSE 2 END, opened_at`,
     );
+    const problems = await problemSummary();
     // 14 customer-local days: share of Healthy results per day (null = no checks ran that day).
     const days = await query<{
       customer_id: string;
@@ -842,10 +703,16 @@ export class ChartsController {
       const known = Object.values(areas).filter(
         (x): x is Condition => x !== null,
       );
-      // The allowance closest to (or furthest over) its limit; a stale result is not today's answer.
+      // The customer allowance (ADR-0025) when set, otherwise the index allowance closest to (or furthest over) its
+      // limit; a stale result is not today's answer.
       const lic = licence
         .filter((l) => l.customer_id === c.id)
-        .sort((a, b) => (b.percent ?? -1) - (a.percent ?? -1))[0];
+        .sort(
+          (a, b) =>
+            Number(b.kind === "customer_allowance") -
+              Number(a.kind === "customer_allowance") ||
+            (b.percent ?? -1) - (a.percent ?? -1),
+        )[0];
       const issue = issues.find((i) => i.customer_id === c.id);
       const fmt = new Intl.DateTimeFormat("en-CA", { timeZone: c.timezone });
       const strip = Array.from({ length: 14 }, (_, n) => {
@@ -862,7 +729,7 @@ export class ChartsController {
         : c.proposed
           ? {
               text: `Review ${c.proposed} proposed check${c.proposed > 1 ? "s" : ""}`,
-              to: `/customers/${c.id}?tab=setup`,
+              to: `/customers/${c.id}/telemetry?mode=baselines`, // proposed checks are reviewed in its Baselines
             }
           : !c.approved
             ? { text: "Run discovery", to: "/connections/manage" }
@@ -884,7 +751,9 @@ export class ChartsController {
         },
         licence: lic
           ? {
-              index: lic.subject,
+              scope: lic.kind === "customer_allowance" ? "customer" : "index",
+              index:
+                lic.kind === "customer_allowance" ? "all data" : lic.subject,
               approvedMib: lic.approved,
               usedMib: lic.stale ? null : lic.used,
               percent: lic.stale ? null : lic.percent,
@@ -892,6 +761,8 @@ export class ChartsController {
               evaluatedAt: lic.evaluated_at,
             }
           : null,
+        // Open problems by the one definition; `issues` below stays the raw open-alarm count.
+        problems: problems.byCustomer[c.id] ?? { open: 0, broken: 0 },
         issues: {
           open: issue?.open ?? 0,
           broken: issue?.broken ?? 0,

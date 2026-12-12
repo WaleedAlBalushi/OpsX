@@ -1,3 +1,4 @@
+// The global guard: every route is denied unless the session, the role and the customer scope allow it.
 import {
   CanActivate,
   ExecutionContext,
@@ -18,6 +19,8 @@ import {
   Stage,
   UserRow,
 } from "./session";
+import { CUSTOMER_SCOPE, scopeProblem, type ScopeRule } from "./customer-scope";
+import { query } from "../db";
 
 const PUBLIC = "opsx:public";
 const ROLES = "opsx:roles";
@@ -25,7 +28,7 @@ const ANY_STAGE = "opsx:any-stage";
 
 /** Route needs no session (health, setup, login). */
 export const Public = () => SetMetadata(PUBLIC, true);
-/** Route is allowed before the login flow is complete (MFA, password change, enrolment). */
+/** Route is allowed while the user still has a temporary password. */
 export const AnyStage = () => SetMetadata(ANY_STAGE, true);
 /** Only these roles may call the route. */
 export const Roles = (...roles: Role[]) => SetMetadata(ROLES, roles);
@@ -34,6 +37,8 @@ export interface AuthContext {
   user: UserRow;
   session: SessionRow;
   stage: Stage;
+  /** The customers this user is limited to; null = all of them. */
+  customers: ReadonlySet<string> | null;
 }
 
 export type AuthedRequest = Request & { auth: AuthContext };
@@ -61,8 +66,19 @@ export class AuthGuard implements CanActivate {
       parseCookies(req.headers.cookie)[SESSION_COOKIE],
     );
     if (!loaded) throw new UnauthorizedException("Sign in required.");
-    const stage = nextStage(loaded.user, loaded.session.mfa_passed);
-    req.auth = { ...loaded, stage };
+    const stage = nextStage(loaded.user);
+    const customers =
+      loaded.user.customer_scope === "list"
+        ? new Set(
+            (
+              await query<{ id: string }>(
+                "SELECT customer_id AS id FROM user_customers WHERE user_id = $1",
+                [loaded.user.id],
+              )
+            ).map((r) => r.id),
+          )
+        : null;
+    req.auth = { ...loaded, stage, customers };
 
     if (
       stage !== "full" &&
@@ -77,6 +93,12 @@ export class AuthGuard implements CanActivate {
     if (roles && !roles.includes(loaded.user.role)) {
       throw new ForbiddenException("Your role does not allow this.");
     }
+    const refused = scopeProblem(
+      this.reflector.getAllAndOverride<ScopeRule>(CUSTOMER_SCOPE, targets),
+      customers,
+      req.params as Record<string, string | undefined>,
+    );
+    if (refused) throw new ForbiddenException(refused);
     return true;
   }
 }

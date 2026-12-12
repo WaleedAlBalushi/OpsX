@@ -1,4 +1,4 @@
-// Change Management lifecycle (docs/CHANGE_MANAGEMENT_PLAN.md C1). Pure rules shared by the API, the worker and the
+// Change Management lifecycle (docs/automation/change-management.md C1). Pure rules shared by the API, the worker and the
 // tests: which action is allowed from which status, who may take it, and where a change is listed.
 //
 //   Draft → Submitted → Approved | Rejected | Returned for changes (→ Submitted again)

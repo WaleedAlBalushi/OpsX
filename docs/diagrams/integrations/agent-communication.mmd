@@ -1,0 +1,19 @@
+%% Purpose: the five programs OpsX may have on a server, and that none of them can do another's job.
+flowchart LR
+  subgraph ch["One channel each"]
+    c1["OpsX-Diagnostic<br/>user opsx-diag"]
+    c2["OpsX-SplunkControl<br/>user opsx-splunkctl"]
+    c3["OpsX-SplunkConfig<br/>user opsx-splunkconf"]
+    c4["OpsX-FileRead<br/>user opsx-fsread"]
+    c5["OpsX-RecoveryExport<br/>user opsx-recover"]
+  end
+  p1["Allow-listed commands"]
+  p2["opsx-splunkctl: status, logs,<br/>start, stop, restart"]
+  p3["opsx-splunkconf: list, read, find,<br/>btool; secrets hidden"]
+  p4["opsx-fsread: list, read, find;<br/>unprivileged, secrets hidden"]
+  p5["opsx-recover: discover, back up to S3;<br/>accepts only plans OpsX signed"]
+  c1 --> p1
+  c2 --> p2
+  c3 --> p3
+  c4 --> p4
+  c5 --> p5

@@ -1,7 +1,7 @@
 import { dependencyOf, type OpsxContext } from "./resource360";
 import type { Link, Row } from "./topology";
 
-// AWS digital twin uses (plan §14 priority 6): what's different since a time, and the AWS evidence near an OpsX issue.
+// AWS digital twin uses: what's different since a time, and the AWS evidence near an OpsX issue.
 // Pure. Changes and events are AWS facts; correlation is time and relationship proximity only — "near this time",
 // with both times shown, never "the cause".
 

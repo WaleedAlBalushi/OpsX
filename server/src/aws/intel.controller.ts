@@ -23,10 +23,10 @@ import { accounts, authOf, scopeRegions } from "./inventory";
 import { configHistory } from "./config-history";
 import { compareSince, correlateIssues, type ChangeRow } from "./investigate";
 import { buildResource360, type OpsxContext, type Unread } from "./resource360";
-import { customerFor, type TagRule } from "./tag-rules";
+import { customerFor, resourceOwner, type TagRule } from "./tag-rules";
 import { health, type Link, type Row } from "./topology";
 
-// AWS intelligence views built on the discovered graph (plan §14): the account Overview and Resource 360°.
+// AWS intelligence views built on the discovered graph: the account Overview and Resource 360°.
 // Read-only. Every figure is either read from AWS, OpsX analysis that names its rule, or "unknown" with the reason.
 
 interface Cov {
@@ -94,7 +94,10 @@ export async function loadOpsx(accountId: string): Promise<OpsxContext> {
   return {
     connections: await query(
       `SELECT k.id, k.name, k.kind::text AS kind, k.host, k.customer_id, c.name AS customer, k.status::text AS status
-       FROM connections k LEFT JOIN customers c ON c.id = k.customer_id WHERE k.kind::text NOT IN ('aws', 'aws_billing', 'slack', 'email')`,
+       FROM connections k LEFT JOIN customers c ON c.id = k.customer_id WHERE k.kind::text NOT IN ('aws', 'aws_billing', 'slack', 'email')
+         -- Only connections with a host can point at an instance. AWS SSM channels (file reader, config reader, Splunk
+         -- control) have none, and one without a host made Resource 360 and Security & IAM fail (1 Dec).
+         AND NULLIF(btrim(k.host), '') IS NOT NULL`,
     ),
     accountCustomers: await query(
       "SELECT c.id, c.name FROM aws_account_customers ac JOIN customers c ON c.id = ac.customer_id WHERE ac.account_id = $1",
@@ -124,6 +127,9 @@ export async function loadOpsx(accountId: string): Promise<OpsxContext> {
     ),
   };
 }
+
+// Resource types a customer's AWS block lists (things a service runs on; networking stays in the map).
+const CUSTOMER_TYPES = ["ec2_instance", "ebs_volume", "rds_instance", "rds_cluster", "lambda_function", "dynamodb_table", "s3_bucket", "load_balancer", "elastic_ip", "ecs_service", "eks_cluster"];
 
 const SEEN_TYPES_OF = (c: AwsCategory) =>
   COLLECTORS.filter((x) => x.category === c);
@@ -201,20 +207,29 @@ export class AwsIntelController {
       [a.id],
     );
     const ctx = await loadOpsx(a.id);
-    // Which OpsX customer this resource belongs to: an admin-approved tag rule first, else the account's customer.
+    // Whose resource this is, from evidence only: an approved tag rule, the OpsX server registered on this
+    // instance, or the account's one owner when the account is declared dedicated. Otherwise unassigned.
     const rules = await query<TagRule & { customer: string }>(
       "SELECT r.id, r.account_id, r.tag_key, r.tag_value, r.customer_id, c.name AS customer FROM aws_customer_tag_rules r JOIN customers c ON c.id = r.customer_id",
     );
-    const owner = customerFor(
-      { account_id: a.id, tags: t.tags },
-      rules,
-      ctx.accountCustomers.map((x) => x.id),
+    const acct = await one<{ ownership: string }>("SELECT ownership FROM aws_accounts WHERE id = $1", [a.id]);
+    const dedicated = await query<{ id: string; name: string }>(
+      "SELECT c.id, c.name FROM aws_account_owners o JOIN customers c ON c.id = o.customer_id WHERE o.account_id = $1",
+      [a.id],
     );
+    const owner = customerFor({ account_id: a.id, tags: t.tags }, rules, dedicated.map((x) => x.id));
     const ownerName = owner.customerId
-      ? (rules.find((r) => r.customer_id === owner.customerId)?.customer ??
-        ctx.accountCustomers.find((x) => x.id === owner.customerId)?.name ??
-        null)
+      ? (rules.find((r) => r.customer_id === owner.customerId)?.customer ?? dedicated.find((x) => x.id === owner.customerId)?.name ?? null)
       : null;
+    const registered =
+      t.type === "ec2_instance"
+        ? await one<{ name: string; customer_id: string | null; customer: string | null; ownership: string | null }>(
+            `SELECT s.name, s.customer_id, c.name AS customer, s.tags->>'ownership' AS ownership
+             FROM servers s LEFT JOIN customers c ON c.id = s.customer_id
+             WHERE s.deleted_at IS NULL AND s.aws_instance_id = $1 LIMIT 1`,
+            [t.resource_id],
+          )
+        : null;
     const x = buildResource360(t, rows, links, {
       unread: unreadFrom(cov, a.collectors_off),
       indicators: indicators(
@@ -304,9 +319,32 @@ export class AwsIntelController {
         }
       : null;
 
+    // Filesystem use inside the server: EBS says what is allocated, not what is used. When the instance is a
+    // registered server with the recovery agent, its last discovery measured each local filesystem. Shown with that
+    // source and time; never mapped to a volume OpsX can't prove, never invented when there is no agent.
+    const instanceId = t.type === "ec2_instance" ? t.resource_id : t.type === "ebs_volume" ? ((t.config.attachments ?? []) as Array<{ instanceId?: string }>)[0]?.instanceId ?? null : null;
+    const fsRow = instanceId
+      ? await one<{ name: string; discovered_at: string | null; mounts: Array<Record<string, unknown>> | null }>(
+          `SELECT s.name, a.discovered_at, a.inventory->'mounts' AS mounts FROM servers s JOIN recovery_agents a ON a.server_id = s.id
+           WHERE s.aws_instance_id = $1 AND s.deleted_at IS NULL ORDER BY a.discovered_at DESC NULLS LAST LIMIT 1`,
+          [instanceId],
+        ).catch(() => null)
+      : null;
+    const filesystems = fsRow?.mounts
+      ? {
+          server: fsRow.name,
+          at: fsRow.discovered_at,
+          mounts: fsRow.mounts
+            .filter((m) => !m.network && Number(m.sizeBytes) > 0)
+            .map((m) => ({ mount: String(m.target ?? ""), device: (m.source as string) ?? null, fstype: (m.fstype as string) ?? null, sizeBytes: Number(m.sizeBytes), usedBytes: m.usedBytes == null ? null : Number(m.usedBytes) })),
+          source: { kind: "opsx", rule: "Measured by the OpsX recovery agent on the server at its last discovery" },
+        }
+      : null;
+
     return {
       ...x,
       backup,
+      filesystems,
       account: {
         id: a.id,
         name: meta?.name ?? "",
@@ -326,17 +364,67 @@ export class AwsIntelController {
       activity: { changes, events, trailGap: trail },
       cost,
       costConnected: !!c,
-      customer: {
-        id: owner.customerId,
-        name: ownerName,
-        how: owner.how,
-        rules: owner.rules.map((r) => `${r.tag_key} = ${r.tag_value}`),
-      },
+      customer: resourceOwner(
+        owner,
+        ownerName,
+        x.opsx?.connections ?? [],
+        registered ? { name: registered.name, customerId: registered.customer_id, customer: registered.customer, ownership: registered.ownership } : null,
+        acct?.ownership ?? "shared",
+      ),
     };
   }
 
   // Global Accounts & Regions: per Region, three separate facts — enabled for the account (ec2:DescribeRegions),
   // monitored by OpsX (scope), and affected by an AWS Health event — plus what OpsX read there.
+  // A customer's AWS resources: the same attribution as Resource 360° (tag rule, then the account's one
+  // customer unless an OpsX connection on the instance belongs to someone else), plus the resources of shared accounts
+  // this customer uses, marked shared. Each opens the one Resource 360° page. Read-only; no AWS call.
+  @Get("customers/:id/owned-resources") // "/resources" is the tag-rule view (tag-rules.controller.ts)
+  async customerResources(@Param("id") id: string) {
+    const cid = uuid(id);
+    // `served` = customers linked to the account; `owners` = its one owner only when declared dedicated.
+    const accts = await query<{ id: string; ownership: string; served: string[]; owners: string[] }>(
+      `SELECT a.id, a.ownership,
+         COALESCE(array_agg(ac.customer_id::text) FILTER (WHERE ac.customer_id IS NOT NULL), '{}') AS served,
+         COALESCE((SELECT array_agg(o.customer_id::text) FROM aws_account_owners o WHERE o.account_id = a.id), '{}') AS owners
+       FROM aws_accounts a LEFT JOIN aws_account_customers ac ON ac.account_id = a.id GROUP BY a.id`,
+    );
+    const registered = await query<{ name: string; aws_instance_id: string; customer_id: string | null; ownership: string | null }>(
+      "SELECT name, aws_instance_id, customer_id, tags->>'ownership' AS ownership FROM servers WHERE deleted_at IS NULL AND aws_instance_id IS NOT NULL",
+    );
+    const rules = await query<TagRule & { customer: string }>(
+      "SELECT r.id, r.account_id, r.tag_key, r.tag_value, r.customer_id, c.name AS customer FROM aws_customer_tag_rules r JOIN customers c ON c.id = r.customer_id",
+    );
+    const conns = await query<{ name: string; host: string; customer_id: string | null }>(
+      "SELECT name, btrim(host) AS host, customer_id FROM connections WHERE NULLIF(btrim(host), '') IS NOT NULL",
+    );
+    const rows = await query<{ id: string; account_id: string; account: string; region: string; type: string; resource_id: string; name: string | null; state: string | null; tags: Record<string, string>; config: Record<string, unknown>; observed_at: string }>(
+      `SELECT r.id, r.account_id, k.name AS account, r.region, r.type, r.resource_id, r.name, r.state, r.tags, r.config, r.observed_at
+       FROM aws_resources r JOIN aws_accounts a ON a.id = r.account_id JOIN connections k ON k.id = a.connection_id
+       WHERE r.gone_at IS NULL AND r.type = ANY($1) ORDER BY r.type, lower(COALESCE(r.name, r.resource_id)) LIMIT 2000`,
+      [CUSTOMER_TYPES],
+    );
+    const out = [];
+    for (const r of rows) {
+      const acct = accts.find((a) => a.id === r.account_id);
+      const owner = customerFor({ account_id: r.account_id, tags: r.tags ?? {} }, rules, acct?.owners ?? []);
+      const ip = typeof r.config?.privateIp === "string" ? r.config.privateIp : null;
+      const serves = ip ? conns.filter((c) => c.host === ip && c.customer_id) : [];
+      const srv = r.type === "ec2_instance" ? registered.find((s) => s.aws_instance_id === r.resource_id) : undefined;
+      const links = serves.map((c) => ({ connection: { name: c.name, customer: null, customerId: c.customer_id } }));
+      const res = resourceOwner(owner, null, links, srv ? { name: srv.name, customerId: srv.customer_id, customer: null, ownership: srv.ownership } : null, acct?.ownership ?? "shared");
+      let how: string | null = null;
+      if (res.id === cid) how = res.how === "tag_rule" ? "tag rule" : res.how === "server" ? `server ${srv?.name ?? ""}`.trim() : "account";
+      // An OpsX connection of this customer runs on an instance nothing else attributes: evidence it serves them.
+      else if (!res.id && res.kind === "unassigned" && serves.some((c) => c.customer_id === cid)) how = `runs ${serves.find((c) => c.customer_id === cid)!.name}`;
+      else if (!res.id && res.kind === "shared" && (acct?.served ?? []).includes(cid)) how = "shared";
+      if (!how) continue;
+      out.push({ id: r.id, type: r.type, resourceId: r.resource_id, name: r.name, state: r.state, region: r.region, account: r.account, how, shared: how === "shared", observedAt: r.observed_at });
+    }
+    return { resources: out };
+  }
+
+  // Resources, problems and read state per AWS Region.
   @Get("regions")
   async regions() {
     const list = await accounts();
@@ -930,7 +1018,7 @@ export class AwsIntelController {
     };
   }
 
-  // Command Center (redesign benchmark): the overview's facts, regrouped by root cause, with a computed summary,
+  // Command Center: the overview's facts, regrouped by root cause, with a computed summary,
   // clickable figures, the daily cost series and a merged change timeline. Read-only; nothing invented.
   @Get("command-center")
   async commandCenter(
@@ -1092,7 +1180,7 @@ export class AwsIntelController {
         of: String(cc.backup.volumes),
         sub: cc.backup.readable ? `${cc.backup.none} with no snapshot · ${cc.backup.untested} untested` : "snapshots can't be read",
         tone: !cc.backup.readable ? "unk" : cc.backup.none ? "warn" : cc.backup.untested ? "unk" : "ok",
-        link: "/aws/recovery",
+        link: "/aws/explore?view=storage",
       },
       {
         key: "visibility",

@@ -1,5 +1,6 @@
 import * as http from "http";
 import { connect as netConnect, isIP, Socket } from "net";
+import type { Duplex } from "stream";
 import * as tls from "tls";
 
 // Shared HTTP client for connectors: timeouts, retries, size limit, typed failures, certificate pinning.
@@ -15,11 +16,15 @@ export type FailureKind =
 export type Result<T> =
   { ok: true; value: T } | { ok: false; kind: FailureKind; detail: string };
 
+/** Opens the way to the endpoint when it isn't reached directly (an SSH forward, execution/tunnel.ts). */
+export type Via = () => Promise<Duplex>;
+
 export interface Endpoint {
   host: string;
   port: number;
   useTls: boolean;
   tlsFingerprint: string | null;
+  via?: Via;
 }
 
 export interface Limits {
@@ -55,7 +60,14 @@ export function isTrusted(
 }
 
 // Opens the socket and proves who is on the other end before any credential is written to it.
-function openSocket(ep: Endpoint, connectMs: number): Promise<Socket> {
+async function openSocket(ep: Endpoint, connectMs: number): Promise<Socket> {
+  let through: Duplex | undefined;
+  if (ep.via) {
+    if (!ep.useTls) throw new ConnectorError("unreachable", "Through SSH, OpsX only reads Splunk over TLS.");
+    through = await ep.via().catch((e: Error) => {
+      throw new ConnectorError("unreachable", e.message);
+    });
+  }
   return new Promise((resolve, reject) => {
     const socket: Socket = ep.useTls
       ? tls.connect({
@@ -63,6 +75,7 @@ function openSocket(ep: Endpoint, connectMs: number): Promise<Socket> {
           port: ep.port,
           servername: isIP(ep.host) ? undefined : ep.host,
           rejectUnauthorized: false,
+          ...(through && { socket: through }),
         })
       : netConnect({ host: ep.host, port: ep.port });
     const fail = (kind: FailureKind, detail: string) => {
@@ -70,8 +83,11 @@ function openSocket(ep: Endpoint, connectMs: number): Promise<Socket> {
       socket.destroy();
       reject(new ConnectorError(kind, detail));
     };
+    // No TCP/TLS connection at all is a connection failure (network, port, security group, firewall or tunnel), not
+    // a slow answer: "timeout" is kept for a server that connected and didn't answer in time (the 5-second
+    // "timeout" on a Splunk's diagnostics was this connect limit, and read as a slow search).
     const timer = setTimeout(
-      () => fail("timeout", `No connection within ${connectMs / 1000} s.`),
+      () => fail("unreachable", `Couldn't open a connection to ${ep.host}:${ep.port} within ${connectMs / 1000} s (network, port, security group, firewall or tunnel).`),
       connectMs,
     );
     socket.once("error", (e) => fail("unreachable", e.message));

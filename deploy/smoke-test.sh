@@ -26,7 +26,6 @@ check() { # name expected actual
 call() { # jar method path [json]
   curl -sS -b "$1" -c "$1" -X "$2" -H 'Content-Type: application/json' -H 'X-OpsX-Request: 1' ${4:+-d "$4"} -w ' HTTP%{http_code}' "$BASE$3"
 }
-totp() { docker run --rm -v "$ROOT/server/dist:/d:ro" node:22-alpine node -e "const t=require('/d/security/totp.js');console.log(t.totpAt('$1',t.currentStep()))"; }
 
 echo "Starting throwaway stack…"
 dc up -d --build >/dev/null 2>&1
@@ -36,19 +35,24 @@ echo "Setup and security"
 check "health responds" '"db":true' "$(curl -sS $BASE/health)"
 check "fresh install needs setup" '"needsSetup":true' "$(curl -sS $BASE/auth/setup)"
 check "POST without CSRF header refused" 'HTTP403' "$(curl -sS -X POST -H 'Content-Type: application/json' -d '{}' -w ' HTTP%{http_code}' $BASE/auth/setup)"
-check "wrong setup token refused" 'HTTP403' "$(call "$JAR" POST /auth/setup '{"setupToken":"nope","name":"A","email":"a@x.io","password":"long-password-123"}')"
-check "short password refused" 'HTTP400' "$(call "$JAR" POST /auth/setup "{\"setupToken\":\"$TOKEN\",\"name\":\"A\",\"email\":\"a@x.io\",\"password\":\"short\"}")"
-check "first admin created" '"ok":true' "$(call "$JAR" POST /auth/setup "{\"setupToken\":\"$TOKEN\",\"name\":\"Ada Admin\",\"email\":\"admin@lab.io\",\"password\":\"long-password-123\"}")"
-check "setup works only once" 'HTTP403' "$(call "$JAR" POST /auth/setup "{\"setupToken\":\"$TOKEN\",\"name\":\"B\",\"email\":\"b@x.io\",\"password\":\"long-password-123\"}")"
+check "another address needs the setup link" '"linkNeeded":true' "$(curl -sS -H 'Host: opsx.example.org' $BASE/auth/setup)"
+check "another address without the link refused" 'HTTP403' "$(curl -sS -X POST -H 'Host: opsx.example.org' -H 'Content-Type: application/json' -H 'X-OpsX-Request: 1' -d '{"name":"A","username":"ada","password":"long-password-123"}' -w ' HTTP%{http_code}' $BASE/auth/setup)"
+check "behind another proxy without the link refused" 'HTTP403' "$(curl -sS -X POST -H 'X-Forwarded-For: 203.0.113.9' -H 'Content-Type: application/json' -H 'X-OpsX-Request: 1' -d '{"name":"A","username":"ada","password":"long-password-123"}' -w ' HTTP%{http_code}' $BASE/auth/setup)"
+check "a wrong link token refused" 'HTTP403' "$(curl -sS -X POST -H 'Host: opsx.example.org' -H 'Content-Type: application/json' -H 'X-OpsX-Request: 1' -d '{"setupToken":"nope","name":"A","username":"ada","password":"long-password-123"}' -w ' HTTP%{http_code}' $BASE/auth/setup)"
+check "short password refused" 'HTTP400' "$(call "$JAR" POST /auth/setup '{"name":"A","username":"ada","password":"short"}')"
+check "bad username refused" 'HTTP400' "$(call "$JAR" POST /auth/setup '{"name":"A","username":"a b@c","password":"long-password-123"}')"
+check "first admin created on localhost without token or email" '"ok":true' "$(call "$JAR" POST /auth/setup '{"name":"Ada Admin","username":"Ada.Admin","password":"long-password-123"}')"
+check "setup doesn't sign anyone in" 'HTTP401' "$(call "$JAR" GET /auth/me)"
+check "setup works only once, even with the token" 'HTTP403' "$(call "$JAR" POST /auth/setup "{\"setupToken\":\"$TOKEN\",\"name\":\"B\",\"username\":\"bob\",\"password\":\"long-password-123\"}")"
+check "setup reports itself closed" '"needsSetup":false' "$(curl -sS $BASE/auth/setup)"
 check "unauthenticated API refused" 'HTTP401' "$(call "$JAR2" GET /overview)"
 
-echo "Sign-in with MFA"
-check "wrong password refused" 'HTTP401' "$(call "$JAR" POST /auth/login '{"email":"admin@lab.io","password":"wrong-password-1"}')"
-check "login asks for MFA enrolment" '"stage":"enroll"' "$(call "$JAR" POST /auth/login '{"email":"admin@lab.io","password":"long-password-123"}')"
-check "data blocked until MFA" 'HTTP403' "$(call "$JAR" GET /overview)"
-SECRET=$(call "$JAR" POST /auth/mfa/enroll/start | sed -E 's/.*"secret":"([A-Z2-7]+)".*/\1/')
-check "wrong MFA code refused" 'HTTP400' "$(call "$JAR" POST /auth/mfa/enroll/confirm '{"code":"000000"}')"
-check "MFA enrolment completes sign-in" '"stage":"full"' "$(call "$JAR" POST /auth/mfa/enroll/confirm "{\"code\":\"$(totp "$SECRET")\"}")"
+echo "Sign-in with username and password"
+check "wrong password refused" 'HTTP401' "$(call "$JAR" POST /auth/login '{"username":"ada.admin","password":"wrong-password-1"}')"
+check "unknown username gives the same answer" 'Username or password is wrong.' "$(call "$JAR" POST /auth/login '{"username":"nobody","password":"wrong-password-1"}')"
+check "no password, no session" 'HTTP401' "$(call "$JAR" GET /overview)"
+check "username and password sign in (any letter case)" '"stage":"full"' "$(call "$JAR" POST /auth/login '{"username":"ADA.admin","password":"long-password-123"}')"
+check "MFA routes are gone" 'HTTP404' "$(call "$JAR" POST /auth/mfa/verify '{"code":"000000"}')"
 check "empty overview is Unknown, not Healthy" '"condition":"unknown"' "$(call "$JAR" GET /overview)"
 
 echo "Setup model"
@@ -93,6 +97,25 @@ ISS=$(dc exec -T db psql -tA -U opsx -d opsx -c "SELECT id || ' ' || baseline_it
 check "open issue follows the new limit, still open" "$NEWID true" "$ISS"
 check "issue timeline records the limit change" 'issue.expectation_changed' "$(call "$JAR" GET "/issues/${ISS%% *}")"
 dc exec -T db psql -q -U opsx -d opsx -c "DELETE FROM issues WHERE title = 'smoke allowance issue'" >/dev/null
+
+echo "Customer allowance (ADR-0025)"
+check "customer allowance is about the customer, not an index" 'HTTP400' "$(call "$JAR" POST "/customers/$CID/baseline" '{"kind":"customer_allowance","subject":"cedar_idx","value":2048,"note":"contract"}')"
+check "customer allowance saved" '"id"' "$(call "$JAR" POST "/customers/$CID/baseline" '{"kind":"customer_allowance","subject":"customer","value":2048,"note":"Contract 2026, schedule B"}')"
+ING=$(call "$JAR" GET "/customers/$CID/ingestion")
+check "customer allowance shown with its version" '"mib":2048,"version":1' "$ING"
+check "nothing counts before a Splunk is the customer's" '"resources":[]' "$ING"
+check "pipeline shows the allowance step" '"name":"Ingestion allowance","state":"ok"' "$(call "$JAR" GET "/onboarding/$CID")"
+check "an internal index can't be assigned" 'HTTP400' "$(call "$JAR" POST "/customers/$CID/ingestion-scope" "{\"connectionId\":\"$SID\",\"index\":\"_internal\",\"assigned\":true}")"
+check "only a Splunk's indexes are assigned" 'HTTP404' "$(call "$JAR" POST "/customers/$CID/ingestion-scope" "{\"connectionId\":\"$KID\",\"index\":\"cedar_idx\",\"assigned\":true}")"
+check "shared Splunk index assigned" '"ok":true' "$(call "$JAR" POST "/customers/$CID/ingestion-scope" "{\"connectionId\":\"$SID\",\"index\":\"cedar_idx\",\"assigned\":true}")"
+ING=$(call "$JAR" GET "/customers/$CID/ingestion")
+check "the assigned index counts, only that one" '"shared":true,"indexes":["cedar_idx"]' "$ING"
+check "an unreadable Splunk leaves today unknown, not 0" '"usedMib":null' "$ING"
+OTHER=$(dc exec -T db psql -tA -U opsx -d opsx -c "INSERT INTO customers (name, code) VALUES ('Smoke Other', 'smoke-other') RETURNING id" | head -1)
+check "an index belongs to one customer only" 'HTTP409' "$(call "$JAR" POST "/customers/$OTHER/ingestion-scope" "{\"connectionId\":\"$SID\",\"index\":\"cedar_idx\",\"assigned\":true}")"
+check "assignment audited" 'customer.index_assigned' "$(dc exec -T db psql -tA -U opsx -d opsx -c "SELECT action FROM audit_log WHERE action = 'customer.index_assigned' LIMIT 1")"
+check "shared index unassigned" '"resources":[]' "$(call "$JAR" POST "/customers/$CID/ingestion-scope" "{\"connectionId\":\"$SID\",\"index\":\"cedar_idx\",\"assigned\":false}" >/dev/null; call "$JAR" GET "/customers/$CID/ingestion")"
+dc exec -T db psql -q -U opsx -d opsx -c "DELETE FROM customers WHERE id = '$OTHER'; DELETE FROM baseline_items WHERE kind = 'customer_allowance'" >/dev/null
 check "manual source expectation needs index/value" 'HTTP400' "$(call "$JAR" POST "/customers/$CID/baseline" '{"kind":"telemetry_host","subject":"cedar_idx","value":30,"note":"runbook"}')"
 HOSTITEM=$(call "$JAR" POST "/customers/$CID/baseline" '{"kind":"telemetry_host","subject":"cedar_idx/PCERF-L","value":30,"note":"runbook"}')
 check "manual host expectation accepted" '"id"' "$HOSTITEM"
@@ -121,17 +144,13 @@ check "customer shows its day zone" '"timezone":"Asia/Bahrain"' "$(call "$JAR" G
 check "no issues without checks is not called all clear" '"watching":{"checks":0,"health":0}' "$(call "$JAR" GET /issues)"
 check "telemetry page answers" 'HTTP200' "$(call "$JAR" GET /telemetry)"
 check "infrastructure lists Splunk servers" '"name":"Fake Splunk"' "$(call "$JAR" GET /infrastructure)"
-check "test message only for Slack webhooks" 'HTTP400' "$(call "$JAR" POST "/connections/$SID/notify-test")"
-check "control tower answers, Unknown without evidence" '"slo":null' "$(call "$JAR" GET "/control-tower?days=7")"
+check "test message only for an email sender (Slack removed)" 'Only an email sender' "$(call "$JAR" POST "/connections/$SID/notify-test")"
+check "a new Slack connection is refused" 'HTTP400' "$(call "$JAR" POST /connections '{"kind":"slack","name":"old","host":"hooks.slack.com","port":443,"secret":"https://hooks.slack.com/services/T0/B0/x"}')"
+check "notification history answers" 'HTTP200' "$(call "$JAR" GET /connections/notifications/log)"
 dc exec -T db psql -q -U opsx -d opsx -c "INSERT INTO assurance_results (baseline_item_id, customer_id, condition, evidence, expected, explanation, detail)
   SELECT id, customer_id, 'broken', 'fresh', 'x', 'No new events from host PCERF-L for 40 min.', '{\"silentMinutes\":40}' FROM baseline_items WHERE kind = 'telemetry_host' AND status = 'approved';
   INSERT INTO issues (key, customer_id, baseline_item_id, title, condition, evidence, explanation)
   SELECT 'item:' || id, customer_id, id, 'Host keeps sending', 'broken', 'fresh', 'No new events from host PCERF-L for 40 min.' FROM baseline_items WHERE kind = 'telemetry_host' AND status = 'approved';" >/dev/null
-check "control tower counts real results" '"sloResults":1' "$(call "$JAR" GET "/control-tower?days=1")"
-check "control tower 30-day series" '"percent":0' "$(call "$JAR" GET "/control-tower?days=30")"
-check "control tower for one customer" '"sloResults":1' "$(call "$JAR" GET "/control-tower?days=1&customerId=$CID")"
-check "control tower for an unknown customer is 404" 'HTTP404' "$(call "$JAR" GET "/control-tower?customerId=00000000-0000-4000-8000-000000000000")"
-check "control tower refuses a bad customer id" 'HTTP400' "$(call "$JAR" GET "/control-tower?customerId=x")"
 IID=$(dc exec -T db psql -tA -U opsx -d opsx -c "SELECT id FROM issues WHERE key LIKE 'item:%' LIMIT 1")
 check "why page has the evidence history" '"silent_minutes":40' "$(call "$JAR" GET "/issues/$IID")"
 # The worker groups open issues into situations every cycle (30 s): wait for it to place this one.
@@ -199,12 +218,17 @@ check "fleet topology answers" '"key":"opsx"' "$(call "$JAR" GET /topology/fleet
 check "source matrix answers" '"totalHosts":' "$(call "$JAR" GET "/telemetry/matrix?customerId=$CID")"
 check "reporting history answers" '"buckets":[' "$(call "$JAR" GET "/telemetry/history?customerId=$CID&hours=24")"
 check "ingestion for all customers answers" '"allowances":[' "$(call "$JAR" GET /ingestion/fleet)"
+echo "Part 2: global overviews and customer analysis"
+FLEET=$(call "$JAR" GET /telemetry/fleet)
+check "telemetry fleet: one row per customer" '"hosts_blind":' "$FLEET"
+check "telemetry fleet: a broken host counts as missing, by name" '"hosts_bad":1' "$FLEET"
+check "ingestion breakdown: nothing counted before a Splunk is the customer's" '"complete":false' "$(call "$JAR" GET "/customers/$CID/ingestion/breakdown")"
+check "ingestion breakdown: needs sign-in" 'HTTP401' "$(call "$(mktemp)" GET "/customers/$CID/ingestion/breakdown")"
+check "telemetry fleet: needs sign-in" 'HTTP401' "$(call "$(mktemp)" GET /telemetry/fleet)"
 check "blind spots answer" '"workerGaps":[' "$(call "$JAR" GET /console/blindspots)"
-check "what changed answers" '"rows":[' "$(call "$JAR" GET "/console/changed?hours=24")"
 check "forwarders answer" 'HTTP200' "$(call "$JAR" GET /splunk/forwarders)"
 check "gap report answers" '"kind":"gaps"' "$(call "$JAR" GET "/reports/gaps?customerId=$CID")"
 check "gap report needs a customer" 'HTTP400' "$(call "$JAR" GET /reports/gaps)"
-check "overview lists what changed" '"recent":[' "$(call "$JAR" GET /control-tower)"
 check "monitoring states answer" '"cannot_evaluate":' "$(call "$JAR" GET /monitoring-states)"
 check "monitoring states for one customer" '"undecided":' "$(call "$JAR" GET "/monitoring-states?customerId=$CID")"
 check "agreements are retired" 'HTTP404' "$(call "$JAR" GET /catalog/agreements)"
@@ -238,13 +262,21 @@ DBDUMP=$(dc exec -T db psql -U opsx -d opsx -Atc "select ciphertext from secrets
 if [[ "$DBDUMP" == *Sup3r-S3cret-Value* ]]; then check "secret encrypted in database" 'encrypted' 'plaintext'; else check "secret encrypted in database" 'v1:' "$DBDUMP"; fi
 
 echo "Users, roles, audit"
-NEWU=$(call "$JAR" POST /users '{"name":"Eve Engineer","email":"eve@lab.io","role":"engineer"}')
+NEWU=$(call "$JAR" POST /users '{"name":"Eve Engineer","username":"eve","role":"engineer"}')
 TEMP=$(sed -E 's/.*"temporaryPassword":"([^"]+)".*/\1/' <<<"$NEWU")
-check "user created with temporary password" '"temporaryPassword"' "$NEWU"
-check "new user must change password first" '"stage":"change_password"' "$(call "$JAR2" POST /auth/login "{\"email\":\"eve@lab.io\",\"password\":\"$TEMP\"}")"
-call "$JAR2" POST /auth/password "{\"current\":\"$TEMP\",\"next\":\"eve-own-password-1\"}" >/dev/null
-ESECRET=$(call "$JAR2" POST /auth/mfa/enroll/start | sed -E 's/.*"secret":"([A-Z2-7]+)".*/\1/')
-call "$JAR2" POST /auth/mfa/enroll/confirm "{\"code\":\"$(totp "$ESECRET")\"}" >/dev/null
+EID=$(sed -E 's/.*"id":"([^"]+)".*/\1/' <<<"$NEWU")
+check "user created by username, no email, with temporary password" '"temporaryPassword"' "$NEWU"
+check "duplicate username refused (any letter case)" 'HTTP400' "$(call "$JAR" POST /users '{"name":"X","username":"EVE","role":"viewer"}')"
+check "new user must change password first" '"stage":"change_password"' "$(call "$JAR2" POST /auth/login "{\"username\":\"eve\",\"password\":\"$TEMP\"}")"
+check "data blocked until the password is changed" 'HTTP403' "$(call "$JAR2" GET /overview)"
+check "changing it completes sign-in" '"stage":"full"' "$(call "$JAR2" POST /auth/password "{\"current\":\"$TEMP\",\"next\":\"eve-own-password-1\"}")"
+check "admin adds an email later" '"ok":true' "$(call "$JAR" PATCH "/users/$EID" '{"email":"eve@lab.io"}')"
+check "an account's email still signs in" '"stage":"full"' "$(call "$(mktemp)" POST /auth/login '{"username":"eve@lab.io","password":"eve-own-password-1"}')"
+check "admin cannot change their own role" 'HTTP400' "$(call "$JAR" PATCH "/users/$(call "$JAR" GET /auth/me | sed -E 's/.*"id":"([^"]+)".*/\1/')" '{"role":"viewer"}')"
+LOCKU=$(call "$JAR" POST /users '{"name":"Lock Test","username":"lock.test","role":"viewer"}')
+for _ in 1 2 3 4 5; do call "$(mktemp)" POST /auth/login '{"username":"lock.test","password":"wrong-password-1"}' >/dev/null; done
+check "five wrong passwords lock the account" 'Account locked' "$(call "$(mktemp)" POST /auth/login "{\"username\":\"lock.test\",\"password\":\"$(sed -E 's/.*"temporaryPassword":"([^"]+)".*/\1/' <<<"$LOCKU")\"}")"
+check "audit names the user by username" '"actor_label":"ada.admin"' "$(call "$JAR" GET /audit)"
 check "engineer cannot manage users" 'HTTP403' "$(call "$JAR2" GET /users)"
 check "engineer cannot create customers" 'HTTP403' "$(call "$JAR2" POST /customers '{"name":"X","code":"x"}')"
 check "engineer cannot approve expectations" 'HTTP403' "$(call "$JAR2" POST "/baseline/$BID/approve")"
@@ -287,12 +319,132 @@ check "search needs sign-in" 'HTTP401' "$(curl -s -o /dev/null -w 'HTTP%{http_co
 check "audit log records actions" 'connection.tested' "$(call "$JAR" GET /audit)"
 check "audit log is append-only" 'append-only' "$(dc exec -T db psql -U opsx -d opsx -c 'delete from audit_log' 2>&1 || true)"
 
+echo "Connections in use, customer scope"
+SRV=$(call "$JAR" POST /servers "{\"name\":\"smoke-srv\",\"address\":\"10.0.0.9\",\"os\":\"linux\",\"customerId\":\"$CID\"}" | sed -E 's/.*"id":"([^"]+)".*/\1/')
+RK=$(call "$JAR" POST /connections '{"name":"Smoke reader","kind":"aws_ssm","settings":{"region":"eu-north-1","accountId":"123456789012","document":"OpsX-FileRead"}}' | sed -E 's/.*"id":"([^"]+)".*/\1/')
+dc exec -T db psql -q -U opsx -d opsx -c "INSERT INTO server_file_access (server_id, connection_id, view_roles, updated_by) SELECT '$SRV', '$RK', '{admin}', id FROM users WHERE username = 'ada.admin'" >/dev/null
+check "a connection in use can't be deleted" 'Server file reader of smoke-srv' "$(call "$JAR" DELETE "/connections/$RK")"
+check "nor turned into something else" 'HTTP409' "$(call "$JAR" PUT "/connections/$RK" '{"settings":{"region":"eu-north-1","accountId":"123456789012","document":"OpsX-Diagnostic"}}')"
+call "$JAR" DELETE "/server-files/$SRV/access" >/dev/null
+check "it can be deleted once nothing uses it" '"ok":true' "$(call "$JAR" DELETE "/connections/$RK")"
+OTHER=$(call "$JAR" POST /customers '{"name":"Other Customer","code":"other"}' | sed -E 's/.*"id":"([^"]+)".*/\1/')
+check "an admin can't be limited to some customers" 'HTTP400' "$(call "$JAR" PATCH "/users/$EID" "{\"role\":\"admin\",\"customers\":[\"$CID\"]}")"
+check "a user is limited to one customer" '"ok":true' "$(call "$JAR" PATCH "/users/$EID" "{\"customers\":[\"$CID\"]}")"
+LIM=$(call "$JAR2" GET /customers)
+if [[ "$LIM" == *Cedar* && "$LIM" != *"Other Customer"* ]]; then check "they see only that customer" x x; else check "they see only that customer" 'Cedar only' "$LIM"; fi
+check "another customer is refused" 'HTTP403' "$(call "$JAR2" GET "/customers/$OTHER")"
+check "an undeclared page is refused, not leaked" 'limited to some customers' "$(call "$JAR2" GET /situations)"
+check "a limited user can't make a report of every customer" 'HTTP403' "$(call "$JAR2" POST /reports/documents '{"audience":"internal","doc":{"title":"x","sections":[]}}')"
+check "a limited user makes one of their customer" '"ref":"RPT-' "$(call "$JAR2" POST /reports/documents "{\"audience\":\"internal\",\"customerId\":\"$CID\",\"doc\":{\"title\":\"x\",\"sections\":[]}}")"
+check "the limit is lifted again" '"ok":true' "$(call "$JAR" PATCH "/users/$EID" '{"customers":null}')"
+check "and the page opens" 'HTTP200' "$(call "$JAR2" GET /situations)"
+
+echo "Add connection (one command; no AWS here: it must wait, never pretend)"
+check "engineer can't start one" 'HTTP403' "$(call "$JAR2" POST /enrollments/start '{}')"
+ENID=$(call "$JAR" POST /enrollments/start '{}' | sed -E 's/.*"id":"([^"]+)".*/\1/')
+check "an unused command is reused, not doubled" "$ENID" "$(call "$JAR" POST /enrollments/start '{}')"
+for _ in $(seq 1 40); do ED=$(call "$JAR" GET "/enrollments/$ENID"); [[ "$ED" == *'"connect":true'* ]] && break; sleep 3; done
+check "it waits for the command" 'Waiting for the command to run' "$ED"
+check "an engineer sees progress but not the command" 'An admin has to do this step' "$(call "$JAR2" GET "/enrollments/$ENID")"
+check "an engineer gets no command" 'HTTP403' "$(call "$JAR2" POST "/enrollments/$ENID/command")"
+SCR=$(call "$JAR" POST "/enrollments/$ENID/command")
+check "one command, short enough for CloudShell" '"fitsCloudShell":true' "$SCR"
+# The command is packed: unpack it like a target would (this "place" is one OpsX can't connect) and look inside.
+# The offline one: the short one downloads from GitHub, and this check stays off the internet (connect.test.ts tests both).
+CDIR=$(mktemp -d); python3 -c 'import json,sys; sys.stdout.write(json.load(sys.stdin)["offline"])' <<<"${SCR% HTTP*}" > "$CDIR/cmd"
+check "an unsupported place is told so" "OpsX can't connect that yet" "$(HOME=$CDIR ACC_CLOUD=1 AWS_EXECUTION_ENV='' bash "$CDIR/cmd" 2>&1)"
+# The agents' own patterns that hide private keys are in there as text, so look for a key with content.
+check "the secret check itself catches a planted key" yes "$(printf -- '-----BEGIN PRIVATE KEY-----\nMIIEvQIBADANBgkqhkiG9w0B' | tr '\n' ' ' | grep -qE 'PRIVATE KEY----- [A-Za-z0-9+/]{20}' && echo yes)"
+if cat "$CDIR"/opsx-connect/*.* "$CDIR"/opsx-connect/agents/* | tr '\n' ' ' | grep -qE 'PRIVATE KEY----- [A-Za-z0-9+/]{20}' || grep -rqF "$(grep OPSX_MASTER_KEY "$ENV" | cut -d= -f2- | tr -d "'")" "$CDIR"; then check "the command holds no secret" 'none' 'secret found'; else check "the command holds no secret" x x; fi
+# A line as the script writes it: signed with the enrollment code of the copied command (ADR-0024).
+IAT=$(dc exec -T db psql -tA -U opsx -d opsx -c "SELECT facts->'auth'->>-1 FROM enrollments WHERE id = '$ENID'")
+hostline() { python3 -c 'import base64,gzip,hashlib,hmac,json,sys
+mk, s, iat, body = sys.argv[1:5]
+tok = base64.urlsafe_b64encode(hmac.new(base64.b64decode(mk), ("opsx-enroll:%s:%s" % (s, iat)).encode(), hashlib.sha256).digest()).decode().rstrip("=")
+b = base64.urlsafe_b64encode(gzip.compress(body.encode())).decode().rstrip("=")
+print("OPSXHOST1.%s.%s" % (b, hmac.new(tok.encode(), b.encode(), hashlib.sha256).hexdigest()))' "$(grep OPSX_MASTER_KEY "$ENV" | cut -d= -f2- | tr -d "'")" "${HS:-$ENID}" "${HI:-$IAT}" "$1"; }
+check "an unsigned line is refused" 'missing' "$(call "$JAR" POST "/enrollments/$ENID/answer" '{"line":"OPSXHOST1.H4sIAAAAAAAAA6tWSs7PS8tMVbJSUkrLz1eqBQBp6xaKEgAAAA"}')"
+check "a line of another connection is refused" 'another connection' "$(call "$JAR" POST "/enrollments/$ENID/answer" "{\"line\":\"$(hostline '{"kind":"server","s":"x"}')\"}")"
+LINE=$(hostline "{\"kind\":\"server\",\"s\":\"$ENID\",\"name\":\"smoke-host\",\"os\":\"Test\",\"ips\":[\"192.0.2.1\"],\"port\":22,\"keys\":[],\"ec2\":null,\"splunk\":null,\"hasSplunk\":false,\"env\":\"lab\"}")
+check "a server's line is read" '"ok":true' "$(call "$JAR" POST "/enrollments/$ENID/answer" "{\"line\":\"$LINE\"}")"
+dc restart operator >/dev/null 2>&1
+for _ in $(seq 1 40); do ED=$(call "$JAR" GET "/enrollments/$ENID"); [[ "$ED" == *"can't reach this server over SSH"* ]] && break; sleep 3; done
+check "an unreachable server needs a person, and nothing is called connected" "can't reach this server over SSH" "$ED"
+check "a restart in the middle duplicates nothing" '1|1|6' "$(dc exec -T db psql -tA -U opsx -d opsx -c "SELECT (SELECT count(*) FROM enrollments WHERE provider = 'session') || '|' || (SELECT count(*) FROM enrollments WHERE target = 'ssh:smoke-host:192.0.2.1') || '|' || (SELECT count(*) FROM enrollment_steps WHERE enrollment_id = '$ENID')")"
+KID=$(dc exec -T db psql -tA -U opsx -d opsx -c "SELECT id FROM enrollments WHERE target = 'ssh:smoke-host:192.0.2.1'")
+check "Splunk changes can't be switched on without the AWS administrator's yes" 'HTTP409' "$(call "$JAR" POST "/enrollments/$KID/allow-changes" '{"password":"long-password-123"}')"
+check "nothing is connected or invented meanwhile" '"accounts":[]' "$(call "$JAR" GET /cloud/accounts)"
+check "no empty cloud provider is listed" '"providers":[]' "$(call "$JAR" GET /cloud/providers)"
+check "every step is in the audit log" 'enrollment.command_issued' "$(call "$JAR" GET /audit)"
+# The same command run again on that server (update and repair): no second server, and the SSH key OpsX holds stays when
+# the script left it on the server. Only when the script put a new key there does OpsX switch to the new command's key.
+KEY1=$(dc exec -T db psql -tA -U opsx -d opsx -c "SELECT key_secret_id FROM enrollments WHERE id = '$KID'")
+again() { # sshKept -> the new session's id, once its line was read and the server's enrollment followed it
+  local s i
+  s=$(call "$JAR" POST /enrollments/start '{}' | sed -E 's/.*"id":"([^"]+)".*/\1/')
+  call "$JAR" POST "/enrollments/$s/command" > "$CDIR/again-command"
+  i=$(dc exec -T db psql -tA -U opsx -d opsx -c "SELECT facts->'auth'->>-1 FROM enrollments WHERE id = '$s'")
+  call "$JAR" POST "/enrollments/$s/answer" "{\"line\":\"$(HS=$s HI=$i hostline "{\"kind\":\"server\",\"s\":\"$s\",\"name\":\"smoke-host\",\"os\":\"Test\",\"ips\":[\"192.0.2.1\"],\"port\":22,\"keys\":[],\"ec2\":null,\"splunk\":null,\"hasSplunk\":false,\"env\":\"lab\",\"update\":true,\"sshKept\":$1}")\"}" >/dev/null
+  for _ in $(seq 1 40); do [ "$(dc exec -T db psql -tA -U opsx -d opsx -c "SELECT input->>'session' FROM enrollments WHERE id = '$KID'")" = "$s" ] && break; sleep 2; done
+  echo "$s"
+}
+S2=$(again true)
+check "the command tells the script what OpsX connected: environment, flags, its SSH key's fingerprint; no name or address" '"l",4,' "$(python3 -c 'import base64,gzip,json,re,sys; o=json.loads(sys.stdin.read().rsplit(" HTTP",1)[0])["offline"]; p=json.loads(gzip.decompress(base64.b64decode(re.findall(r"'"'"'([A-Za-z0-9+/=]+)'"'"'", o)[-1]))); s=p["servers"]; print(json.dumps(s, separators=(",",":")) if all(len(x)==5 and len(x[4])==16 for x in s) and "smoke-host" not in json.dumps(p["servers"]) else "bad")' < "$CDIR/again-command")"
+check "run again with the key kept: the same server, the same key" "1|$KEY1" "$(dc exec -T db psql -tA -U opsx -d opsx -c "SELECT (SELECT count(*) FROM enrollments WHERE target LIKE 'ssh:smoke-host:%' AND state <> 'cancelled') || '|' || (SELECT key_secret_id FROM enrollments WHERE id = '$KID')")"
+check "and it checks everything again" 'pending' "$(dc exec -T db psql -tA -U opsx -d opsx -c "SELECT state FROM enrollment_steps WHERE enrollment_id = '$KID' AND key = 'monitor:start'")"
+S3=$(again false)
+check "run again with a new key on the server: OpsX switches to it" "$(dc exec -T db psql -tA -U opsx -d opsx -c "SELECT key_secret_id FROM enrollments WHERE id = '$S3'")" "$(dc exec -T db psql -tA -U opsx -d opsx -c "SELECT key_secret_id FROM enrollments WHERE id = '$KID'")"
+# Production, as if the AWS administrator had allowed Splunk changes: a second person decides, and no leaves it as it was.
+dc exec -T db psql -q -U opsx -d opsx -c "UPDATE enrollments SET provider = 'linux_ssm', state = 'active', environment = 'production', input = input || '{\"changeAllowed\":true}', facts = facts || '{\"splunk\":{\"name\":\"x\"}}' WHERE id = '$KID'" >/dev/null
+check "letting OpsX change Splunk needs the password" 'Enter your password' "$(call "$JAR" POST "/enrollments/$KID/allow-changes" '{}')"
+check "in production it waits for a second person" '"waits":true' "$(call "$JAR" POST "/enrollments/$KID/allow-changes" '{"password":"long-password-123"}')"
+check "nobody approves their own" 'approves their own' "$(call "$JAR" POST "/enrollments/$KID/approve" '{"password":"long-password-123"}')"
+check "declined: connected as before, no change rights" 'active|{discover,files,splunk_config_read}' "$(call "$JAR" POST "/enrollments/$KID/decline" >/dev/null; dc exec -T db psql -tA -U opsx -d opsx -c "SELECT state, capabilities FROM enrollments WHERE id = '$KID'")"
+call "$JAR" POST "/enrollments/$KID/cancel" >/dev/null
+check "cancelling its only server ends the session too" 'cancelled' "$(dc exec -T db psql -tA -U opsx -d opsx -c "SELECT state FROM enrollments WHERE id = '$ENID'")"
+check "and its key goes" '0' "$(dc exec -T db psql -tA -U opsx -d opsx -c "SELECT count(*) FROM secrets WHERE purpose = 'enrollment_key'")"
+# Disconnect environment (ADR-0022), on what a failed connection and a removed server leave behind; one connection is shared.
+dc exec -T db psql -q -U opsx -d opsx >/dev/null <<SQL
+INSERT INTO servers (id, name, address, deleted_at) VALUES ('00000000-0000-4000-8000-0000000000d1', 'smoke-gone', '192.0.2.1', NOW()), ('00000000-0000-4000-8000-0000000000d2', 'smoke-other', '192.0.2.2', NULL);
+INSERT INTO connections (id, name, kind, port, username, enrollment_id) VALUES ('00000000-0000-4000-8000-0000000000c1', 'smoke recover', 'ssh', 22, 'opsx-recover', '$KID'), ('00000000-0000-4000-8000-0000000000c2', 'smoke files', 'ssh', 22, 'opsx-fsread', '$KID');
+INSERT INTO recovery_agents (server_id, connection_id, updated_by) SELECT '00000000-0000-4000-8000-0000000000d1', '00000000-0000-4000-8000-0000000000c1', id FROM users LIMIT 1;
+INSERT INTO server_file_access (server_id, connection_id, updated_by) SELECT s.id, '00000000-0000-4000-8000-0000000000c2', u.id FROM (SELECT id FROM users LIMIT 1) u, servers s WHERE s.name IN ('smoke-gone', 'smoke-other');
+SQL
+DPLAN=$(call "$JAR" GET "/enrollments/$KID/disconnect")
+check "disconnect lists a removed server's forgotten set-up" 'Recovery agent' "$DPLAN"
+check "disconnect keeps what another server uses" 'Still used by Server file reader of smoke-other' "$DPLAN"
+SEEN=$(sed -E 's/.*"seen":"([0-9a-f]+)".*/\1/' <<<"$DPLAN")
+check "disconnect needs the password" 'Enter your password' "$(call "$JAR" POST "/enrollments/$KID/disconnect" "{\"seen\":\"$SEEN\"}")"
+check "disconnect refuses a list that changed" 'Something changed' "$(call "$JAR" POST "/enrollments/$KID/disconnect" '{"password":"long-password-123","seen":"x"}')"
+check "disconnect needs an admin" 'HTTP403' "$(call "$JAR2" GET "/enrollments/$KID/disconnect")"
+check "disconnect removes the rest" '"connections":1' "$(call "$JAR" POST "/enrollments/$KID/disconnect" "{\"password\":\"long-password-123\",\"seen\":\"$SEEN\"}")"
+check "and only that" 'smoke files|1|0' "$(dc exec -T db psql -tA -U opsx -d opsx -c "SELECT (SELECT string_agg(name, ',') FROM connections WHERE name LIKE 'smoke %'), (SELECT count(*) FROM server_file_access), (SELECT count(*) FROM recovery_agents)")"
+# Connections › Manage (ADR-0023)
+EKEY=00000000-0000-4000-8000-0000000000d2
+check "environments group a connection under its server" '"key":"server:00000000-0000-4000-8000-0000000000d2"' "$(call "$JAR" GET /environments)"
+check "environments need sign-in" 'HTTP401' "$(call "$(mktemp)" GET /environments)"
+check "a capability can be switched off" '"ok":true' "$(call "$JAR" POST "/environments/servers/$EKEY/capabilities/files" '{"action":"off"}')"
+check "and shows as off, not failed" '"id":"files","label":"Files","connection":"00000000-0000-4000-8000-0000000000c2","checkedAt":null,"state":"off"' "$(call "$JAR" GET /environments)"
+check "an unknown capability is refused" 'HTTP404' "$(call "$JAR" POST "/environments/servers/$EKEY/capabilities/splunk_control" '{"action":"check"}')"
+check "one owner only" 'Choose a customer' "$(call "$JAR" POST "/environments/servers/$EKEY/owner" '{"shared":true,"newCustomer":"X"}')"
+check "a new customer while assigning" '"customer":"Smoke Owner"' "$(call "$JAR" POST "/environments/servers/$EKEY/owner" '{"newCustomer":"Smoke Owner"}')"
+check "the same name isn't made twice" 'exists already' "$(call "$JAR" POST "/environments/servers/$EKEY/owner" '{"newCustomer":"smoke owner"}')"
+check "back to shared" '"customer":"Shared"' "$(call "$JAR" POST "/environments/servers/$EKEY/owner" '{"shared":true}')"
+call "$JAR" DELETE /servers/00000000-0000-4000-8000-0000000000d2 >/dev/null
+check "removing a server by hand removes its set-ups" '0' "$(dc exec -T db psql -tA -U opsx -d opsx -c "SELECT count(*) FROM server_file_access")"
+check "so its connection can be deleted" '"ok":true' "$(call "$JAR" DELETE /connections/00000000-0000-4000-8000-0000000000c2)"
+rm -rf "$CDIR"
+
 echo "AWS Account Intelligence (no AWS account: nothing invented)"
 check "aws collectors listed with their actions" '"actions":["ec2:DescribeSubnets"]' "$(call "$JAR" GET /aws/collectors)"
 check "aws inventory empty without an account" '"rows":[]' "$(call "$JAR" GET /aws/inventory)"
 check "aws inventory reports unread parts with the list" '"gaps":[]' "$(call "$JAR" GET /aws/inventory)"
 check "aws inventory needs sign-in" 'HTTP401' "$(call "$(mktemp)" GET /aws/inventory)"
 check "aws scope change on unknown account refused" 'HTTP404' "$(call "$JAR" PATCH /aws/accounts/00000000-0000-0000-0000-000000000000/scope '{"regionMode":"all"}')"
+# Part 4: what an account is to customers is an admin's decision; resources never take a customer from a shared account.
+check "aws ownership change on unknown account refused" 'HTTP404' "$(call "$JAR" PATCH /aws/accounts/00000000-0000-0000-0000-000000000000/ownership '{"ownership":"shared","customers":[]}')"
+check "engineer cannot change aws account ownership" 'HTTP403' "$(call "$JAR2" PATCH /aws/accounts/00000000-0000-0000-0000-000000000000/ownership '{"ownership":"shared","customers":[]}')"
+check "aws account owners view exists (dedicated accounts only)" '0' "$(dc exec -T db psql -tA -U opsx -d opsx -c "SELECT count(*) FROM aws_account_owners")"
 check "aws topology needs an account" 'HTTP400' "$(call "$JAR" GET /aws/topology)"
 check "aws topology of unknown account is 404" 'HTTP404' "$(call "$JAR" GET '/aws/topology?accountId=00000000-0000-0000-0000-000000000000')"
 check "aws layout save refuses a bad view name" 'HTTP400' "$(call "$JAR" POST /aws/topology/layout '{"accountId":"00000000-0000-0000-0000-000000000000","view":"../x","positions":{}}')"
@@ -321,6 +473,7 @@ TRULE=$(call "$JAR" POST /aws/tag-rules "{\"tagKey\":\"Customer\",\"tagValue\":\
 check "aws tag rule approved by an admin" '"id"' "$TRULE"
 check "aws tag rule duplicate refused" 'HTTP400' "$(call "$JAR" POST /aws/tag-rules "{\"tagKey\":\"Customer\",\"tagValue\":\"cedar\",\"customerId\":\"$CID\"}")"
 check "aws customer resources by tag rule" '"tag":"Customer = cedar"' "$(call "$JAR" GET "/aws/customers/$CID/resources")"
+check "aws resources owned by a customer (Environment page)" '"resources":[]' "$(call "$JAR" GET "/aws/customers/$CID/owned-resources")"
 check "aws tag rule removed" '"ok":true' "$(call "$JAR" DELETE "/aws/tag-rules/$(sed -E 's/.*"id":"([^"]+)".*/\1/' <<<"$TRULE")")"
 check "aws config history of unknown resource is 404" 'HTTP404' "$(call "$JAR" GET /aws/resource360/00000000-0000-0000-0000-000000000000/config-history)"
 check "aws collectors include AWS Organizations" '"id":"organizations.accounts"' "$(call "$JAR" GET /aws/collectors)"
@@ -375,8 +528,8 @@ for _ in $(seq 1 20); do OPD=$(call "$JAR" GET "/aws/operations/$OP3"); [[ "$OPD
 check "operator re-checks the policy before acting" 'policy no longer allows it' "$OPD"
 echo "Phases 2b–5: critical approvals, tiers, templates, cloning, recovery, portability"
 CRIT=$(dc exec -T db psql -tA -U opsx -d opsx -c "INSERT INTO operations (action, tier, risk, account_ref, region, resource_row, resource_type, resource_id, preview, state_hash, decision, approvals_needed, status, requested_by, idempotency_key, expires_at) SELECT 'ec2.start', 'routine', 'critical', r.account_id, 'eu-north-1', r.id, 'ec2_instance', r.resource_id, '{\"live\":{},\"changes\":[],\"warnings\":[],\"cost\":\"\",\"policy\":{\"reason\":\"smoke\"}}', 'x', 'approve', 2, 'pending_approval', u.id, gen_random_uuid()::text, NOW() + interval '1 day' FROM aws_resources r, users u WHERE r.id = '$ROW' AND u.email = 'eve@lab.io' RETURNING id" | head -1)
-check "critical approval refused without an MFA code" 'enter a current MFA code' "$(call "$JAR" POST "/aws/operations/$CRIT/approve" '{}')"
-check "critical approval with MFA counts one of two" '"approvals":1' "$(call "$JAR" POST "/aws/operations/$CRIT/approve" "{\"mfaCode\":\"$(totp "$SECRET")\"}")"
+check "critical approval refused without the password" 'enter your current password' "$(call "$JAR" POST "/aws/operations/$CRIT/approve" '{}')"
+check "critical approval with the password counts one of two" '"approvals":1' "$(call "$JAR" POST "/aws/operations/$CRIT/approve" '{"password":"long-password-123"}')"
 check "build-tier IAM: deletes only restore-test volumes, plus the deploy role" 'OpsXDeleteOnlyRestoreTests' "$(call "$JAR" GET "/aws/operations/iam?accountRef=$ACC&tier=build")"
 check "IAM refuses an unknown tier" 'HTTP400' "$(call "$JAR" GET "/aws/operations/iam?accountRef=$ACC&tier=admin")"
 check "modify-tier change connection added" '"id"' "$(call "$JAR" POST /aws/operations/connections "{\"accountRef\":\"$ACC\",\"tier\":\"modify\",\"roleArn\":\"arn:aws:iam::123456789012:role/OpsX-Operator-Modify\",\"externalId\":\"0123456789abcdef0123\"}")"
@@ -400,14 +553,6 @@ check "clone plan refuses a stack name outside opsx-*" 'HTTP400' "$(call "$JAR" 
 check "deployment preview needs a build connection" 'No change connection' "$(call "$JAR2" POST /aws/operations/preview "{\"action\":\"cfn.change_set\",\"stack\":{\"accountRef\":\"$ACC\",\"region\":\"eu-west-1\",\"name\":\"opsx-smoke\"},\"input\":{\"template_id\":\"$TID\",\"version\":1,\"parameters\":{},\"purpose\":\"deploy\"}}")"
 check "portability to Azure is never fully automated" '"automated":0' "$(call "$JAR2" GET "/aws/templates/portability?accountRef=$ACC&vpcId=vpc-0aaaa00000000001&to=azure")"
 check "portability refuses an unknown provider" 'HTTP400' "$(call "$JAR2" GET "/aws/templates/portability?accountRef=$ACC&vpcId=vpc-0aaaa00000000001&to=mars")"
-check "backups list volumes and instances" '"instances":[' "$(call "$JAR2" GET /aws/recovery/backups)"
-PLAN=$(call "$JAR2" POST /aws/recovery/plans "{\"accountRef\":\"$ACC\",\"name\":\"Smoke DR\",\"region\":\"eu-north-1\",\"drRegion\":\"eu-west-1\",\"rpoMinutes\":60,\"rtoMinutes\":120,\"stackName\":\"opsx-smoke-dr\",\"templateId\":\"$TID\",\"templateVersion\":1,\"instances\":[\"i-0aaaa00000000005\"]}")
-check "recovery plan created" '"id"' "$PLAN"
-PID=$(sed -E 's/.*"id":"([^"]+)".*/\1/' <<<"$PLAN")
-check "readiness: DR Region not read is unknown, never ready" '"state":"unknown"' "$(call "$JAR2" GET "/aws/recovery/plans/$PID")"
-check "drill can't finish before it starts" 'HTTP400' "$(call "$JAR2" POST "/aws/recovery/plans/$PID/drills" '{"kind":"drill","result":"succeeded","startedAt":"2026-11-16T10:00:00Z","finishedAt":"2026-11-16T09:00:00Z"}')"
-check "drill recorded with measured times" '"id"' "$(call "$JAR2" POST "/aws/recovery/plans/$PID/drills" '{"kind":"drill","result":"succeeded","startedAt":"2026-11-16T09:00:00Z","finishedAt":"2026-11-16T10:00:00Z","dataPoint":"2026-11-16T08:30:00Z"}')"
-check "engineer cannot delete a recovery plan" 'HTTP403' "$(call "$JAR2" DELETE "/aws/recovery/plans/$PID")"
 check "operator container running" 'running' "$(dc ps --format '{{.Service}} {{.State}}' operator)"
 
 echo "Activity Log"
@@ -432,9 +577,57 @@ check "activity: rows can't be deleted" 'append-only' "$(dc exec -T db psql -U o
 dc exec -T db psql -q -U opsx -d opsx -c "ALTER TABLE activity_events DISABLE TRIGGER activity_events_append_only; UPDATE activity_events SET actor = 'mallory' WHERE id = (SELECT min(id) FROM activity_events); ALTER TABLE activity_events ENABLE TRIGGER activity_events_append_only" >/dev/null 2>&1
 check "activity: chain check detects an edited record" '"ok":false' "$(call "$JAR" GET /activity/verify)"
 
+echo "Change History and Send to manager (final improvements part 1)"
+HDRS=$(curl -sS -D - -o /dev/null -b "$JAR" -X POST -H 'Content-Type: application/json' -H 'X-OpsX-Request: 1' -d '{"name":"","password":"smoke-secret-value-1"}' "$BASE/customers")
+check "a refused change still names its record" 'x-opsx-change:' "$(tr 'A-Z' 'a-z' <<<"$HDRS")"
+check "the failure is recorded by the recorder" '1' "$(dc exec -T db psql -tA -U opsx -d opsx -c "SELECT count(*) FROM audit_log WHERE detail->>'via' = 'recorder' AND detail->>'ok' = 'false' AND action LIKE 'customers%failed'")"
+check "no secret sent with a change reaches the audit log" '0' "$(dc exec -T db psql -tA -U opsx -d opsx -c "SELECT count(*) FROM audit_log WHERE detail::text LIKE '%smoke-secret-value-1%'")"
+check "reads sent as POST are not recorded as changes" '0' "$(dc exec -T db psql -tA -U opsx -d opsx -c "SELECT count(*) FROM audit_log WHERE action LIKE '%preview%' AND detail->>'via' = 'recorder'")"
+check "change history: what needs a manager, in figures" '"inbox":' "$(call "$JAR2" GET /change-history/summary)"
+MGRS=$(call "$JAR2" GET /change-history/managers)
+check "an engineer can send to an admin" '"role":"admin"' "$MGRS"
+MGR=$(sed -E 's/^\[\{"id":"([^"]+)".*/\1/' <<<"$MGRS")
+check "a proposal needs a reason" 'HTTP400' "$(call "$JAR2" POST /change-history/share "{\"to\":\"$MGR\",\"kind\":\"proposed\",\"title\":\"Restart smoke Splunk\",\"email\":false}")"
+check "nobody sends to someone who can't decide" 'HTTP400' "$(call "$JAR" POST /change-history/share "{\"to\":\"$EID\",\"kind\":\"proposed\",\"title\":\"x\",\"reason\":\"because\",\"email\":false}")"
+check "a proposal is delivered in OpsX, secrets removed" '"channel":"opsx","ok":true' "$(call "$JAR2" POST /change-history/share "{\"to\":\"$MGR\",\"kind\":\"proposed\",\"title\":\"Restart smoke Splunk\",\"reason\":\"queue blocked\",\"email\":false,\"context\":{\"proposed\":{\"token\":\"smoke-secret-value-2\"}}}")"
+check "sharing never posts to Slack, even when asked" '0' "$(call "$JAR2" POST /change-history/share "{\"to\":\"$MGR\",\"kind\":\"done\",\"title\":\"x\",\"email\":false,\"slack\":true}" >/dev/null; dc exec -T db psql -tA -U opsx -d opsx -c "SELECT count(*) FROM change_shares WHERE delivery::text LIKE '%slack%'")"
+check "the manager finds it in Shared with me" 'Restart smoke Splunk' "$(call "$JAR" GET '/change-history/shared?box=inbox')"
+check "shared evidence holds no secret" '0' "$(dc exec -T db psql -tA -U opsx -d opsx -c "SELECT count(*) FROM change_shares WHERE evidence::text LIKE '%smoke-secret-value-2%'")"
+check "sending is recorded too" 'change.shared' "$(dc exec -T db psql -tA -U opsx -d opsx -c "SELECT action FROM audit_log WHERE action = 'change.shared' LIMIT 1")"
+check "change history lists changes only" 'HTTP200' "$(call "$JAR" GET '/activity?kind=changes&from=2000-01-01T00:00:00Z' | grep -o 'HTTP200')"
+
+echo "Reports from any page (final improvements part 6): cleaned, signed, recorded"
+RDOC='{"title":"Smoke report","sections":[{"title":"S","blocks":[{"k":"text","text":"i-0abc12345678 at 10.9.8.7, password=smoke-secret-value-3"},{"k":"code","text":"index=smoke"}]}]}'
+RPREV=$(call "$JAR" POST /reports/documents/preview "{\"audience\":\"customer\",\"customerId\":\"$CID\",\"doc\":$RDOC}")
+check "a customer copy holds no address, AWS identifier, secret or search" '0' "$(grep -cE '10\.9\.8\.7|i-0abc|smoke-secret|index=smoke' <<<"$RPREV" || true)"
+check "a customer copy needs a customer" 'HTTP400' "$(call "$JAR" POST /reports/documents/preview "{\"audience\":\"customer\",\"doc\":$RDOC}")"
+check "a report holds known content only" 'HTTP400' "$(call "$JAR" POST /reports/documents/preview '{"doc":{"title":"x","sections":[{"blocks":[{"k":"html"}]}]}}')"
+RID=$(call "$JAR" POST /reports/documents "{\"audience\":\"internal\",\"customerId\":\"$CID\",\"doc\":$RDOC}" | sed -E 's/^\{"id":"([^"]+)".*/\1/')
+check "a recorded report opens intact with a valid signature" '"intact":true,"signatureValid":true' "$(call "$JAR" GET "/reports/documents/$RID")"
+check "another engineer can't open it" 'HTTP404' "$(call "$JAR2" GET "/reports/documents/$RID")"
+check "making a report is in the activity log, not in change history" 'report.generated' "$(dc exec -T db psql -tA -U opsx -d opsx -c "SELECT action FROM audit_log WHERE action LIKE 'report%' GROUP BY 1")"
+dc exec -T db psql -q -U opsx -d opsx -c "UPDATE report_documents SET payload = replace(payload, 'Smoke', 'Other') WHERE id = '$RID'"
+check "a changed report is caught" '"intact":false,"signatureValid":false' "$(call "$JAR" GET "/reports/documents/$RID")"
+
+echo "Recovery workspace (ADR-0026 am. 1): honest empty state, validation, signatures"
+check "workspace: OpsX itself listed, not saved, storage not set up" '"key":"opsx:self"' "$(call "$JAR" GET /recovery/workspace)"
+check "workspace: nothing called saved without a backup" '"status":{"state":"not_saved"' "$(call "$JAR" GET /recovery/workspace)"
+check "workspace: not ready before storage and a recovery key" '"ready":false' "$(call "$JAR" GET /recovery/workspace)"
+check "back up now: nothing ticked is refused" 'HTTP400' "$(call "$JAR" POST /recovery/backup '{"selection":{}}')"
+check "workspace: activity in the same response (one refresh for the tree and Activity)" '"activity":[' "$(call "$JAR" GET /recovery/workspace)"
+check "Export to S3 is gone (Retrieve is the portability path)" 'HTTP404' "$(call "$JAR" POST /recovery/exports/preview '{"selection":{"all":true}}')"
+check "retiring a repository needs the password" 'HTTP401' "$(call "$JAR" POST /recovery/storage/repositories/00000000-0000-0000-0000-000000000001/retire '{"password":"wrong"}')"
+check "back up now: needs storage first" 'HTTP400' "$(call "$JAR" POST /recovery/backup '{"selection":{"all":true}}')"
+check "schedules: a bad time is refused" 'HTTP400' "$(call "$JAR" POST /recovery/schedules '{"selection":{"all":true},"schedule":{"kind":"daily","times":["25:00"]},"keepLast":3}')"
+check "schedules: an unknown group is refused" 'HTTP400' "$(call "$JAR" POST /recovery/schedules '{"selection":{"groups":["galaxy"]},"schedule":{"kind":"interval","everyHours":6},"keepLast":3}')"
+check "the old environment, policy and manifest routes are gone" 'HTTP404 HTTP404 HTTP404' "$(for r in /recovery/environment /recovery/policies /recovery/environment/manifests; do call "$JAR" GET $r | grep -o 'HTTP[0-9]*'; done | tr '\n' ' ' | sed 's/ $//')"
+check "signatures: built-in catalog" '"builtin:redis"' "$(call "$JAR" GET /recovery/signatures)"
+check "signatures: a bad pattern is refused" 'HTTP400' "$(call "$JAR" POST /recovery/signatures '{"name":"bad","match":{"exe":"("},"method":"files"}')"
+check "OpsX's own backup needs storage first" 'HTTP409' "$(call "$JAR" POST /recovery/opsx/backup '{}')"
+
 echo "Lockout"
-for _ in 1 2 3 4 5; do call "$JAR2" POST /auth/login '{"email":"eve@lab.io","password":"wrong-password-x"}' >/dev/null; done
-check "account locks after 5 failures" 'locked' "$(call "$JAR2" POST /auth/login '{"email":"eve@lab.io","password":"eve-own-password-1"}')"
+for _ in 1 2 3 4 5; do call "$JAR2" POST /auth/login '{"username":"eve","password":"wrong-password-x"}' >/dev/null; done
+check "account locks after 5 failures" 'locked' "$(call "$JAR2" POST /auth/login '{"username":"eve","password":"eve-own-password-1"}')"
 
 echo
 echo "$PASS passed, $FAIL failed"

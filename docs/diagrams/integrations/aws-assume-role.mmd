@@ -1,0 +1,20 @@
+%% Purpose: how OpsX gets short credentials for another AWS account.
+sequenceDiagram
+  autonumber
+  participant H as EC2 metadata
+  participant O as OpsX process
+  participant S as AWS STS
+  participant T as Target account role
+  participant A as AWS API
+  O->>H: credentials of the instance role
+  H-->>O: temporary, rotated by AWS
+  O->>S: AssumeRole role ARN, external id, session name
+  S->>T: does the trust policy name this principal and external id?
+  alt no
+    S-->>O: AccessDenied, shown with the exact fix
+  else yes
+    T-->>O: temporary credentials, at most 1 hour
+    O->>A: signed call
+    A-->>O: answer
+  end
+  Note over O,A: an operation's session is named opsx-op-nnn, so CloudTrail links each call to its approval

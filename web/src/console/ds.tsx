@@ -7,8 +7,8 @@ import {
   type KeyboardEvent,
   type ReactNode,
 } from "react";
-import { Link, useSearchParams } from "react-router-dom";
-import { ChevronDown, ChevronRight, MoreHorizontal, X } from "lucide-react";
+import { useSearchParams } from "react-router-dom";
+import { ChevronDown, ChevronRight, X } from "lucide-react";
 
 // The OpsX design system: one drawer, one table, one set of view tabs, one way to fold detail. A page chooses what to
 // show. These decide how it behaves, so the same thing works the same way everywhere.
@@ -195,111 +195,6 @@ export function EmptyState({
   );
 }
 
-export function Skeleton({ rows = 5 }: { rows?: number }) {
-  return (
-    <div className="ds-skeleton" role="status" aria-label="Loading">
-      {Array.from({ length: rows }, (_, i) => (
-        <i key={i} />
-      ))}
-    </div>
-  );
-}
-
-// --- Help that appears once, where it matters, and stays gone once dismissed. A preference of this browser only. --------
-const seen = (id: string) => {
-  try {
-    return localStorage.getItem(`opsx-hint-${id}`) === "1";
-  } catch {
-    return false;
-  }
-};
-
-export function Hint({ id, children }: { id: string; children: ReactNode }) {
-  const [hidden, setHidden] = useState(() => seen(id));
-  if (hidden) return null;
-  return (
-    <div className="ds-hint" role="note">
-      <span>{children}</span>
-      <button
-        type="button"
-        className="btn btn-sm"
-        onClick={() => {
-          setHidden(true);
-          try {
-            localStorage.setItem(`opsx-hint-${id}`, "1");
-          } catch {
-            // Without storage the hint simply returns next time.
-          }
-        }}
-      >
-        Got it
-      </button>
-    </div>
-  );
-}
-
-// --- Secondary actions in one quiet menu. -------------------------------------------------------------------------------
-export function MoreMenu({ children }: { children: ReactNode }) {
-  const [open, setOpen] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!open) return;
-    const close = (e: MouseEvent) => {
-      if (!ref.current?.contains(e.target as Node)) setOpen(false);
-    };
-    const key = (e: globalThis.KeyboardEvent) => {
-      if (e.key === "Escape") setOpen(false);
-    };
-    document.addEventListener("mousedown", close);
-    window.addEventListener("keydown", key);
-    return () => {
-      document.removeEventListener("mousedown", close);
-      window.removeEventListener("keydown", key);
-    };
-  }, [open]);
-  return (
-    <div className="ds-menu" ref={ref}>
-      <button
-        type="button"
-        className="btn btn-sm"
-        aria-label="More actions"
-        aria-haspopup="menu"
-        aria-expanded={open}
-        onClick={() => setOpen(!open)}
-      >
-        <MoreHorizontal size={15} aria-hidden="true" />
-      </button>
-      {open && (
-        <div role="menu" onClick={() => setOpen(false)}>
-          {children}
-        </div>
-      )}
-    </div>
-  );
-}
-
-// --- A drilldown row: state, what it means, where it goes. ---------------------------------------------------------------
-export function DrillRow({
-  to,
-  label,
-  state,
-  children,
-}: {
-  to: string;
-  label: string;
-  state: ReactNode;
-  children?: ReactNode;
-}) {
-  return (
-    <Link className="ds-drill" to={to}>
-      <strong>{label}</strong>
-      <span className="ds-drill-state">{state}</span>
-      <span className="ds-drill-note">{children}</span>
-      <ChevronRight size={15} aria-hidden="true" />
-    </Link>
-  );
-}
-
 // --- Data table: search, filters, sort, groups, and a sensible first page. ---------------------------------------------
 export interface Column<T> {
   key: string;
@@ -355,6 +250,17 @@ export function DataTable<T>({
   actions?: ReactNode;
   rowLabel?: (row: T) => string;
 }) {
+  // Every list longer than a screen is searchable: without a search of its own, the plain text of its cells.
+  search ??=
+    rows.length > 12
+      ? (r: T) =>
+          columns
+            .map((c) => {
+              const v = c.cell(r);
+              return typeof v === "string" || typeof v === "number" ? String(v) : "";
+            })
+            .join(" ")
+      : undefined;
   const [text, setText] = useState("");
   const [values, setValues] = useState<Record<string, string>>({});
   const [ownQ, setOwnQ] = useState(quick?.initial ?? "");
@@ -412,11 +318,28 @@ export function DataTable<T>({
             : undefined
         }
       >
-        {columns.map((c) => (
-          <td key={c.key} className={c.align === "right" ? "num" : undefined}>
-            {c.cell(r)}
-          </td>
-        ))}
+        {columns.map((c, i) => {
+          const v = c.cell(r);
+          const plain = typeof v === "string" || typeof v === "number";
+          const s = plain ? String(v) : "";
+          // A plain list ("a, b, c") wraps at its separators; any other long plain value is clipped, full text on hover.
+          const list = plain && i > 0 && s.length > 40 && s.includes(", ");
+          return (
+            <td
+              key={c.key}
+              data-label={c.head}
+              className={[c.align === "right" ? "num" : "", i === 0 ? "ds-lead" : "", list ? "ds-list" : ""].filter(Boolean).join(" ") || undefined}
+            >
+              {plain && !list ? (
+                <span className="ds-clip" title={s.length > 24 ? s : undefined}>
+                  {v}
+                </span>
+              ) : (
+                v
+              )}
+            </td>
+          );
+        })}
       </tr>
     );
   };
@@ -595,106 +518,6 @@ export function DataTable<T>({
         </button>
       )}
     </div>
-  );
-}
-
-// --- A term with its meaning on hover or focus. For words a new engineer may not know. ----------------------------------
-export function Term({ children, means }: { children: ReactNode; means: string }) {
-  const id = useId();
-  return (
-    <span className="ds-term">
-      <button type="button" aria-describedby={id}>
-        {children}
-      </button>
-      <span role="tooltip" id={id}>
-        {means}
-      </span>
-    </span>
-  );
-}
-
-// --- Summary cards that are also the filter. The count and the way in are the same thing. -------------------------------
-export function SummaryCards({
-  items,
-  value,
-  onChange,
-  label,
-}: {
-  items: Array<{ key: string; label: string; count: number; tone?: "ok" | "warn" | "bad" | "unk"; note?: string }>;
-  value?: string;
-  onChange?: (key: string) => void;
-  label: string;
-}) {
-  return (
-    <div className="ds-cards" role="group" aria-label={label}>
-      {items.map((i) => {
-        const on = value === i.key;
-        const body = (
-          <>
-            <span className="ds-card-label">{i.label}</span>
-            <span className={`ds-card-value${i.count && i.tone ? ` cx-${i.tone}` : ""}`}>{i.count}</span>
-            {i.note && <span className="ds-card-note">{i.note}</span>}
-          </>
-        );
-        return onChange ? (
-          <button key={i.key} type="button" className={`ds-card${on ? " on" : ""}`} aria-pressed={on} onClick={() => onChange(on ? "" : i.key)}>
-            {body}
-          </button>
-        ) : (
-          <div key={i.key} className="ds-card">
-            {body}
-          </div>
-        );
-      })}
-    </div>
-  );
-}
-
-// --- One automated finding: what was checked, what it showed, and the evidence, all visible. Only the query folds. -------
-export type FindingResult = "warning" | "supports" | "not_observed" | "cannot" | "failed";
-export const FINDING_WORD: Record<FindingResult, string> = {
-  warning: "Warning observed",
-  supports: "Evidence supports",
-  not_observed: "Not observed",
-  cannot: "Cannot determine",
-  failed: "Check failed",
-};
-const FINDING_TONE: Record<FindingResult, string> = {
-  warning: "warn",
-  supports: "bad",
-  not_observed: "ok",
-  cannot: "unk",
-  failed: "unk",
-};
-
-export function Finding({
-  result,
-  title,
-  children,
-  meta,
-  detail,
-}: {
-  result: FindingResult;
-  title: ReactNode;
-  children?: ReactNode;
-  meta?: ReactNode;
-  detail?: ReactNode;
-}) {
-  return (
-    <article className={`ds-finding t-${FINDING_TONE[result]}`}>
-      <header>
-        <span className={`ds-result t-${FINDING_TONE[result]}`}>{FINDING_WORD[result]}</span>
-        <strong>{title}</strong>
-      </header>
-      {children && <div className="ds-finding-body">{children}</div>}
-      {meta && <div className="ds-finding-meta">{meta}</div>}
-      {detail && (
-        <details className="ds-finding-raw">
-          <summary>Query and raw result</summary>
-          {detail}
-        </details>
-      )}
-    </article>
   );
 }
 

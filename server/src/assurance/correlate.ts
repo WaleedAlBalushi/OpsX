@@ -19,7 +19,7 @@ import {
 } from "./situations";
 
 // Worker job, every cycle after the checks: puts every open issue into a situation, works out each situation's
-// probable root cause and what it harms, closes situations whose issues all recovered, and tells Slack once per
+// probable root cause and what it harms, closes situations whose issues all recovered, and notifies once per
 // situation (again only when it gets worse, and when it is resolved). The rules live in situations.ts.
 
 // Held for the whole grouping step, by this job and by a person's split or merge, so they never interleave.
@@ -42,7 +42,7 @@ export const CLOSED_BY = `WITH r AS (
       ELSE 'not_watched' END AS closed_by
     FROM r)`;
 
-// Open issues, plus those Slack already heard about one by one (before situations existed): a situation made only
+// Open issues, plus those already notified one by one (before situations existed): a situation made only
 // of these is not announced again when OpsX is upgraded.
 export async function loadNodes(
   c: PoolClient,
@@ -66,11 +66,12 @@ export async function loadNodes(
       legacy_notified: boolean;
       late: boolean | null;
       scheduler: boolean;
+      aws: boolean;
     }>(
       `SELECT i.id, i.title, i.condition::text AS condition, i.evidence::text AS evidence, i.explanation,
          i.customer_id, i.connection_id, b.kind, b.subject, i.opened_at, i.situation_id, i.situation_pinned,
          i.notified_at IS NOT NULL AS legacy_notified, (i.detail->>'late')::boolean AS late,
-         i.key LIKE 'scheduler:%' AS scheduler,
+         i.key LIKE 'scheduler:%' AS scheduler, i.key LIKE 'aws:%' AS aws,
          CASE WHEN i.baseline_item_id IS NULL THEN
            (SELECT array_agg(f->>'name') FROM jsonb_array_elements(COALESCE(i.detail->'notGreen', '[]'::jsonb)) f) END AS not_green
        FROM issues i LEFT JOIN baseline_items b ON b.id = i.baseline_item_id
@@ -105,6 +106,7 @@ export async function loadNodes(
         notGreen: r.not_green ?? undefined,
         late: r.late ?? undefined,
         scheduler: r.scheduler || undefined,
+        aws: r.aws || undefined,
       }),
     );
   }
@@ -214,7 +216,7 @@ async function analysisFor(
     rootSteps: rootRow.rows[0]?.steps ?? [],
     changes,
   });
-  // Seen before (R3): past verified situations with a confirmed cause that look like this one.
+  // Seen before: past verified situations with a confirmed cause that look like this one.
   const rootNode = rootOf(members);
   const seenBefore = matchKnown(
     {
@@ -395,7 +397,7 @@ export async function correlate(now = new Date()): Promise<number> {
     }
     return open.length;
   });
-  // Slack after the transaction: a slow webhook never holds the lock.
+  // Notify after the transaction: a slow mail server never holds the lock.
   for (const n of outbox) {
     const sent = await notifySituation(n.id, n.event);
     if (sent && n.event !== "resolved")

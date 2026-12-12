@@ -1,0 +1,16 @@
+%% Purpose: answering "did we receive X between T1 and T2" with proof.
+flowchart LR
+  q["Question<br/>source, from, to (at most 31 days)"]
+  s1["Events per bucket<br/>by event time, with latest index time"]
+  s2["Events by index time<br/>received in the window, after it"]
+  k["What the index still keeps<br/>retention and oldest event"]
+  g["Gaps: empty buckets longer than<br/>the source's Late threshold"]
+  l["Late: indexed later than<br/>the Late threshold"]
+  n["Older than kept:<br/>not verifiable, never zero"]
+  v["Verdict in plain words"]
+  p["Canonical JSON → SHA-256 → Ed25519"]
+  o(["Stored proof DC-nnnn<br/>printed, exported, verifiable"])
+  q --> s1 & s2 & k
+  s1 --> g & l
+  k --> n
+  g & l & n & s2 --> v --> p --> o

@@ -1,0 +1,15 @@
+%% Purpose: the levels of proof, and what each one doesn't prove.
+flowchart TB
+  l0["Run finished<br/>the agent says so"]
+  l1["Complete<br/>every planned part is in it"]
+  l2["Verified<br/>dumps and documents up to 1 GiB<br/>read back, SHA-256 equal"]
+  l3["Structure checked<br/>restic check, daily"]
+  l4["Restored<br/>a person restored and recorded it"]
+  l5["Application works<br/>its own checks passed after a restore"]
+  l0 --> l1 --> l2 --> l3 --> l4 --> l5
+  note["OpsX proves up to here by itself"]
+  note2["Only a restore test proves these"]
+  l3 -.- note
+  l5 -.- note2
+  classDef n fill:#fff8e6,stroke:#e0b54a
+  class note,note2 n

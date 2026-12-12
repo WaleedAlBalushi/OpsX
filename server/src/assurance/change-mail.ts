@@ -2,7 +2,7 @@ import { one } from "../db";
 import { open } from "../security/secretbox";
 import type { Check } from "../setup/doctor";
 
-// Mail for change approvals (Change Management C5). One sender, configured as an `email` connection:
+// Mail for change approvals. One sender, configured as an `email` connection:
 //  - SMTP (any relay; STARTTLS or TLS; user + password sealed), via nodemailer 10.2.1 (pinned);
 //  - Microsoft 365 through Microsoft Graph `sendMail` with an app registration (client credentials, permission
 //    Mail.Send limited to the sending mailbox by the tenant admin; client secret sealed).
@@ -354,7 +354,7 @@ ${
 ${
   notify
     ? ""
-    : `<tr><td style="padding:6px 24px 22px;font-size:12px;color:#667085;line-height:1.5">Each button opens this request in OpsX. You sign in (password and MFA) and confirm there; the link alone approves nothing.
+    : `<tr><td style="padding:6px 24px 22px;font-size:12px;color:#667085;line-height:1.5">Each button opens this request in OpsX. You sign in and confirm there; the link alone approves nothing.
 It works once, only for you, and expires ${esc(new Date(expires).toUTCString())}. If the request is changed, this email no longer applies.${links ? ` <a href="${esc(links.page)}" style="color:#0e7490">Open the request</a>.` : ""}</td></tr>`
 }
 </table><div style="font-size:11px;color:#98a2b3;margin-top:10px">Sent by OpsX. OpsX never carries out the change.</div></td></tr></table></body></html>`;

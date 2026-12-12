@@ -1,0 +1,24 @@
+%% Purpose: how long each kind of record lives, and what ends it.
+flowchart LR
+  subgraph short["Days to weeks"]
+    a["Sessions: 8 h"]
+    b["Search results: 7 days"]
+    c["AWS metrics: 14 days"]
+    d["Check results: 30 days"]
+  end
+  subgraph mid["Months"]
+    e["CloudTrail events,<br/>workflow runs: 90 days"]
+    f["AWS changes: 180 days"]
+    g["Activity log: 365 days"]
+    h["Change requests:<br/>as set in OpsX"]
+  end
+  subgraph long["Until someone deletes it"]
+    i["Baselines and their versions"]
+    j["Problems, situations, evidence"]
+    k["Audit log"]
+    l["Delivery proofs, reports"]
+    m["Monthly figures"]
+  end
+  job["Daily jobs<br/>worker, collector, runner"]
+  job --> short
+  job --> mid

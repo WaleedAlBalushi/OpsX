@@ -1,0 +1,15 @@
+%% Purpose: from a page to a signed document.
+flowchart TB
+  page["Any page with evidence"]
+  cap["Capture: text, every table row,<br/>chart data, whole diagrams"]
+  doc["Document of plain parts<br/>findings: confirmed, suspected, not available"]
+  aud{"For whom?"}
+  int["Internal copy<br/>secrets hidden"]
+  cust["Customer copy<br/>other customers, staff, searches,<br/>addresses, AWS ids removed"]
+  srv["Server: checks, cleans,<br/>numbers RPT-nnnnn"]
+  sig["SHA-256 and Ed25519"]
+  out(["A4 pages: PDF, PNG, CSV,<br/>signed file, or to a manager"])
+  page --> cap --> doc --> aud
+  aud --> int --> srv
+  aud --> cust --> srv
+  srv --> sig --> out

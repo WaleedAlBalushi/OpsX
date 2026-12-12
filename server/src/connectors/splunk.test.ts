@@ -6,7 +6,18 @@ import contextAdmin from "../../test/fixtures/splunk/current-context-admin.json"
 import byIndex from "../../test/fixtures/splunk/search-by-index.json";
 import empty from "../../test/fixtures/splunk/search-empty.json";
 import internalCount from "../../test/fixtures/splunk/search-internal-count.json";
-import { ago, parseContext, parseIndexActivity, parseResults, splunkChecks } from "./splunk";
+import { summarize } from "../setup/doctor";
+import { ago, licenceDeniedCheck, parseContext, parseIndexActivity, parseResults, splunkChecks } from "./splunk";
+
+describe("licence permission seen by the health check", () => {
+  it("turns a passed Doctor result into Partly, never healthy", () => {
+    const passed = [{ name: "Login", state: "ok" as const, detail: "" }];
+    expect(summarize(passed)).toBe("ok");
+    const check = licenceDeniedCheck("HTTP 403");
+    expect(summarize([...passed, check])).toBe("partial");
+    expect(check.detail).toContain("HTTP 403");
+  });
+});
 
 // A fake splunkd answering from fixtures. Each test sets what it answers.
 let server: Server;
@@ -77,7 +88,10 @@ describe("splunk parsers", () => {
 });
 
 describe("splunk Connection Doctor", () => {
+  // The recorded account predates license_read (ADR-0025); this is it with the capability added.
+  const withLicence = (roles: string[], capabilities: string[]) => [200, { entry: [{ content: { username: "opsx_reader", roles, capabilities } }] }] as [number, unknown];
   it("passes login, permission and test query for a read-only account", async () => {
+    answers.context = withLicence(["opsx_license_reader", "user"], ["get_metadata", "license_read", "list_health", "rest_properties_get", "search"]);
     const checks = await splunkChecks(target(), NOW);
     expect(states(checks)).toEqual(["ok", "ok", "ok"]);
     expect(checks[0].detail).toContain("opsx_reader");
@@ -106,6 +120,17 @@ describe("splunk Connection Doctor", () => {
     const checks = await splunkChecks(target(), NOW);
     expect(checks[1].state).toBe("warn");
     expect(checks[1].fix).toContain("_internal");
+  });
+  it("warns without license_read; for OpsX's own role it gives the command, and the connection stays", async () => {
+    answers.context = withLicence(["opsx_reader"], ["list_health", "search"]);
+    const own = (await splunkChecks(target(), NOW))[1];
+    expect(own.state).toBe("warn");
+    expect(own.fix).toContain("license_read");
+    expect(own.command).toContain("capabilities=license_read");
+    // Another role (the recorded account's) is the admin's to change: say what is missing, no command.
+    answers.context = [200, context];
+    const other = (await splunkChecks(target(), NOW))[1];
+    expect([other.state, other.command]).toEqual(["warn", undefined]);
   });
   it("fails permission without the search capability", async () => {
     answers.context = [200, { entry: [{ content: { username: "opsx_reader", roles: [], capabilities: ["list_health"] } }] }];

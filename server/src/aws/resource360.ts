@@ -1,7 +1,7 @@
 import type { Indicator } from "./exposure";
 import { health, routeTableOf, tierOf, type Link, type Row } from "./topology";
 
-// Resource 360° (plan §14): everything OpsX knows about one AWS resource, assembled once from the discovered graph.
+// Resource 360°: everything OpsX knows about one AWS resource, assembled once from the discovered graph.
 // Pure: the controller loads rows, links, coverage and OpsX records. Every fact says where it comes from:
 //   aws      read from AWS (call and field)
 //   opsx     OpsX analysis over AWS facts (the rule is named)
@@ -175,7 +175,7 @@ export function splunkHostOf(
     .filter((x): x is string => typeof x === "string" && !!x)
     .map((x) => x.toLowerCase().split(".")[0]!);
   const hit = m.hosts.filter((h) =>
-    names.includes(h.host.toLowerCase().split(".")[0]!),
+    names.includes((h.host ?? "").toLowerCase().split(".")[0]!),
   );
   return hit.length === 1
     ? {

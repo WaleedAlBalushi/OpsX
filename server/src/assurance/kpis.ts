@@ -109,12 +109,6 @@ function unionMinutes(
   return total / 60_000;
 }
 
-const overlap = (a: Date, b: Date, from: Date, to: Date) =>
-  Math.max(
-    0,
-    Math.min(b.getTime(), to.getTime()) - Math.max(a.getTime(), from.getTime()),
-  ) / 60_000;
-
 export function computeKpis(input: {
   from: Date;
   to: Date;

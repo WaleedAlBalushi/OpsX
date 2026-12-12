@@ -1,0 +1,20 @@
+%% Purpose: sending one change, or a report, to a manager.
+sequenceDiagram
+  autonumber
+  actor E as Engineer
+  participant A as API
+  participant D as Database
+  participant M as Mail sender
+  actor L as SOC lead or admin
+  E->>A: Send to manager
+  A-->>E: people who may receive it: active, not yourself, allowed to see the customer
+  A->>D: the change, what is wrong now, last changes on it
+  A->>A: secrets removed
+  A-->>E: exactly what will be sent
+  E->>A: send, with a reason
+  A->>D: change_shares row
+  opt a sender is set up and the person has an address
+    A->>M: email with a link into OpsX
+  end
+  L->>A: Shared with me
+  A->>D: opened at

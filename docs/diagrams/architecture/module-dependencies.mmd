@@ -1,0 +1,44 @@
+%% Purpose: which server modules build on which. Arrows point at what a module needs.
+flowchart TB
+  subgraph edge["Edge"]
+    auth["auth<br/>guard, sessions, scope"]
+    rec["change-recorder<br/>audit of every write"]
+  end
+  subgraph features["Features"]
+    assurance["assurance"]
+    aws["aws"]
+    operations["operations"]
+    workflows["workflows"]
+    onboarding["onboarding"]
+    recovery["recovery"]
+    search["search-studio"]
+    config["splunk-config"]
+    files["server-files"]
+    activity["activity"]
+  end
+  subgraph reach["Reaching systems"]
+    connectors["connectors<br/>Splunk, HTTP"]
+    execution["execution<br/>SSH, SSM, allow-list"]
+    awsclient["aws/client<br/>credentials, errors"]
+  end
+  subgraph base["Foundation"]
+    db["db, config, validate"]
+    sec["security<br/>secretbox, password, signing"]
+    audit["audit"]
+  end
+  assurance --> connectors
+  search --> connectors
+  workflows --> connectors & execution
+  config & files & recovery --> execution
+  operations --> execution & awsclient
+  aws --> awsclient
+  recovery --> awsclient
+  onboarding --> execution & awsclient & recovery & config
+  execution --> awsclient
+  search & config --> operations
+  aws --> assurance
+  activity --> aws
+  edge --> features
+  connectors & execution & awsclient --> sec
+  features --> audit
+  features --> db

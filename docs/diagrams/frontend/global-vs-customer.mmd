@@ -1,0 +1,24 @@
+%% Purpose: why the same thing never has two pages: global views summarize, the customer's workspace holds the detail.
+flowchart LR
+  subgraph g["Across all customers"]
+    g1["Servers"]
+    g2["Splunk"]
+    g3["Telemetry"]
+    g4["Ingestion & licence"]
+    g5["Baselines"]
+    g6["Problems, Change history, Recovery<br/>filtered by customer"]
+  end
+  pick["A row names its customer"]
+  subgraph one["That customer's workspace"]
+    c1["environment/server/:rid"]
+    c2["environment/splunk/:rid"]
+    c3["telemetry"]
+    c4["telemetry?mode=ingestion"]
+    c5["telemetry?mode=baselines"]
+  end
+  sh["Shared, internal and unassigned<br/>/servers/:id, /splunk/:id"]
+  back["Back to … keeps where you came from"]
+  g1 & g2 & g3 & g4 & g5 --> pick
+  pick --> c1 & c2 & c3 & c4 & c5
+  pick -.->|"no single customer"| sh
+  one --> back --> g

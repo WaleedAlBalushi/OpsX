@@ -1,24 +1,15 @@
+import { openReport } from "../app/report/generate";
 import { useState, type ReactNode } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import { useAuth } from "../auth";
 import { ChangeEvidence } from "./ChangeEvidence";
 import { ApprovalNotifications } from "./ChangeNotify";
-import { Topbar, KeyValues } from "../kit";
+import { KeyValues } from "../kit";
 import { ErrorNote, Loading, useLoad } from "../ui";
 import { Tag } from "../console/deck";
-import {
-  CHANGE_TABS,
-  fmt,
-  KIND_WORD,
-  ref,
-  RISK_TONE,
-  StatusTag,
-  Track,
-  windowText,
-  type Status,
-  type Target,
-} from "./ChangeShared";
+import { fmt, KIND_WORD, ref, RISK_TONE, StatusTag, Track, windowText, type Status, type Target } from "./ChangeShared";
+import { Explain } from "../app/explain";
 
 // Change Management › one change. One question: what is this change, where does it stand, and what happens next?
 // Top: the decision or next step for the person looking; then the proposal; then resources, muting, the record of
@@ -88,6 +79,8 @@ interface Detail {
   } | null;
   maintenance: { id: string; starts_at: string; ends_at: string } | null;
   targets: Target[];
+  /** Operations (AWS or Splunk service, ADR-0010/0011) that name this change as their authority. */
+  operations?: Array<{ id: string; number: number; action: string; target_kind: string; resource_name: string | null; status: string; requested_at: string; finished_at: string | null; error: string | null; requester: string }>;
   suppressChecks: Array<{
     id: string;
     kind: string;
@@ -179,10 +172,6 @@ export function ChangeDetail() {
   const decide = can("approve") || can("reject") || can("return");
   return (
     <>
-      <Topbar
-        crumbs={["Change Management", ref(c.number)]}
-        tabs={CHANGE_TABS(null)}
-      />
       <div className="page stack">
         <div className="page-head">
           <div>
@@ -205,9 +194,9 @@ export function ChangeDetail() {
           <button
             type="button"
             className="btn cm-print"
-            onClick={() => window.print()}
+            onClick={() => openReport()}
           >
-            Print
+            Report
           </button>
           {can("edit") && (
             <Link className="btn" to={`/changes/${c.id}/edit`}>
@@ -223,14 +212,14 @@ export function ChangeDetail() {
         />
         <ErrorNote error={error} />
         {notice && <p className="cm-note">{notice}</p>}
+        {/* Two columns on a wide screen (redesign): what to do now on the right, sticky; the change itself on the left. */}
+        <div className="cm-layout">
+        <aside className="cm-side stack">
 
         {decide && (
           <section className="card stack cm-decide">
             <h2>Your decision</h2>
-            <p className="muted small">
-              Approving doesn't run anything; the engineer does the work and
-              records it afterwards.
-            </p>
+            <p className="muted small"><Explain>{"Approving doesn't run anything; the engineer does the work and records it afterwards."}</Explain></p>
             <textarea
               rows={2}
               placeholder="Note (required to reject or return)"
@@ -423,10 +412,7 @@ export function ChangeDetail() {
                     Save the work record
                   </button>
                 </div>
-                <p className="muted small">
-                  OpsX then checks the verification conditions it can check; it
-                  never marks a change verified without them.
-                </p>
+                <p className="muted small"><Explain>{"OpsX then checks the verification conditions it can check; it never marks a change verified without them."}</Explain></p>
               </div>
             )}
             {(open === "cancel" || open === "close") && (
@@ -453,6 +439,15 @@ export function ChangeDetail() {
           </section>
         )}
 
+        <Timeline
+          c={c}
+          onComment={async (text) => {
+            await api.post(`/changes/${c.id}/comment`, { note: text });
+            d.reload();
+          }}
+        />
+        </aside>
+        <div className="cm-main stack">
         <section className="card stack">
           <h2>The proposal</h2>
           <div className="cm-grid">
@@ -603,6 +598,26 @@ export function ChangeDetail() {
           />
         )}
 
+        {(c.operations?.length ?? 0) > 0 && (
+          <section className="card stack">
+            <h2>Operations under this change</h2>
+            <p className="small">Each was approved and run by OpsX's operator, and checked by reading the result back.</p>
+            <ul className="dk-lines">
+              {c.operations!.map((o) => (
+                <li key={o.id}>
+                  <span className="mono dk-note">#{o.number}</span>
+                  <span>
+                    <b>{o.action}</b> · {o.resource_name ?? ""} · {o.status.replace(/_/g, " ")}
+                    <br />
+                    <span className="dk-note">{o.requester} · {fmt(o.requested_at)}{o.error ? ` · ${o.error}` : ""}</span>
+                  </span>
+                </li>
+              ))}
+            </ul>
+            <Link to="/aws/operations">Open the operations queue</Link>
+          </section>
+        )}
+
         <Verification c={c} />
 
         <ChangeEvidence
@@ -615,13 +630,8 @@ export function ChangeDetail() {
           lead={me?.role === "admin" || me?.role === "soc_lead"}
         />
 
-        <Timeline
-          c={c}
-          onComment={async (text) => {
-            await api.post(`/changes/${c.id}/comment`, { note: text });
-            d.reload();
-          }}
-        />
+        </div>
+        </div>
       </div>
     </>
   );

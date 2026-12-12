@@ -1,0 +1,24 @@
+%% Purpose: every way OpsX touches a Splunk, with its own credential and limit.
+flowchart LR
+  subgraph opsx["OpsX"]
+    reads["Checks and discovery"]
+    studio["Search Studio"]
+    macro["Macro changes<br/>operation"]
+    cfg["Configuration and files"]
+    ctl["Service control<br/>operation"]
+  end
+  subgraph rest["Splunk REST 8089"]
+    ro["opsx_reader token<br/>search, list_health, license_read"]
+    mt["Macro token, optional<br/>admin_all_objects"]
+  end
+  subgraph srv["The Splunk server"]
+    conf["opsx-splunkconf<br/>as the Splunk user, read-only"]
+    app["opsx-splunkconf-apply<br/>local .conf only"]
+    wrap["opsx-splunkctl<br/>status, start, stop, restart, logs"]
+  end
+  reads & studio --> ro
+  macro ==>|"after approval"| mt
+  cfg --> conf
+  cfg ==>|"after approval"| app
+  ctl ==>|"after approval"| wrap
+  ro --> idx[("Indexes, _internal,<br/>_introspection")]

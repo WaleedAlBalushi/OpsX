@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   Body,
+  ConflictException,
   Controller,
   Delete,
   Get,
@@ -11,7 +12,7 @@ import {
   Req,
 } from "@nestjs/common";
 import { audit, clientIp } from "../audit";
-import { one, query } from "../db";
+import { one, query, tx } from "../db";
 import { AuthedRequest, Roles } from "../auth/guard";
 import { bool, int, oneOf, req as reqText, text, uuid } from "../validate";
 import { selectorProblem, type Selector } from "./access";
@@ -96,6 +97,7 @@ const dup = (e: unknown) => {
 
 @Controller("servers")
 export class ServersController {
+  // Every registered server with its customer, channels and capabilities.
   @Get()
   async list() {
     return serversWithAccess();
@@ -113,8 +115,9 @@ export class ServersController {
       customer: string | null;
     }>(
       `SELECT r.resource_id AS instance_id, r.name, r.region, r.state,
-         (SELECT ac.customer_id FROM aws_account_customers ac WHERE ac.account_id = r.account_id LIMIT 1) AS customer_id,
-         (SELECT c.name FROM aws_account_customers ac JOIN customers c ON c.id = ac.customer_id WHERE ac.account_id = r.account_id LIMIT 1) AS customer
+         -- A suggested owner only when the account is dedicated to one customer (was: any linked customer).
+         (SELECT ac.customer_id FROM aws_account_owners ac WHERE ac.account_id = r.account_id) AS customer_id,
+         (SELECT c.name FROM aws_account_owners ac JOIN customers c ON c.id = ac.customer_id WHERE ac.account_id = r.account_id) AS customer
        FROM aws_resources r
        WHERE r.type = 'ec2_instance' AND r.gone_at IS NULL
          AND NOT EXISTS (SELECT 1 FROM servers s WHERE s.deleted_at IS NULL AND s.aws_instance_id = r.resource_id)
@@ -135,6 +138,7 @@ export class ServersController {
     return { aws, splunk };
   }
 
+  // One server with its bindings, capabilities and recent runs.
   @Get(":id")
   async get(@Param("id") id: string) {
     const [v] = await serversWithAccess(uuid(id));
@@ -142,6 +146,7 @@ export class ServersController {
     return v;
   }
 
+  // Register a server by address, or by EC2 instance id.
   @Post()
   @Roles(...LEAD)
   async create(@Body() body: B, @Req() req: AuthedRequest) {
@@ -172,6 +177,7 @@ export class ServersController {
     return row;
   }
 
+  // Change a server's details, customer, environment or linked Splunk.
   @Put(":id")
   @Roles(...LEAD)
   async update(
@@ -267,21 +273,47 @@ export class ServersController {
     return checkAccess(again!, route);
   }
 
+  // Remove a server registered by hand, with its bindings and agent set-ups. One made by Add connection is disconnected there.
   @Delete(":id")
   @Roles(...LEAD)
   async remove(@Param("id") id: string, @Req() req: AuthedRequest) {
-    const row = await one<{ name: string }>(
-      "UPDATE servers SET deleted_at = NOW() WHERE id = $1 AND deleted_at IS NULL RETURNING name",
+    const live = await one<{ name: string }>(
+      "SELECT name FROM enrollments WHERE server_id = $1 AND state <> 'cancelled' LIMIT 1",
       [uuid(id)],
     );
+    if (live)
+      throw new ConflictException(
+        "This server was connected with Add connection. Use Disconnect there (Settings › Add connection): it also removes its connections and agent set-ups.",
+      );
+    // Its own bindings and agent set-ups go with it: left behind, they'd keep its connections "in use" with no page to
+    // remove them on. Rules stay (they apply to other servers).
+    const { row, setUps } = await tx(async (c) => {
+      const r = await c.query<{ name: string }>(
+        "UPDATE servers SET deleted_at = NOW() WHERE id = $1 AND deleted_at IS NULL RETURNING name",
+        [id],
+      );
+      const had = await c.query<{ label: string }>(
+        "SELECT label FROM server_capabilities WHERE server_id = $1 ORDER BY label",
+        [id],
+      );
+      if (r.rows[0])
+        for (const t of [
+          "execution_bindings",
+          "server_access_checks",
+          "recovery_agents",
+          "server_file_access",
+          "splunk_config_access",
+          "splunk_controls",
+        ])
+          await c.query(`DELETE FROM ${t} WHERE server_id = $1`, [id]);
+      return { row: r.rows[0], setUps: had.rows.map((x) => x.label) };
+    });
     if (!row) throw new NotFoundException();
-    // Its explicit bindings go with it; rules stay (they apply to other servers).
-    await query("DELETE FROM execution_bindings WHERE server_id = $1", [id]);
     await audit(
       req.auth.user,
       "server.removed",
       { type: "server", id },
-      { name: row.name },
+      { name: row.name, setUps },
       clientIp(req),
     );
     return { ok: true };
@@ -328,6 +360,7 @@ function selector(body: B): Selector {
 
 @Controller("execution-bindings")
 export class ExecutionBindingsController {
+  // Which connection reaches which server, with the result of its last access check.
   @Get()
   async list() {
     const rows = await query(
@@ -340,6 +373,7 @@ export class ExecutionBindingsController {
     return { bindings: rows, connections: await execConnections() };
   }
 
+  // Bind an SSH or SSM connection to a server or to servers matching a selector.
   @Post()
   @Roles("admin")
   async create(@Body() body: B, @Req() req: AuthedRequest) {
@@ -382,6 +416,7 @@ export class ExecutionBindingsController {
     return row;
   }
 
+  // Switch a binding on or off.
   @Post(":id/enabled")
   @Roles("admin")
   async setEnabled(
@@ -405,6 +440,7 @@ export class ExecutionBindingsController {
     return { ok: true };
   }
 
+  // Remove a binding.
   @Delete(":id")
   @Roles("admin")
   async remove(@Param("id") id: string, @Req() req: AuthedRequest) {

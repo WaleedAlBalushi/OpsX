@@ -1,0 +1,28 @@
+%% Purpose: every destination of the sidebar and the views below it.
+flowchart LR
+  root["OpsX"]
+  subgraph ws["Workspace"]
+    home["Home"]
+    cust["Customers<br/>Customers · Servers · Splunk · Telemetry ·<br/>Ingestion & licence · Baselines"]
+    search["Search<br/>Search · Library · Macros · Runs · Access"]
+  end
+  subgraph pr["Problems"]
+    queue["Queue"]
+    sit["Situations & maintenance"]
+  end
+  subgraph inf["Infrastructure"]
+    cloud["Cloud<br/>Overview · Resources · Security ·<br/>Cost · Accounts"]
+    map["Fleet map<br/>Fleet · Architecture · Flow · Impact ·<br/>Dependencies · AWS network"]
+    rec["Recovery & Portability<br/>Environment · Storage · Schedules ·<br/>Activity · Settings"]
+  end
+  subgraph oth["Changes, automation, reporting"]
+    chg["Change history"]
+    wf["Workflows<br/>Workflows · Runs & approvals"]
+    rep["Reports"]
+  end
+  subgraph set["Settings"]
+    s1["Add connection · Connections"]
+    s2["Integrations & access · Automation access ·<br/>Automatic investigations"]
+    s3["Users · Email sign-in · Audit log ·<br/>Platform health · Lab"]
+  end
+  root --> ws & pr & inf & oth & set

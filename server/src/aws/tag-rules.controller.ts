@@ -16,7 +16,7 @@ import { AuthedRequest, Roles } from "../auth/guard";
 import { text, uuid } from "../validate";
 import { customerFor, matchRules, type TagRule } from "./tag-rules";
 
-// Customer tag rules (plan §10): an admin approves "AWS tag key = value → OpsX customer". Read-only towards AWS.
+// Customer tag rules: an admin approves "AWS tag key = value → OpsX customer". Read-only towards AWS.
 // Owner page: Global Accounts & Regions › Accounts & access › Customer tag rules; used by AWS issues, Resource 360°,
 // reports and the customer page.
 
@@ -42,7 +42,7 @@ const loadRules = () =>
     }
   >(
     `SELECT r.id, r.account_id, r.tag_key, r.tag_value, r.customer_id, c.name AS customer, k.name AS account, r.approved_at,
-       u.email AS approved_by
+       u.username AS approved_by
      FROM aws_customer_tag_rules r JOIN customers c ON c.id = r.customer_id
      LEFT JOIN aws_accounts a ON a.id = r.account_id LEFT JOIN connections k ON k.id = a.connection_id
      LEFT JOIN users u ON u.id = r.approved_by ORDER BY lower(r.tag_key), r.tag_value`,
@@ -133,6 +133,7 @@ export class AwsTagRulesController {
     };
   }
 
+  // Add a rule: resources with this tag belong to this customer. An admin decides it, so it counts at once.
   @Post("tag-rules")
   @Roles("admin")
   async create(
@@ -165,6 +166,7 @@ export class AwsTagRulesController {
     return r;
   }
 
+  // Remove a tag rule.
   @Delete("tag-rules/:id")
   @Roles("admin")
   async remove(@Param("id") id: string, @Req() req: AuthedRequest) {

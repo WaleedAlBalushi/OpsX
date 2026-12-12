@@ -6,8 +6,10 @@ import {
   GetCostForecastCommand,
   type Expression,
   type GetCostAndUsageCommandOutput,
+  type GroupDefinition,
   type ResultByTime,
 } from "@aws-sdk/client-cost-explorer";
+import { BillingSdkMissing, loadBillingSdk, readCredits } from "./credits";
 import {
   CostOptimizationHubClient,
   ListRecommendationsCommand,
@@ -19,8 +21,9 @@ import {
 import { query, tx } from "../db";
 import { classify, sdkConfig, type AwsAuth } from "./client";
 import { authOf } from "./inventory";
+import { allocationKey } from "./tag-rules";
 
-// B1 cost and budgets (plan §8.1). Read-only billing APIs through a separate billing connection. Every amount shown is
+// B1 cost and budgets. Read-only billing APIs through a separate billing connection. Every amount shown is
 // AWS's own number; OpsX only adds comparisons of those numbers and labels them. Cost Explorer charges per request
 // (each page counts), so every Cost Explorer call first takes one unit of the connection's daily request budget.
 
@@ -33,6 +36,16 @@ export const BILLING_ACTIONS = [
   ["freetier:GetFreeTierUsage", "Free Tier usage"],
   ["cost-optimization-hub:ListRecommendations", "AWS savings recommendations"],
 ] as const;
+// Optional and not in the generated policy: an AWS administrator adds this permission to the billing role by hand. The action name follows AWS's naming; confirm it in the Service
+// Authorization Reference before adding it. Read only.
+export const CREDITS_ACTIONS = [
+  ["billing:GetCredits", "Credits: remaining balance and expiry (AWS Billing API), optional"],
+] as const;
+
+// Closed months don't change, so the 13-month history (and the slow-moving parts) are read at most once in
+// this many hours. Cost Explorer keeps 13 months of history (14 with multi-year data turned on).
+export const DAILY_PART_HOURS = 20;
+export const HISTORY_MONTHS = 13;
 
 export interface BillingRow {
   id: string;
@@ -51,7 +64,8 @@ export interface BillingRow {
 }
 export interface PartState {
   at: string;
-  state: "ok" | "denied" | "not_enabled" | "failed" | "cap";
+  // unavailable: OpsX can't read it yet for a reason it names (no tag rule, SDK package not approved).
+  state: "ok" | "denied" | "not_enabled" | "failed" | "cap" | "unavailable";
   error: string | null;
   requests: number;
 }
@@ -175,6 +189,8 @@ export function failure(e: unknown): Omit<PartState, "at" | "requests"> {
       state: "cap",
       error: "Daily Cost Explorer request budget reached",
     };
+  if ((e as Error)?.name === "Unavailable")
+    return { state: "unavailable", error: (e as Error).message };
   const k = classify(e);
   const msg = `${k.code}: ${k.message}`.slice(0, 300);
   if (
@@ -194,6 +210,12 @@ interface Clients {
   budgets: { send(c: unknown): Promise<any>; destroy(): void };
   freetier: { send(c: unknown): Promise<any>; destroy(): void };
   coh: { send(c: unknown): Promise<any>; destroy(): void };
+  // Tests only: the AWS Billing API client and its GetCredits command (the real one is loaded on demand).
+  billing?: {
+    client: { send(c: unknown): Promise<any>; destroy(): void };
+    BillingClient: new (cfg: unknown) => { send(c: unknown): Promise<any>; destroy(): void };
+    GetCreditsCommand: new (input: Record<string, unknown>) => unknown;
+  };
 }
 export function billingClients(auth: AwsAuth): Clients {
   const cfg = sdkConfig(auth, BILLING_REGION);
@@ -280,23 +302,27 @@ export async function refreshBilling(
     end: string,
     granularity: "DAILY" | "MONTHLY",
     groupBy: string,
-    secondGroup?: string,
+    secondGroup?: string | GroupDefinition,
     filter?: Expression,
   ) => {
     const all: ResultByTime[] = [];
     let token: string | undefined;
+    const second: GroupDefinition | undefined =
+      typeof secondGroup === "string"
+        ? { Type: "DIMENSION", Key: secondGroup }
+        : secondGroup;
+    // Usage quantities only make sense per usage type.
+    const withQuantity = second?.Type === "DIMENSION";
     for (let page = 0; page < 5; page++) {
       await count();
       const o: GetCostAndUsageCommandOutput = await c.ce.send(
         new GetCostAndUsageCommand({
           TimePeriod: { Start: start, End: end },
           Granularity: granularity,
-          Metrics: [...COST_METRICS, ...(secondGroup ? ["UsageQuantity"] : [])],
+          Metrics: [...COST_METRICS, ...(withQuantity ? ["UsageQuantity"] : [])],
           GroupBy: [
             { Type: "DIMENSION", Key: groupBy },
-            ...(secondGroup
-              ? [{ Type: "DIMENSION" as const, Key: secondGroup }]
-              : []),
+            ...(second ? [second] : []),
           ],
           ...(filter ? { Filter: filter } : {}),
           NextPageToken: token,
@@ -307,6 +333,17 @@ export async function refreshBilling(
       if (!token) break;
     }
     return pointsOf(all);
+  };
+  // A part read successfully within the last `hours` isn't read again (closed months and slow data don't change).
+  const fresh = (part: string, hours: number) => {
+    const p = b.parts?.[part];
+    return (
+      p?.state === "ok" && Date.now() - Date.parse(p.at) < hours * 3_600_000
+    );
+  };
+  const historyDue = !fresh("history", DAILY_PART_HOURS);
+  const usageOnly: Expression = {
+    Not: { Dimensions: { Key: "RECORD_TYPE", Values: ["Credit", "Refund"] } },
   };
   try {
     const dayFrom = ymd(monthStart(now, 1));
@@ -336,6 +373,10 @@ export async function refreshBilling(
     );
     const monthFrom = ymd(monthStart(now, 2));
     const nextMonth = ymd(monthStart(now, -1));
+    // Once a day the same reads cover 13 months (the history); otherwise the last 3. Same request count either way,
+    // unless AWS pages the longer answer.
+    const historyFrom = ymd(monthStart(now, HISTORY_MONTHS - 1));
+    const wideFrom = historyDue ? historyFrom : monthFrom;
     for (const [part, dim, key] of [
       ["by_region", "region", "REGION"],
       ["by_account", "account", "LINKED_ACCOUNT"],
@@ -346,8 +387,8 @@ export async function refreshBilling(
           b.id,
           "month",
           dim,
-          monthFrom,
-          await costQuery(count, monthFrom, nextMonth, "MONTHLY", key),
+          wideFrom,
+          await costQuery(count, wideFrom, nextMonth, "MONTHLY", key),
         ),
       );
     // Usage types per service (billing dimensions with their quantities): where the money goes inside a service.
@@ -393,6 +434,8 @@ export async function refreshBilling(
             : null,
       });
     });
+    // AWS runs anomaly detection once a day, so OpsX reads it at most once a day.
+    if (!fresh("anomalies", DAILY_PART_HOURS))
     await run("anomalies", async (count) => {
       await count();
       const o = await c.ce.send(
@@ -524,6 +567,74 @@ export async function refreshBilling(
         })),
       );
     });
+    // --- The slower parts, after everything above so the request budget protects the existing reads. ---
+    // 13 months by service, before credits and refunds: what each service used, month by month.
+    if (historyDue)
+      await run("history", async (count) =>
+        replacePoints(
+          b.id,
+          "month",
+          "service",
+          historyFrom,
+          await costQuery(
+            count,
+            historyFrom,
+            nextMonth,
+            "MONTHLY",
+            "SERVICE",
+            undefined,
+            usageOnly,
+          ),
+        ),
+      );
+    // Customer allocation: cost before credits and refunds by linked account, and by the allocation tag key (the key
+    // most approved tag rules use) when there is one. Rows are "<account>" or "<account> / <key>$<value>". AWS
+    // attributes cost to a tag only after the key is activated as a cost allocation tag; until then the value is empty.
+    await run("allocation", async (count) => {
+      const rules = await query<{ tag_key: string }>(
+        "SELECT tag_key FROM aws_customer_tag_rules",
+      );
+      const { key } = allocationKey(rules);
+      await replacePoints(
+        b.id,
+        "month",
+        "tag",
+        monthFrom,
+        await costQuery(
+          count,
+          monthFrom,
+          nextMonth,
+          "MONTHLY",
+          "LINKED_ACCOUNT",
+          key ? { Type: "TAG", Key: key } : undefined,
+          usageOnly,
+        ),
+      );
+    });
+    // Credits with their remaining balance and expiry, from the AWS Billing API (not Cost Explorer: not counted).
+    if (!fresh("credits", DAILY_PART_HOURS))
+      await run("credits", async () => {
+        if (!b.account_id)
+          throw new Error(
+            "The account ID isn't known yet: run the doctor first.",
+          );
+        const sdk = injected?.billing ?? (await loadBillingSdk());
+        if (!sdk) throw new BillingSdkMissing();
+        const client =
+          injected?.billing?.client ??
+          new sdk.BillingClient(sdkConfig(await billingAuth(b), BILLING_REGION));
+        try {
+          const credits = await readCredits(
+            client,
+            sdk.GetCreditsCommand,
+            b.account_id,
+            monthStart(now, HISTORY_MONTHS - 1),
+          );
+          await saveData(b.id, "credits", credits);
+        } finally {
+          if (!injected?.billing) client.destroy();
+        }
+      });
   } finally {
     if (!injected) Object.values(c).forEach((x) => x.destroy());
   }

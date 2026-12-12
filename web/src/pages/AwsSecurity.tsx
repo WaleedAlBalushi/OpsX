@@ -1,18 +1,10 @@
 import { useState } from "react";
-import { SecurityInvestigations } from "./AwsInvestigation";
 import { Link } from "react-router-dom";
-import { api } from "../api";
-import { ErrorNote, Loading, useLoad } from "../ui";
 import { sinceAgo } from "../console/ui";
-import { DataTable, EmptyState, useView, ViewTabs } from "../console/ds";
+import { DataTable, EmptyState } from "../console/ds";
 import { Card, Tag, type DeckTone } from "../console/deck";
-import {
-  COV,
-  ReadGaps,
-  ResourceDrawer,
-  typeLabel,
-  type AccountLite,
-} from "./AwsDiscovery";
+import { COV, typeLabel } from "./AwsDiscovery";
+import { Explain } from "../app/explain";
 
 // Security & IAM (B2): which identities, policies and controls exist, what is configured as exposed, and what AWS's
 // own security services found. Every indicator names the AWS configuration it comes from and what it doesn't prove.
@@ -31,8 +23,16 @@ interface Indicator {
   } | null;
   evidence: Array<{ source: string; detail: string }>;
   limits: string;
+  /** Plain words, class, response and the approved action (server finding-guide.ts). */
+  guide?: {
+    class: "configuration" | "exposure_path" | "verified" | "unknown";
+    plain: string;
+    why: string;
+    response: string;
+    action: null | { kind: "security_group_rules"; label: string };
+  };
 }
-interface Data {
+export interface Data {
   indicators: Indicator[];
   findings: Array<{
     row: string;
@@ -213,7 +213,7 @@ const SEV: Record<string, [string, DeckTone]> = {
   unknown: ["Unknown", "unk"],
 };
 const sev = (s: string) => SEV[s.toLowerCase()] ?? SEV.unknown!;
-const SOURCES: Array<[string, string]> = [
+export const SOURCES: Array<[string, string]> = [
   ["iam.authorization", "IAM"],
   ["iam.credentials", "IAM sign-in and keys"],
   ["accessanalyzer.findings", "Access Analyzer"],
@@ -228,7 +228,7 @@ const SOURCES: Array<[string, string]> = [
 
 // What each headline number is built from. A number is shown only for what was read: with no readable input it says
 // "Unknown", and with some inputs missing it says so next to the number.
-const EXPOSURE_INPUTS = [
+export const EXPOSURE_INPUTS = [
   "ec2.security_groups",
   "ec2.instances",
   "vpc.subnets",
@@ -242,13 +242,14 @@ const EXPOSURE_INPUTS = [
   "cloudtrail.trails",
   "kms.keys",
 ];
-const FINDING_INPUTS = [
+export const FINDING_INPUTS = [
   "securityhub.findings",
   "guardduty.findings",
   "inspector.findings",
   "accessanalyzer.findings",
 ];
-const VIEW_INPUTS: Record<string, [string, string[]]> = {
+export const VIEW_INPUTS: Record<string, [string, string[]]> = {
+  fix: ["The list of what to fix", [...EXPOSURE_INPUTS, ...FINDING_INPUTS]],
   investigations: ["The investigations", [...EXPOSURE_INPUTS, ...FINDING_INPUTS]],
   exposure: ["The indicator list", EXPOSURE_INPUTS],
   findings: ["The findings list", FINDING_INPUTS],
@@ -279,8 +280,8 @@ const VIEW_INPUTS: Record<string, [string, string[]]> = {
     ],
   ],
 };
-type Cov = keyof typeof COV;
-function sourceState(x: Data, id: string): Cov {
+export type Cov = keyof typeof COV;
+export function sourceState(x: Data, id: string): Cov {
   const rows = x.coverage.filter((c) => c.collector === id);
   if (!rows.length) return "never";
   for (const s of [
@@ -293,9 +294,9 @@ function sourceState(x: Data, id: string): Cov {
     if (rows.some((r) => r.state === s)) return s;
   return rows.every((r) => r.state === "complete") ? "complete" : "never";
 }
-const readable = (s: Cov) => s === "complete" || s === "partial";
+export const readable = (s: Cov) => s === "complete" || s === "partial";
 // Readable inputs, inputs OpsX is blind to (no permission, failed, never read) and services that aren't on.
-function inputs(x: Data, ids: string[]) {
+export function inputs(x: Data, ids: string[]) {
   const st = ids.map((id) => sourceState(x, id));
   return {
     read: st.filter(readable).length,
@@ -306,312 +307,7 @@ function inputs(x: Data, ids: string[]) {
   };
 }
 
-export function AwsSecurityView({ accounts }: { accounts: AccountLite[] }) {
-  const [account, setAccount] = useState(accounts[0]?.id ?? "");
-  const [view, setView] = useView([
-    "investigations",
-    "exposure",
-    "findings",
-    "identities",
-    "network",
-    "changes",
-    "logging",
-  ] as const);
-  const [open, setOpen] = useState<string | null>(null);
-  const d = useLoad(
-    () =>
-      account
-        ? api.get<Data>(`/aws/security?accountId=${account}`)
-        : Promise.resolve(null),
-    [account],
-  );
-  if (!accounts.length)
-    return (
-      <EmptyState title="No AWS account connected">
-        Connect an account in Accounts & Regions.
-      </EmptyState>
-    );
-  const x = d.data;
-  const exp = x ? inputs(x, EXPOSURE_INPUTS) : null;
-  const fin = x ? inputs(x, FINDING_INPUTS) : null;
-  const iam = x ? sourceState(x, "iam.authorization") : "never";
-  const trails = x ? sourceState(x, "cloudtrail.trails") : "never";
-  const config = x ? sourceState(x, "config.recorders") : "never";
-  return (
-    <>
-      {accounts.length > 1 && (
-        <div className="aws-filters">
-          <select
-            value={account}
-            onChange={(e) => setAccount(e.target.value)}
-            aria-label="Account"
-          >
-            {accounts.map((a) => (
-              <option key={a.id} value={a.id}>
-                {a.name}
-              </option>
-            ))}
-          </select>
-        </div>
-      )}
-      <ErrorNote error={d.error} />
-      {!x && !d.error && <Loading />}
-      {x && (
-        <>
-          <SourcesLine x={x} />
-          <div className="dk-tiles">
-            <span className="dk-tile">
-              Exposure indicators
-              <b>
-                {!exp!.read
-                  ? "Unknown"
-                  : `${x.indicators.filter((i) => i.severity === "high").length} high${exp!.blind ? " at least" : ""}`}
-              </b>
-              <span>
-                {!exp!.read
-                  ? "None of the configuration these rules check could be read"
-                  : `${x.indicators.filter((i) => i.severity === "medium").length} medium · ${x.indicators.filter((i) => i.severity === "low").length} low · OpsX rules over configuration${exp!.blind ? ` · ${exp!.blind} of ${exp!.total} inputs not read` : ""}`}
-              </span>
-            </span>
-            <span className="dk-tile">
-              AWS security findings
-              <b>
-                {fin!.read
-                  ? `${x.findings.filter((f) => ["HIGH", "CRITICAL"].includes(f.severity)).length} high or critical`
-                  : fin!.blind
-                    ? "Unknown"
-                    : "No finding service enabled"}
-              </b>
-              <span>
-                {fin!.read
-                  ? `${x.findings.length} active, reported by ${fin!.read} of ${fin!.total} AWS services`
-                  : "Security Hub, GuardDuty, Inspector, Access Analyzer"}
-                {fin!.blind ? ` · ${fin!.blind} not readable` : ""}
-                {fin!.off && fin!.read ? ` · ${fin!.off} not enabled` : ""}
-              </span>
-            </span>
-            <span className="dk-tile">
-              Identities
-              <b>
-                {readable(iam)
-                  ? `${x.identity.users.length} users · ${x.identity.roles.filter((r) => !r.serviceLinked).length} roles`
-                  : "Unknown"}
-              </b>
-              <span>
-                {!readable(iam)
-                  ? `IAM wasn't read (${COV[iam].word.toLowerCase()}): users and roles aren't counted`
-                  : readable(sourceState(x, "iam.credentials"))
-                    ? `${x.identity.users.filter((u) => u.console && !u.mfa).length} console users without MFA`
-                    : "MFA and access keys not read"}
-                {x.identity.account
-                  ? ` · root MFA ${x.identity.account.rootMfa ? "on" : "off"}`
-                  : ""}
-              </span>
-            </span>
-            <span className="dk-tile">
-              Audit logging
-              <b>
-                {!readable(trails)
-                  ? "Unknown"
-                  : x.logging.trails.some(
-                        (t) => t.multiRegion && t.state === "logging",
-                      )
-                    ? "Multi-Region trail logging"
-                    : x.logging.trails.length
-                      ? "No multi-Region trail"
-                      : "No trail exists"}
-              </b>
-              <span>
-                {!readable(trails)
-                  ? `Trails weren't read (${COV[trails].word.toLowerCase()}) · `
-                  : ""}
-                {x.logging.recorders.some((r) => r.state === "recording")
-                  ? "AWS Config recording"
-                  : readable(config) || config === "not_enabled"
-                    ? "AWS Config not recording"
-                    : `AWS Config not read (${COV[config].word.toLowerCase()})`}
-              </span>
-            </span>
-          </div>
-          <ViewTabs
-            label="Security view"
-            value={view}
-            onChange={setView}
-            options={[
-              { key: "investigations", label: "Investigations" },
-              {
-                key: "exposure",
-                label: "Exposure",
-                note: exp!.read ? x.indicators.length : "?",
-              },
-              {
-                key: "findings",
-                label: "AWS findings",
-                note: fin!.read ? x.findings.length : fin!.blind ? "?" : 0,
-              },
-              { key: "identities", label: "Identities & policies" },
-              {
-                key: "network",
-                label: "Network access",
-                note: readable(sourceState(x, "ec2.security_groups"))
-                  ? x.networkAccess.length
-                  : "?",
-              },
-              {
-                key: "changes",
-                label: "Security changes",
-                note: x.changes.filter((c) => c.risk).length || undefined,
-              },
-              { key: "logging", label: "Logging & encryption" },
-            ]}
-          />
-          <ReadGaps
-            what={VIEW_INPUTS[view][0]}
-            gaps={x.coverage.filter(
-              (c) =>
-                VIEW_INPUTS[view][1].includes(c.collector) &&
-                !readable(c.state),
-            )}
-          />
-          {view === "investigations" ? (
-            <SecurityInvestigations account={account} />
-          ) : view === "exposure" ? (
-            exp!.read ? (
-              <Exposure items={x.indicators} onOpen={setOpen} />
-            ) : (
-              <EmptyState title="Exposure unknown">
-                None of the configuration these rules check could be read, so
-                OpsX can't say whether anything is exposed.
-              </EmptyState>
-            )
-          ) : view === "findings" ? (
-            <Findings x={x} onOpen={setOpen} />
-          ) : view === "network" ? (
-            readable(sourceState(x, "ec2.security_groups")) ? (
-              <NetworkAccess x={x} onOpen={setOpen} />
-            ) : (
-              <EmptyState title="Network access unknown">
-                Security groups weren't read (
-                {COV[sourceState(x, "ec2.security_groups")].word.toLowerCase()}
-                ), so OpsX shows no rules rather than an empty list. It needs
-                ec2:DescribeSecurityGroups.
-              </EmptyState>
-            )
-          ) : view === "changes" ? (
-            <SecurityChanges x={x} />
-          ) : view === "identities" ? (
-            readable(iam) ? (
-              <Identities x={x} onOpen={setOpen} />
-            ) : (
-              <EmptyState title="Identities unknown">
-                IAM wasn't read ({COV[iam].word.toLowerCase()}), so OpsX shows
-                no users, roles, groups or policies rather than an empty list.
-                It needs iam:GetAccountAuthorizationDetails.
-              </EmptyState>
-            )
-          ) : (
-            <Logging x={x} onOpen={setOpen} />
-          )}
-        </>
-      )}
-      {open && (
-        <ResourceDrawer
-          id={open}
-          onClose={() => setOpen(null)}
-          onOpen={setOpen}
-        />
-      )}
-    </>
-  );
-}
-
-// Which security sources OpsX could read: a source without permission or not enabled is named, never shown as clean.
-function SourcesLine({ x }: { x: Data }) {
-  const state = (id: string) => sourceState(x, id);
-  return (
-    <p className="aws-topo-fresh" style={{ flexWrap: "wrap" }}>
-      {SOURCES.map(([id, label]) => {
-        const s = state(id);
-        return (
-          <span
-            key={id}
-            title={COV[s].means}
-            style={{
-              display: "inline-flex",
-              gap: 4,
-              alignItems: "center",
-              marginRight: 10,
-            }}
-          >
-            <Tag tone={COV[s].tone}>{COV[s].word}</Tag> {label}
-          </span>
-        );
-      })}
-      <Link to="/aws/accounts?view=accounts">Coverage details</Link>
-    </p>
-  );
-}
-
-function Exposure({
-  items,
-  onOpen,
-}: {
-  items: Indicator[];
-  onOpen: (row: string) => void;
-}) {
-  if (!items.length)
-    return (
-      <EmptyState title="No indicator">
-        No rule matched what OpsX read. Sources that couldn't be read are named
-        above: they aren't counted as clean.
-      </EmptyState>
-    );
-  return (
-    <Card
-      title="Exposure and hygiene"
-      tag={
-        <span className="dk-note">
-          OpsX rules over AWS configuration · each with its evidence
-        </span>
-      }
-      wide
-    >
-      <ul className="dk-lines aws-timeline">
-        {items.map((i) => (
-          <li key={i.id}>
-            <Tag tone={sev(i.severity)[1]}>{sev(i.severity)[0]}</Tag>
-            <span>
-              <b>{i.title}</b>
-              {i.resource && (
-                <>
-                  {" · "}
-                  <button
-                    type="button"
-                    className="aws-link"
-                    onClick={() => onOpen(i.resource!.row)}
-                  >
-                    {typeLabel(i.resource.type)} {i.resource.name}
-                  </button>
-                  <span className="dk-note"> · {i.resource.region}</span>
-                </>
-              )}
-              <span className="dk-note" style={{ display: "block" }}>
-                {i.evidence.map((e, k) => (
-                  <span key={k} style={{ display: "block" }}>
-                    <span className="mono">{e.source}</span>: {e.detail}
-                  </span>
-                ))}
-                <em>Doesn't prove: {i.limits}</em>
-              </span>
-            </span>
-          </li>
-        ))}
-      </ul>
-    </Card>
-  );
-}
-
-function Findings({ x, onOpen }: { x: Data; onOpen: (row: string) => void }) {
+export function Findings({ x, onOpen }: { x: Data; onOpen: (row: string) => void }) {
   if (!x.findings.length)
     return (
       <EmptyState title="No active finding read">
@@ -677,7 +373,7 @@ function Findings({ x, onOpen }: { x: Data; onOpen: (row: string) => void }) {
   );
 }
 
-function Identities({ x, onOpen }: { x: Data; onOpen: (row: string) => void }) {
+export function Identities({ x, onOpen }: { x: Data; onOpen: (row: string) => void }) {
   const [tab, setTab] = useState<"users" | "roles" | "groups" | "policies">(
     "users",
   );
@@ -686,11 +382,7 @@ function Identities({ x, onOpen }: { x: Data; onOpen: (row: string) => void }) {
     iso ? `${Math.floor((Date.now() - Date.parse(iso)) / 86_400_000)} d` : "—";
   return (
     <>
-      <p className="dk-note">
-        Attached policies are shown as written. OpsX doesn't compute effective
-        access: SCPs, permission boundaries, resource policies, session policies
-        and explicit denies all change it. Open a policy for its document.
-      </p>
+      <p className="dk-note"><Explain>{"Attached policies are shown as written. OpsX doesn't compute effective access: SCPs, permission boundaries, resource policies, session policies and explicit denies all change it. Open a policy for its document."}</Explain></p>
       {id.account && (
         <div className="dk-tiles">
           <span className="dk-tile">
@@ -813,11 +505,9 @@ function Identities({ x, onOpen }: { x: Data; onOpen: (row: string) => void }) {
             {
               key: "t",
               head: "Can be assumed by (trust policy)",
-              cell: (r) => (
-                <span className="mono">
-                  {(r.trusted ?? []).slice(0, 3).join(", ") || "—"}
-                </span>
-              ),
+              // Plain text, so the shared table wraps a long list at its commas and keeps the role name readable.
+              cell: (r) =>
+                [...(r.trusted ?? []).slice(0, 3), ...((r.trusted?.length ?? 0) > 3 ? [`+${r.trusted!.length - 3} more`] : [])].join(", ") || "—",
             },
             {
               key: "p",
@@ -884,7 +574,7 @@ function Identities({ x, onOpen }: { x: Data; onOpen: (row: string) => void }) {
   );
 }
 
-function Logging({ x, onOpen }: { x: Data; onOpen: (row: string) => void }) {
+export function Logging({ x, onOpen }: { x: Data; onOpen: (row: string) => void }) {
   const l = x.logging;
   return (
     <div className="dk-page">
@@ -1030,7 +720,7 @@ function Logging({ x, onOpen }: { x: Data; onOpen: (row: string) => void }) {
 }
 
 // Every security group: who can reach it (its inbound rules) and what uses it. Rules are configuration, not traffic.
-function NetworkAccess({
+export function NetworkAccess({
   x,
   onOpen,
 }: {
@@ -1133,99 +823,3 @@ function NetworkAccess({
   );
 }
 
-// Changes to access, identity, encryption and audit logging, with what each one affects. The change is AWS's (a
-// configuration difference between reads, or a CloudTrail call); the impact is OpsX analysis over relationships.
-function SecurityChanges({ x }: { x: Data }) {
-  if (!x.changes.length)
-    return (
-      <EmptyState title="No security change in 30 days">
-        No configuration difference on a security control and no
-        security-related CloudTrail write event in the last 30 days. Sources
-        that couldn't be read are named above: they aren't counted as "no
-        change".
-      </EmptyState>
-    );
-  return (
-    <Card
-      title="Security changes, newest first"
-      tag={<span className="dk-note">last 30 days</span>}
-      wide
-    >
-      <ul className="dk-lines aws-timeline">
-        {x.changes.map((c) => (
-          <li key={c.key}>
-            <Tag
-              tone={c.risk ? "bad" : c.outcome === "failed" ? "warn" : "info"}
-            >
-              {c.risk
-                ? "Weakens a control"
-                : c.source === "cloudtrail"
-                  ? c.outcome === "failed"
-                    ? "Refused call"
-                    : "API call"
-                  : "Config change"}
-            </Tag>
-            <span>
-              <b>{c.title}</b>
-              {c.resource && (
-                <>
-                  {" · "}
-                  {c.resource.row ? (
-                    <Link to={`/aws/resource/${c.resource.row}`}>
-                      {c.resource.name}
-                    </Link>
-                  ) : (
-                    c.resource.name
-                  )}{" "}
-                  <span className="dk-note">{typeLabel(c.type)}</span>
-                </>
-              )}
-              {c.actor && <span className="dk-note"> · by {c.actor}</span>}
-              {c.what.map((w) => (
-                <span key={w} className="dk-note" style={{ display: "block" }}>
-                  {w}
-                </span>
-              ))}
-              <span className="dk-note" style={{ display: "block" }}>
-                <span
-                  className={
-                    c.source === "cloudtrail"
-                      ? "aws-src aws-src-aws"
-                      : "aws-src aws-src-opsx"
-                  }
-                >
-                  {c.sourceLabel}
-                </span>
-                {c.affected.length > 0 && (
-                  <>
-                    {" "}
-                    Affects {c.affected.length}:{" "}
-                    {c.affected
-                      .slice(0, 4)
-                      .map((a) => a.name)
-                      .join(", ")}
-                    {c.affected.length > 4 ? "…" : ""}{" "}
-                    <span className="aws-src aws-src-opsx">OpsX analysis</span>
-                  </>
-                )}
-                {c.reaches.length > 0 && (
-                  <>
-                    {" "}
-                    · OpsX services behind them:{" "}
-                    {c.reaches
-                      .map(
-                        (r) =>
-                          `${r.name}${r.customer ? ` (${r.customer})` : ""}`,
-                      )
-                      .join(", ")}
-                  </>
-                )}
-              </span>
-            </span>
-            <span>{new Date(c.at).toLocaleString()}</span>
-          </li>
-        ))}
-      </ul>
-    </Card>
-  );
-}

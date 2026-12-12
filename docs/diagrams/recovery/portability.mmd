@@ -1,0 +1,22 @@
+%% Purpose: what a backup carries to another place, what it only describes, and what it leaves out.
+flowchart LR
+  subgraph yes["In the backup"]
+    a["Application data and dumps"]
+    b["Configuration files"]
+    c["Compose files, volumes"]
+    d["System settings: units, cron, limits"]
+  end
+  subgraph ref["Described, to rebuild"]
+    e["Server size, disks, packages"]
+    f["Network: groups, routes, DNS"]
+    g["Cloud resources"]
+  end
+  subgraph no["Left out, and named"]
+    h["Private keys, certificates,<br/>secret files"]
+    i["Licences"]
+    j["Cloud-only services"]
+  end
+  new["New environment"]
+  yes -->|"restic restore"| new
+  ref -->|"SERVER.md, templates"| new
+  no -->|"a person provides"| new

@@ -2,7 +2,7 @@ import type { Check, CheckState } from "../setup/doctor";
 import { Endpoint, FailureKind, Limits, requestJson, Result } from "./http";
 
 // Splunk connector (REST, port 8089, token auth). Read-only: only GET and search requests.
-// Required role setup: docs/runbooks/splunk-setup.md
+// Required role setup: docs/operations/splunk-setup.md
 
 export interface SplunkTarget extends Endpoint {
   username: string | null;
@@ -21,7 +21,27 @@ export interface IndexActivity {
 }
 
 const REQUIRED_CAPABILITIES = ["search"];
-const RECOMMENDED_CAPABILITIES = ["list_health"];
+// Read-only extras, each with what OpsX loses without it. Granted by splunklink.py on every new connection.
+const RECOMMENDED_CAPABILITIES: Record<string, string> = {
+  list_health: "Splunk's health report",
+  license_read: "the licensed daily volume (Splunk licence)",
+};
+
+// Run on the Splunk server by its admin: gives OpsX's own role (made by splunklink.py) the read-only capabilities above.
+// The password is asked by curl itself, so it is never on the command line; Splunk replaces the role's list with these.
+export const roleFixCommand = (port: number): string =>
+  `read -rp "Splunk admin username: " U && curl -sk -u "$U" -o /dev/null -w "Splunk answered %{http_code} (200 = done)\\n" ` +
+  `https://127.0.0.1:${port}/services/authorization/roles/opsx_reader ` +
+  Object.keys(RECOMMENDED_CAPABILITIES)
+    .map((c) => `-d capabilities=${c}`)
+    .join(" ");
+// The health check's finding, added to the Doctor's last result (runner.ts) when Splunk refuses the licence read.
+export const licenceDeniedCheck = (detail: string): Check => ({
+  name: "Licence permission",
+  state: "warn",
+  detail: `Seen by the health check: Splunk refused the licence read (${detail}).`,
+  fix: "Run the Doctor again: it names the missing capability and, for OpsX's own role, shows a one-line fix.",
+});
 // Any of these means the account can change Splunk — more than OpsX needs.
 const POWERFUL_ROLES = ["admin", "sc_admin"];
 const POWERFUL_CAPABILITIES = [
@@ -109,7 +129,7 @@ const FIX: Record<FailureKind, string> = {
   auth_failed:
     "Check the token is correct, enabled and not expired (Splunk → Settings → Tokens). OpsX uses Splunk authentication tokens, not passwords.",
   permission_denied:
-    "Give the OpsX role the missing capability (see docs/runbooks/splunk-setup.md).",
+    "Give the OpsX role the missing capability (see docs/operations/splunk-setup.md).",
   timeout: "Splunk is slow or overloaded — check splunkd on that server.",
   unreachable:
     "Check splunkd is running and the security group allows OpsX on this port.",
@@ -205,16 +225,22 @@ export async function splunkChecks(
       `Add capability ${missing.join(", ")} (or inherit the "user" role).`,
     );
   }
-  const optional = RECOMMENDED_CAPABILITIES.filter(
+  const optional = Object.keys(RECOMMENDED_CAPABILITIES).filter(
     (c) => !ctx.capabilities.includes(c),
   );
+  // Only OpsX's own role is changed by the command; any other role is the admin's to change.
+  const ownRole = ctx.roles.includes("opsx_reader");
   if (optional.length) {
     states.push("warn");
     notes.push(`no ${optional.join(", ")}`);
     fixes.push(
-      `Add ${optional.join(", ")} so OpsX can read Splunk's health report.`,
+      `Add ${optional.join(", ")} so OpsX can read ${optional.map((c) => RECOMMENDED_CAPABILITIES[c]).join(" and ")}.` +
+        (ownRole
+          ? " Run the command below on the Splunk server; the connection stays as it is."
+          : ""),
     );
-  } else notes.push(`${RECOMMENDED_CAPABILITIES.join(", ")} ✓`);
+  } else
+    notes.push(`${Object.keys(RECOMMENDED_CAPABILITIES).join(", ")} ✓`);
   if (!missing.length) {
     // splunkd writes to _internal all the time, so zero events means the role cannot read it.
     const probe = await search(
@@ -250,6 +276,8 @@ export async function splunkChecks(
     state: worst(states),
     detail: `search ${missing.length ? "✗" : "✓"} · ${notes.join(" · ")}.`,
     ...(fixes.length > 0 && { fix: fixes.join(" ") }),
+    ...(optional.length > 0 &&
+      ownRole && { command: roleFixCommand(t.port) }),
   };
   if (missing.length) return [login, permission, blocked("Test query")];
 

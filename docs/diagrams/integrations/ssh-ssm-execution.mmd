@@ -1,0 +1,20 @@
+%% Purpose: the same request over two channels, ending at the same fixed program.
+flowchart TB
+  req["Request: one verb, one argument<br/>base64url JSON"]
+  rule{"Channel of this server<br/>for this purpose"}
+  subgraph ssh["SSH"]
+    k["Private key of this purpose<br/>host key pinned"]
+    fc["authorized_keys: command=…<br/>no pty, no forwarding"]
+  end
+  subgraph ssmb["AWS SSM"]
+    sc["SendCommand on document OpsX-*<br/>allowedPattern checks the argument"]
+    ag["SSM agent, root<br/>starts the fixed program"]
+  end
+  prog["Fixed program on the server<br/>drops to its own user"]
+  ans["Answer: one line<br/>marker + base64(zlib(JSON))"]
+  err["Exit 2 refused · 3 not set up · 4 failed"]
+  req --> rule
+  rule --> k --> fc --> prog
+  rule --> sc --> ag --> prog
+  prog --> ans
+  prog --> err

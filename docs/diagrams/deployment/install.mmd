@@ -1,0 +1,12 @@
+%% Purpose: from an empty server to the first verdict.
+flowchart TB
+  a["Linux server: Docker with Compose,<br/>git, openssl, curl"]
+  b["git clone, check out the release tag"]
+  c["cli/opsxctl init<br/>deploy/.env with new secrets, mode 600"]
+  d["Copy the master key to a safe place"]
+  e["cli/opsxctl start<br/>build, migrate, start, wait until healthy"]
+  f["Open through a tunnel,<br/>create the first admin"]
+  g["Add connection: one command"]
+  h["Discovery proposes; approve the baselines"]
+  i(["First verdicts within 5 minutes"])
+  a --> b --> c --> d --> e --> f --> g --> h --> i

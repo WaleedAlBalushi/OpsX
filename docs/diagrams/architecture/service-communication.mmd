@@ -1,0 +1,30 @@
+%% Purpose: which process opens which connection, with protocol. Only the operator holds rights to change anything.
+flowchart LR
+  subgraph procs["OpsX processes"]
+    api["api<br/>answers people"]
+    worker["worker<br/>decides health"]
+    collector["aws-collector<br/>reads AWS"]
+    runner["workflow-runner<br/>runs workflows"]
+    operator["operator<br/>changes infrastructure"]
+  end
+  db[("PostgreSQL<br/>the only meeting point")]
+  splunk[("Splunk REST")]
+  agents["Agents on servers<br/>one fixed program each"]
+  awsread["AWS read APIs"]
+  awswrite["AWS write APIs"]
+  s3[("S3")]
+  mail["Mail server"]
+  api & worker & collector & runner & operator <-->|"SQL"| db
+  api -->|"live views, searches"| splunk
+  worker -->|"checks, discovery"| splunk
+  runner -->|"workflow searches"| splunk
+  api -->|"files, configuration, status"| agents
+  runner -->|"allowed commands"| agents
+  operator ==>|"service control, config apply"| agents
+  worker -->|"backup jobs"| agents
+  collector -->|"Describe, List, Get"| awsread
+  operator ==>|"change role, after approval"| awswrite
+  api & worker -->|"restic, STS sessions"| s3
+  worker & api -->|"SMTP, Graph, Gmail"| mail
+  classDef change fill:#fdeceb,stroke:#b42318,color:#131c2e
+  class operator,awswrite change

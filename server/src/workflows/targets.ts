@@ -2,7 +2,7 @@ import { query } from "../db";
 import { serversWithAccess } from "../execution/inventory";
 import type { TargetFilter, TargetRef, TargetSpec } from "./types";
 
-// Target & capability registry, Phase 1: a read model over what OpsX already knows. No second inventory.
+// Target & capability registry: a read model over what OpsX already knows. No second inventory.
 // Each target says what OpsX can do with it right now and why not, from the connection's real state.
 
 export const TARGET_TYPES = [

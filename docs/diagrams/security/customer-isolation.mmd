@@ -1,0 +1,19 @@
+%% Purpose: the layers that keep one customer's data away from another's reader.
+flowchart LR
+  subgraph who["Who asks"]
+    all["Account that sees all customers<br/>(every admin)"]
+    lim["Account limited to a list<br/>user_customers"]
+  end
+  guard["Guard: scopeProblem()<br/>undeclared route = refused"]
+  filt["Filtered handlers:<br/>customer_id = ANY(allowed)"]
+  data[("Rows carry customer_id")]
+  subgraph out["What leaves OpsX"]
+    share["Send to manager:<br/>only people who may see that customer"]
+    repi["Internal report:<br/>secrets hidden"]
+    repc["Customer copy:<br/>other customers, staff, searches,<br/>AWS ids, addresses and paths removed"]
+  end
+  all --> data
+  lim --> guard --> filt --> data
+  data --> share
+  data --> repi
+  data --> repc

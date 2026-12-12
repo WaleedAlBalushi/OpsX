@@ -169,6 +169,14 @@ describe("activity API helpers", () => {
     expect(f.params).toEqual([["failed"], "%100\\%\\_%"]);
   });
 
+  it("hides or keeps only routine AWS calls on request", () => {
+    const hide = filters({ routine: "hide" }, true);
+    expect(hide.where).toContain("NOT (e.action = ANY($1))");
+    expect(hide.params[0]).toContain("ssm:UpdateInstanceInformation");
+    expect(filters({ routine: "only" }, true).where).toContain("e.action = ANY($1)");
+    expect(() => filters({ routine: "maybe" }, true)).toThrow();
+  });
+
   it("neutralizes spreadsheet formulas in CSV", () => {
     expect(csvCell("=HYPERLINK(1)")).toBe(`"'=HYPERLINK(1)"`);
     expect(csvCell('say "hi"')).toBe(`"say ""hi"""`);

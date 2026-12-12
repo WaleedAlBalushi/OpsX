@@ -1,0 +1,16 @@
+%% Purpose: the safeguards an action passes before it can change anything.
+flowchart TB
+  a["1 · Catalog<br/>only known, typed actions exist"]
+  b["2 · Preview<br/>current state, impact, risk, state hash"]
+  c["3 · Policy<br/>no rule = denied; deny beats approve beats allow"]
+  d["4 · Approval<br/>high risk: one other person<br/>critical: two, each with their password"]
+  e["5 · Production<br/>one risk level higher;<br/>Splunk stop and restart need a change request"]
+  f["6 · Operator recheck<br/>policy, role, set-up, override, state hash"]
+  g["7 · One at a time per target<br/>own change role or fixed program"]
+  h["8 · Read-back<br/>succeeded only when seen; else failed or unknown"]
+  i["9 · Record<br/>audit, activity log, change history"]
+  kill["Kill switch<br/>pauses every operation"]
+  a --> b --> c --> d --> e --> f --> g --> h --> i
+  kill -.-> f
+  classDef k fill:#fdeceb,stroke:#b42318
+  class kill k

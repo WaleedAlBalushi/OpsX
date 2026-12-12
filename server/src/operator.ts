@@ -3,6 +3,7 @@ import { audit } from "./audit";
 import { one, pool, query } from "./db";
 import { ACTION, environmentOf, riskFor } from "./operations/catalog";
 import { decide } from "./operations/policy";
+import { onboardingTick } from "./onboarding/runner";
 import {
   runOperation,
   verifyOperation,
@@ -11,8 +12,41 @@ import {
   type Outcome,
 } from "./operations/run";
 import { changeRole, paused, policies, portFor, targetRow } from "./operations/store";
+import {
+  controlOf,
+  runSplunkOperation,
+  SPLUNK_ACTION,
+  SPLUNK_RESOURCE,
+  splunkRisk,
+  verifySplunkOperation,
+  type SplunkActionId,
+  type SplunkDeps,
+} from "./operations/splunk-control";
+import {
+  isMacroAction,
+  MACRO_ACTION,
+  MACRO_RESOURCE,
+  macroAccessOf,
+  macroRisk,
+  runMacroOperation,
+  verifyMacroOperation,
+  type MacroActionId,
+  type MacroDeps,
+} from "./search-studio/splunk-macro";
+import { operationEnvironment, overrideEnvironments, overrideProblem } from "./operations/override";
+import { configAccessOf } from "./splunk-config/channel";
+import {
+  CONFIG_ACTION,
+  CONFIG_RESOURCE,
+  configRisk,
+  isConfigAction,
+  runConfigOperation,
+  verifyConfigOperation,
+  type ConfigActionId,
+  type ConfigDeps,
+} from "./splunk-config/change";
 
-// Operator: the only process that changes infrastructure (ADR-0010 rules 1 and 6). Its own container: the worker, the
+// Operator: the only process that changes infrastructure (ADR-0010 rules 1 and 6; Splunk services: ADR-0011). Its own container: the worker, the
 // aws-collector and the monitoring checks never import it, so a stuck or slow operation can only block this queue.
 // Each operation: claim → precheck (unchanged since preview) → execute with the change role → read back → audit.
 
@@ -32,9 +66,13 @@ let stopping = false;
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
 type Row = OpRow & {
+  target_kind: "aws" | "splunk";
+  customer_id: string | null;
+  customer: string | null;
   account_ref: string;
   aws_account: string | null;
   tier: "routine";
+  risk: string;
   requested_by: string;
   resource_row: string | null;
   status: string;
@@ -43,6 +81,58 @@ type Row = OpRow & {
 // Policies and roles may change while an operation waits: check again right before acting.
 async function stillAllowed(op: Row): Promise<string | null> {
   const who = await one<{ role: string }>("SELECT role FROM users WHERE id = $1", [op.requested_by]);
+  if (op.target_kind === "splunk" && isMacroAction(op.action)) {
+    const a = MACRO_ACTION.get(op.action as MacroActionId)!;
+    const acc = await macroAccessOf(op.resource_id);
+    if (!who || !acc) return "The requester or the Splunk connection no longer exists.";
+    const d = decide(await policies(), {
+      role: who.role,
+      action: a.id,
+      account_ref: "",
+      region: "",
+      customer_id: acc.customerId,
+      resource_type: MACRO_RESOURCE,
+      environment: acc.environment,
+      risk: macroRisk(a, acc.environment),
+    });
+    return d.decision === "deny" ? `The policy no longer allows it: ${d.reason}` : null;
+  }
+  if (op.target_kind === "splunk" && isConfigAction(op.action)) {
+    const a = CONFIG_ACTION.get(op.action as ConfigActionId)!;
+    const acc = await configAccessOf(op.resource_id);
+    if (!who || !acc) return "The requester or the configuration set-up no longer exists.";
+    if (!acc.enabled) return "Configuration access to this Splunk was switched off by an admin.";
+    if (!acc.editRoles.includes(who.role)) return "The requester's role may no longer propose configuration changes on this Splunk.";
+    const d = decide(await policies(), {
+      role: who.role,
+      action: a.id,
+      account_ref: "",
+      region: "",
+      customer_id: acc.customerId,
+      resource_type: CONFIG_RESOURCE,
+      environment: acc.environment,
+      risk: configRisk(a, acc.environment),
+    });
+    return d.decision === "deny" ? `The policy no longer allows it: ${d.reason}` : null;
+  }
+  if (op.target_kind === "splunk") {
+    const a = SPLUNK_ACTION.get(op.action as SplunkActionId);
+    const c = await controlOf(op.resource_id);
+    if (!who || !a || !c) return "The requester, the Splunk control set-up or the action no longer exists.";
+    if (!c.enabled) return "Control of this Splunk instance was switched off by an admin.";
+    const d = decide(await policies(), {
+      role: who.role,
+      action: a.id,
+      account_ref: "",
+      region: "",
+      customer_id: c.customerId,
+      resource_type: SPLUNK_RESOURCE,
+      environment: c.environment,
+      resource_id: op.resource_id,
+      risk: splunkRisk(a, c.environment),
+    });
+    return d.decision === "deny" ? `The policy no longer allows it: ${d.reason}` : null;
+  }
   // Stacks OpsX deploys have no discovered row: their scope is the account and Region of the operation.
   const t = op.resource_row
     ? await targetRow(op.resource_row)
@@ -62,6 +152,29 @@ async function stillAllowed(op: Row): Promise<string | null> {
     risk: riskFor(a, t.tags, op.input),
   });
   return d.decision === "deny" ? `The policy no longer allows it: ${d.reason}` : null;
+}
+
+async function authorizationOf(op: Row): Promise<string> {
+  const d = await query<{ decision: string }>("SELECT decision FROM operation_approvals WHERE operation_id = $1", [op.id]);
+  return d.some((x) => x.decision === "override") ? "admin_override" : d.some((x) => x.decision === "approve") ? "approved" : "policy";
+}
+
+// An Admin Override (ADR-0013) holds only while its rules still hold: the requester is still an admin and the target's
+// environment is still permitted (an admin may have re-pointed the set-up to production since). Else: independent approval.
+async function overrideStillValid(op: Row): Promise<string | null> {
+  const ov = await one<{ user_id: string }>("SELECT user_id FROM operation_approvals WHERE operation_id = $1 AND decision = 'override'", [op.id]);
+  if (!ov) return null;
+  const who = await one<{ role: string }>("SELECT role FROM users WHERE id = $1", [ov.user_id]);
+  const problem = overrideProblem({
+    role: who?.role ?? "",
+    userId: ov.user_id,
+    requestedBy: op.requested_by,
+    status: "pending_approval", // the rules as at the decision; the operation itself has moved on to running
+    risk: op.risk,
+    environment: await operationEnvironment(op),
+    allowed: await overrideEnvironments(),
+  });
+  return problem ? `The Admin Override no longer applies (${problem}) It needs an independent approver; nothing was done.` : null;
 }
 
 async function step(id: string, name: string, detail?: string) {
@@ -133,7 +246,11 @@ async function finish(op: Row, o: Outcome) {
       type: op.resource_type,
       resource_id: op.resource_id,
       name: op.resource_name,
+      customer_id: op.customer_id,
+      customer: op.customer,
       requested_by: op.requested_by,
+      // How it was authorized: policy, independent approval, or an admin's own override (ADR-0013).
+      authorization: await authorizationOf(op),
       before: o.before,
       requested: op.input,
       after: o.after,
@@ -177,6 +294,21 @@ async function deps(op: Row): Promise<Deps> {
   };
 }
 
+function splunkDeps(op: Row): SplunkDeps {
+  return {
+    paused,
+    status: async (s, patch) => {
+      await query(
+        "UPDATE operations SET status = $2, result = COALESCE($3, result), heartbeat_at = NOW() WHERE id = $1",
+        [op.id, s, patch?.result ? JSON.stringify(patch.result) : null],
+      );
+    },
+    step: (name, detail) => step(op.id, name, detail),
+    sleep,
+    now: () => Date.now(),
+  };
+}
+
 async function run(op: Row, resume: boolean) {
   inflight.add(op.id);
   const hb = setInterval(
@@ -189,20 +321,32 @@ async function run(op: Row, resume: boolean) {
   try {
     let o: Outcome;
     try {
-      const denied = resume ? null : await stillAllowed(op);
+      const denied = resume ? null : ((await stillAllowed(op)) ?? (await overrideStillValid(op)));
       if (denied) throw new Error(denied);
-      const d = await deps(op);
-      o = resume
-        ? {
-            ...(await verifyOperation(
-              op,
-              d,
-              op.result,
-              new Date(op.started_at ?? Date.now()).getTime(),
-            )),
-            before: null,
-          }
-        : await runOperation(op, d);
+      if (op.target_kind === "splunk" && isMacroAction(op.action)) {
+        const md: MacroDeps = { status: splunkDeps(op).status, step: (name, detail) => step(op.id, name, detail), sleep };
+        o = resume ? await verifyMacroOperation(op, md) : await runMacroOperation(op, md);
+      } else if (op.target_kind === "splunk" && isConfigAction(op.action)) {
+        const cd: ConfigDeps = { status: splunkDeps(op).status, step: (name, detail) => step(op.id, name, detail), sleep };
+        o = resume ? await verifyConfigOperation(op, cd) : await runConfigOperation(op, cd);
+      } else if (op.target_kind === "splunk") {
+        const sd = splunkDeps(op);
+        const sent = Date.parse(String(op.result?.sent_at ?? "")) || new Date(op.started_at ?? Date.now()).getTime();
+        o = resume ? await verifySplunkOperation(op, sd, op.result, sent) : await runSplunkOperation(op, sd);
+      } else {
+        const d = await deps(op);
+        o = resume
+          ? {
+              ...(await verifyOperation(
+                op,
+                d,
+                op.result,
+                new Date(op.started_at ?? Date.now()).getTime(),
+              )),
+              before: null,
+            }
+          : await runOperation(op, d);
+      }
     } catch (e) {
       o = {
         status: "failed",
@@ -235,7 +379,7 @@ async function recover() {
   );
   const lost = await query<Row>(
     `UPDATE operations SET status = 'unknown', finished_at = NOW(), runner_id = NULL,
-       error = 'OpsX stopped while sending the request; AWS may or may not have acted. Check the resource and the Activity Log.'
+       error = 'OpsX stopped while sending the request; the target may or may not have acted. Check the resource and the Activity Log.'
      WHERE status = 'executing' AND heartbeat_at < NOW() - ${STALE} RETURNING *`,
   );
   for (const op of lost)
@@ -283,7 +427,8 @@ async function claim(): Promise<Row | null> {
       `UPDATE operations SET status = 'prechecking', runner_id = $1, heartbeat_at = NOW(), started_at = NOW()
        WHERE id = (
          SELECT o.id FROM operations o WHERE o.status = 'queued'
-           AND NOT EXISTS (SELECT 1 FROM operations x WHERE x.account_ref = o.account_ref AND x.resource_id = o.resource_id
+           AND NOT EXISTS (SELECT 1 FROM operations x WHERE x.target_kind = o.target_kind
+                           AND x.account_ref IS NOT DISTINCT FROM o.account_ref AND x.resource_id = o.resource_id
                            AND x.status IN ('prechecking', 'executing', 'verifying'))
          ORDER BY o.requested_at FOR UPDATE SKIP LOCKED LIMIT 1)
        RETURNING *`,
@@ -308,6 +453,8 @@ async function loop() {
         await expire();
         await recover();
       }
+      // Connecting environments (ADR-0018): the same kill switch stops it.
+      if (!(await paused())) await onboardingTick();
       while (inflight.size < MAX_PARALLEL && !(await paused())) {
         const op = await claim();
         if (!op) break;

@@ -1,49 +1,9 @@
-/* Operations design system (docs/REDESIGN_PLAN.md §3). Built on the OpsX tokens in styles.css so both themes work.
-   Type: page 24 / summary 20 / section 15 / body 14 / meta 12.5. Spacing: multiples of 8. Few boxes: sections are
-   separated by space and hairlines; one surface level for content. */
+@layer legacy {
 
-.ox-page {
-  display: grid;
-  gap: 32px;
-  padding: 24px 28px 48px;
-  max-width: 1440px;
-}
 .ox-muted {
   color: var(--muted-fg);
 }
-.ox-num {
-  font-variant-numeric: tabular-nums;
-}
 
-/* L1 summary */
-.ox-summary {
-  display: grid;
-  gap: 10px;
-  max-width: 980px;
-}
-.ox-summary-text {
-  font-size: 20px;
-  line-height: 1.55;
-  margin: 0;
-  color: var(--fg);
-  font-weight: 400;
-}
-.ox-phrase {
-  color: inherit;
-  text-decoration: underline;
-  text-decoration-thickness: 2px;
-  text-underline-offset: 5px;
-  text-decoration-color: var(--tone, var(--primary));
-  font-weight: 600;
-}
-.ox-phrase:hover {
-  color: var(--tone, var(--primary));
-}
-.ox-summary-meta {
-  margin: 0;
-  font-size: var(--fs-meta);
-  color: var(--muted-fg);
-}
 .t-ok {
   --tone: var(--ok);
 }
@@ -60,227 +20,12 @@
   --tone: var(--primary);
 }
 
-/* Figures: large numerals, each a door to its evidence */
-.ox-figures {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
-  border-top: 1px solid var(--border);
-  border-bottom: 1px solid var(--border);
-}
-.ox-figure {
-  display: grid;
-  gap: 2px;
-  padding: 16px 20px 16px 16px;
-  color: var(--fg);
-  text-decoration: none;
-  border-left: 3px solid transparent;
-  transition: background 120ms ease;
-}
-.ox-figure + .ox-figure {
-  box-shadow: inset 1px 0 0 var(--border);
-}
-.ox-figure:hover,
-.ox-figure:focus-visible {
-  background: rgb(var(--line) / 4%);
-  border-left-color: var(--tone);
-  outline: none;
-}
-.ox-figure-label {
-  font-size: var(--fs-meta);
-  color: var(--muted-fg);
-}
-.ox-figure-value {
-  font-family: var(--font-head);
-  font-size: 30px;
-  line-height: 1.15;
-  font-variant-numeric: tabular-nums;
-  color: var(--fg);
-}
-.ox-figure-value small {
-  font-size: 14px;
-  color: var(--muted-fg);
-  font-family: var(--font);
-}
-.ox-figure-sub {
-  font-size: var(--fs-meta);
-  color: var(--muted-fg);
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-.ox-figure-sub::before {
-  content: "";
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--tone);
-  flex: none;
-}
-
-/* Two-column workspace */
-.ox-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr);
-  gap: 40px;
-  align-items: start;
-}
-.ox-col {
-  display: grid;
-  gap: 32px;
-  min-width: 0;
-}
-@media (max-width: 1279px) {
-  .ox-grid {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 32px;
-  }
-}
-
-/* Sections */
-.ox-section {
-  display: grid;
-  gap: 12px;
-  min-width: 0;
-}
-.ox-section-head {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 12px;
-  border-bottom: 1px solid var(--border);
-  padding-bottom: 8px;
-}
-.ox-section-head h2 {
-  font-size: 15px;
-  font-weight: 600;
-  margin: 0;
-  letter-spacing: 0.01em;
-}
-.ox-section-aside {
-  font-size: var(--fs-meta);
-  color: var(--muted-fg);
-  display: flex;
-  gap: 12px;
-  align-items: center;
-}
-.ox-section-aside a {
-  color: var(--primary);
-}
 .ox-empty {
   color: var(--muted-fg);
   font-size: 14px;
   padding: 8px 0;
 }
 
-/* Attention queue */
-.ox-queue {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: grid;
-}
-.ox-q {
-  border-bottom: 1px solid var(--border);
-  position: relative;
-}
-.ox-q::before {
-  content: "";
-  position: absolute;
-  left: 0;
-  top: 12px;
-  bottom: 12px;
-  width: 3px;
-  border-radius: 2px;
-  background: var(--tone);
-}
-.ox-q-head {
-  all: unset;
-  box-sizing: border-box;
-  width: 100%;
-  display: grid;
-  grid-template-columns: 28px minmax(0, 1fr) auto;
-  gap: 12px;
-  align-items: start;
-  padding: 14px 8px 14px 14px;
-  cursor: pointer;
-}
-.ox-q-head:hover {
-  background: rgb(var(--line) / 3%);
-}
-.ox-q-head:focus-visible {
-  outline: 2px solid var(--primary);
-  outline-offset: -2px;
-}
-.ox-q-rank {
-  font-family: var(--font-head);
-  color: var(--muted-fg);
-  font-size: 14px;
-  padding-top: 1px;
-}
-.ox-q-title {
-  font-size: 15px;
-  font-weight: 600;
-  line-height: 1.4;
-  display: grid;
-  gap: 3px;
-}
-.ox-q-why {
-  font-size: 13.5px;
-  font-weight: 400;
-  color: var(--muted-fg);
-}
-.ox-q-meta {
-  display: grid;
-  justify-items: end;
-  gap: 4px;
-  font-size: var(--fs-meta);
-  color: var(--muted-fg);
-  white-space: nowrap;
-}
-.ox-cert {
-  font-size: 12px;
-  padding: 1px 8px;
-  border-radius: 999px;
-  border: 1px solid var(--border-strong);
-}
-.ox-cert.c-fact {
-  border-color: color-mix(in oklab, var(--primary) 50%, transparent);
-}
-.ox-cert.c-unknown {
-  border-style: dashed;
-}
-.ox-q-body {
-  display: grid;
-  gap: 14px;
-  padding: 2px 8px 18px 54px;
-}
-.ox-q-block {
-  display: grid;
-  gap: 6px;
-}
-.ox-q-block h3 {
-  font-size: var(--fs-meta);
-  font-weight: 600;
-  color: var(--muted-fg);
-  margin: 0;
-}
-.ox-q-block p {
-  margin: 0;
-  font-size: 13.5px;
-  line-height: 1.5;
-}
-.ox-q-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 12px;
-  align-items: center;
-  font-size: var(--fs-meta);
-}
-.ox-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
 .ox-chip {
   display: inline-grid;
   gap: 1px;
@@ -295,15 +40,6 @@
 }
 a.ox-chip:hover {
   border-color: var(--primary);
-}
-.ox-chip-name {
-  font-weight: 600;
-  overflow-wrap: anywhere;
-}
-.ox-chip-detail {
-  font-size: 12px;
-  color: var(--muted-fg);
-  overflow-wrap: anywhere;
 }
 
 /* Evidence fold (L3) */
@@ -343,138 +79,15 @@ a.ox-chip:hover {
   margin-right: 6px;
 }
 
-/* Charts */
-.ox-chart {
-  margin: 0;
-  display: grid;
-  gap: 6px;
-}
-.ox-chart svg {
-  width: 100%;
-  height: 120px;
-  display: block;
-}
-.ox-bar {
-  fill: var(--primary);
-}
-.ox-bar.is-est {
-  fill: color-mix(in oklab, var(--primary) 45%, transparent);
-}
-.ox-bar.is-hover {
-  fill: color-mix(in oklab, var(--primary) 75%, white);
-}
-.ox-bar-ghost {
-  fill: rgb(var(--line) / 9%);
-}
-.ox-chart-cap {
-  font-size: var(--fs-meta);
-  color: var(--muted-fg);
-  min-height: 18px;
-}
-.ox-key {
-  display: inline-block;
-  width: 10px;
-  height: 10px;
-  border-radius: 2px;
-  vertical-align: -1px;
-}
-.ox-key-bar {
+.ox-seg.s0 {
   background: var(--primary);
 }
-.ox-key-ghost {
-  background: rgb(var(--line) / 18%);
-}
-.ox-meter {
-  position: relative;
-  height: 8px;
-  border-radius: 999px;
-  background: rgb(var(--line) / 9%);
-}
-.ox-meter-fill {
-  position: absolute;
-  inset: 0 auto 0 0;
-  border-radius: 999px;
-  background: var(--primary);
-}
-.ox-meter-fill.t-warn {
-  background: var(--warn);
-}
-.ox-meter-fill.t-bad {
-  background: var(--bad);
-}
-.ox-meter-mark {
-  position: absolute;
-  top: -4px;
-  bottom: -4px;
-  width: 2px;
-  background: var(--fg);
-  opacity: 0.7;
-}
-.ox-breakdown {
-  display: grid;
-  gap: 10px;
-}
-.ox-breakdown-bar {
-  display: flex;
-  height: 10px;
-  border-radius: 999px;
-  overflow: hidden;
-  gap: 2px;
-}
-.ox-seg.s0,
-.ox-dot.s0 {
-  background: var(--primary);
-}
-.ox-seg.s1,
-.ox-dot.s1 {
+.ox-seg.s1 {
   background: oklch(0.7 0.12 260);
 }
-.ox-seg.s2,
-.ox-dot.s2 {
-  background: oklch(0.75 0.12 320);
-}
-.ox-seg.s3,
-.ox-dot.s3 {
+
+.ox-seg.s3 {
   background: oklch(0.78 0.12 90);
-}
-.ox-seg.s4,
-.ox-dot.s4 {
-  background: rgb(var(--line) / 30%);
-}
-.ox-breakdown-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: grid;
-  gap: 6px;
-  font-size: 13.5px;
-}
-.ox-breakdown-list li {
-  display: grid;
-  grid-template-columns: 10px minmax(0, 1fr) auto 42px;
-  gap: 10px;
-  align-items: center;
-}
-.ox-breakdown-name {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.ox-dot {
-  width: 10px;
-  height: 10px;
-  border-radius: 3px;
-}
-.ox-spark {
-  width: 100%;
-  height: 36px;
-  display: block;
-}
-.ox-spark path {
-  fill: none;
-  stroke: var(--primary);
-  stroke-width: 1.6;
-  vector-effect: non-scaling-stroke;
 }
 
 /* Timeline */
@@ -548,29 +161,6 @@ a.ox-chip:hover {
   overflow-wrap: anywhere;
 }
 
-@media (max-width: 959px) {
-  .ox-page {
-    padding: 16px 16px 40px;
-    gap: 24px;
-  }
-  .ox-summary-text {
-    font-size: 17px;
-  }
-  .ox-q-body {
-    padding-left: 14px;
-  }
-  .ox-q-head {
-    grid-template-columns: 22px minmax(0, 1fr);
-  }
-  .ox-q-meta {
-    grid-column: 2;
-    justify-items: start;
-    grid-auto-flow: column;
-    justify-content: start;
-    gap: 10px;
-  }
-}
-
 /* Command Center pieces */
 .ox-small {
   font-size: var(--fs-meta);
@@ -579,337 +169,22 @@ a.ox-chip:hover {
 .ox-stale {
   color: var(--warn);
 }
-.ox-avail {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: grid;
-}
-.ox-avail li {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 2px 12px;
-  padding: 8px 0;
-  font-size: 13.5px;
-  align-items: center;
-}
-.ox-avail li + li {
-  border-top: 1px dashed var(--border);
-}
-.ox-avail li > :nth-child(3) {
-  grid-column: 1;
-  padding-left: 14px;
-  font-size: var(--fs-meta);
-}
-.ox-avail a {
-  color: var(--fg);
-  font-weight: 600;
-}
-.ox-stack {
-  display: flex;
-  height: 14px;
-  border-radius: 999px;
-  overflow: hidden;
-  gap: 2px;
-}
-.ox-stack .ok,
-.ox-legend .ok {
-  background: var(--ok);
-}
-.ox-stack .unk,
-.ox-legend .unk {
-  background: var(--dim);
-}
-.ox-stack .bad,
-.ox-legend .bad {
-  background: var(--warn);
-}
-.ox-legend {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px 18px;
-  font-size: 13px;
-}
-.ox-legend i {
-  display: inline-block;
-  width: 10px;
-  height: 10px;
-  border-radius: 3px;
-  margin-right: 6px;
-  vertical-align: -1px;
-}
-.ox-coverage {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
-  gap: 8px 16px;
-  font-size: 13px;
-}
-.ox-coverage li {
-  display: flex;
-  justify-content: space-between;
-  gap: 8px;
-  border-bottom: 1px dashed var(--border);
-  padding-bottom: 4px;
-}
-.ox-cov.ok {
-  color: var(--muted-fg);
-}
-.ox-cov.part {
-  color: var(--warn);
-}
-.ox-cov.none {
-  color: var(--dim);
-  font-style: italic;
-}
-.ox-spend {
-  display: grid;
-  gap: 14px;
-}
-.ox-spend-line {
-  margin: 0;
-  font-size: 14px;
-}
-.ox-spend-num {
-  font-family: var(--font-head);
-  font-size: 22px;
-  font-weight: 500;
-}
-.ox-budget {
-  display: grid;
-  gap: 6px;
-}
-.ox-budget-line {
-  display: flex;
-  justify-content: space-between;
-  font-size: 13.5px;
-}
 
-/* Resource 360° workspace */
-.ws-head {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  gap: 16px 24px;
-  flex-wrap: wrap;
-}
-.ws-title {
-  display: grid;
-  gap: 6px;
-  min-width: 0;
-}
-.ws-title h1 {
-  margin: 0;
-  font-family: var(--font-head);
-  font-weight: 500;
-  font-size: 26px;
-  overflow-wrap: anywhere;
-}
-.ws-sub {
-  margin: 0;
-  color: var(--muted-fg);
-  font-size: 13.5px;
-}
-.ws-sub code,
 .ox-facts code {
   font-family: var(--mono);
   font-size: 12px;
 }
-.ws-status {
-  margin: 0;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 16px;
-  font-size: 13.5px;
-  align-items: center;
-}
-.ws-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-.ws-answers {
-  display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  border-top: 1px solid var(--border);
-  border-bottom: 1px solid var(--border);
-}
-.ws-answer {
-  display: grid;
-  gap: 4px;
-  padding: 14px 16px;
-  text-decoration: none;
-  color: var(--fg);
-  border-left: 3px solid transparent;
-}
-.ws-answer + .ws-answer {
-  box-shadow: inset 1px 0 0 var(--border);
-}
-.ws-answer:hover,
-.ws-answer:focus-visible {
-  background: rgb(var(--line) / 4%);
-  border-left-color: var(--tone);
-  outline: none;
-}
-.ws-answer-label {
-  font-size: var(--fs-meta);
-  color: var(--muted-fg);
-  display: flex;
-  gap: 6px;
-  align-items: center;
-}
-.ws-answer-label::before {
-  content: "";
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--tone);
-}
-.ws-answer-text {
-  font-size: 14.5px;
-  font-weight: 600;
-  line-height: 1.35;
-}
-@media (max-width: 1279px) {
-  .ws-answers {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-  .ws-answer:nth-child(4) {
-    box-shadow: none;
-  }
-}
-@media (max-width: 719px) {
-  .ws-answers {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
+
 .ws-gaps {
   margin: 0;
   font-size: 13px;
   color: var(--warn);
 }
-.ws-health {
-  display: grid;
-  gap: 4px;
-}
-.ws-metric {
-  display: grid;
-  grid-template-columns: 110px minmax(80px, 1fr) minmax(0, 1.2fr);
-  gap: 14px;
-  align-items: center;
-  font-size: 13.5px;
-  padding: 6px 0;
-  border-bottom: 1px dashed var(--border);
-}
-.ws-metric-name {
-  color: var(--muted-fg);
-}
-.ws-metric-val b {
-  font-variant-numeric: tabular-nums;
-}
-.ws-metric-wide {
-  grid-column: 2 / -1;
-}
-.ws-rules {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: grid;
-}
-.ws-rules li {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr) minmax(0, 1fr);
-  gap: 12px;
-  padding: 8px 10px;
-  font-size: 13.5px;
-  border-bottom: 1px dashed var(--border);
-}
-.ws-rules li.is-open {
-  background: color-mix(in oklab, var(--bad) 9%, transparent);
-  border-radius: 6px;
-  border-bottom-color: transparent;
-}
-.ws-rules li.is-open .ws-rule-from {
-  color: var(--bad);
-  font-weight: 600;
-}
-.ws-rule-what {
-  font-weight: 600;
-}
-.ws-rule-by {
-  color: var(--muted-fg);
-  text-align: right;
-}
-.ws-vols {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: grid;
-}
-.ws-vols li {
-  display: grid;
-  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) auto;
-  gap: 12px;
-  align-items: center;
-  padding: 10px 0;
-  font-size: 13.5px;
-  border-bottom: 1px dashed var(--border);
-}
-.ws-vols a {
-  font-weight: 600;
-  color: var(--fg);
-}
-.ws-vol-actions {
-  display: flex;
-  gap: 12px;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-}
+
 .ws-blocked {
   color: var(--warn);
 }
-.ws-hub {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 120px minmax(0, 1fr);
-  gap: 0 8px;
-  align-items: center;
-}
-.ws-hub-col {
-  display: grid;
-  gap: 6px;
-  align-content: center;
-}
-.ws-hub-h {
-  font-size: var(--fs-meta);
-  color: var(--muted-fg);
-}
-.ws-hub-lines {
-  width: 100%;
-  height: 100%;
-  min-height: 60px;
-}
-.ws-hub-lines path {
-  fill: none;
-  stroke: rgb(var(--line) / 28%);
-  stroke-width: 1.4;
-  vector-effect: non-scaling-stroke;
-}
-.ws-hub-lines path.is-opsx {
-  stroke: var(--primary);
-  stroke-dasharray: 4 4;
-}
-.ws-hub-lines circle {
-  fill: var(--primary);
-}
-.ws-hub-note {
-  grid-column: 1 / -1;
-  margin-top: 10px;
-}
+
 .ws-ops {
   list-style: none;
   margin: 0;
@@ -928,51 +203,7 @@ a.ox-chip:hover {
   cursor: not-allowed;
   text-decoration: none;
 }
-.ws-cost {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: grid;
-  gap: 6px;
-  font-size: 13.5px;
-}
-.ws-cost li {
-  display: flex;
-  justify-content: space-between;
-  gap: 12px;
-}
-.ws-details {
-  padding: 0 28px 48px;
-  max-width: 1440px;
-}
-@media (max-width: 959px) {
-  .ws-details {
-    padding: 0 16px 40px;
-  }
-  .ws-rules li,
-  .ws-vols li {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 2px;
-  }
-  .ws-rule-by,
-  .ws-vol-actions {
-    text-align: left;
-    justify-content: flex-start;
-  }
-  .ws-metric {
-    grid-template-columns: 96px minmax(0, 1fr);
-  }
-  .ws-metric-val {
-    grid-column: 2;
-  }
-  .ws-hub {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 10px;
-  }
-  .ws-hub-lines {
-    display: none;
-  }
-}
+
 .ws-operate {
   display: grid;
   gap: 12px;
@@ -1042,78 +273,33 @@ a.ox-chip:hover {
   }
 }
 
-/* Global bar: controls a page doesn't use */
-.gbar-off,
-.scope-off {
-  font-size: var(--fs-meta);
-  color: var(--muted-fg);
-  font-style: italic;
-}
 .scope select:disabled {
   opacity: 0.55;
   cursor: not-allowed;
 }
 
-
 /* ===== Redesign iteration 2: Situation Room, investigation, resource workspace ===== */
-.sr, .inv, .ws2 { display: grid; gap: var(--sp-5); padding: var(--sp-5) 28px 48px; min-width: 0; }
-.sr-context { display: flex; flex-wrap: wrap; gap: 6px 18px; align-items: center; margin: 0; font-size: var(--fs-meta); color: var(--muted-fg); }
-.sr-context a { color: var(--primary); }
+.inv, .ws2 { display: grid; gap: var(--sp-5); padding: var(--sp-5) 28px 48px; min-width: 0; }
 
-/* Lead situation: dominates the page */
-.sr-hero { display: grid; grid-template-columns: minmax(0, 1fr) minmax(300px, 360px); background: var(--surface); border: 1px solid var(--border); border-radius: 16px; overflow: hidden; box-shadow: 0 1px 2px rgb(0 0 0 / 4%); }
-.sr-hero-main { display: grid; gap: var(--sp-3); padding: 24px 28px; border-left: 5px solid var(--tone); align-content: start; min-width: 0; }
-.sr-hero h1, .inv-head h1 { font-family: var(--font-head); font-weight: 500; font-size: var(--fs-h1); line-height: 1.2; margin: 0; }
-.sr-why { margin: 0; font-size: var(--fs-lead); line-height: 1.5; color: var(--fg); max-width: 72ch; }
-.sr-proof { margin: 0; font-size: var(--fs-meta); color: var(--muted-fg); max-width: 90ch; }
-.sr-flags { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin: 0; font-size: var(--fs-meta); }
-.sr-flag { display: inline-flex; padding: 3px 10px; border-radius: 999px; font-weight: 600; font-size: var(--fs-meta); background: color-mix(in oklab, var(--tone) 14%, transparent); color: color-mix(in oklab, var(--tone) 80%, var(--fg)); }
-.sr-flag.is-quiet { background: rgb(var(--line) / 6%); color: var(--fg); font-weight: 500; }
-.sr-rail { display: grid; gap: var(--sp-3); align-content: start; padding: 22px; background: var(--surface-2); border-left: 1px solid var(--border); }
-.sr-rail h2 { font-size: var(--fs-h2); margin: 0; }
-.sr-inv { display: grid; gap: 2px; padding: 12px 14px; border-radius: 10px; border: 1px solid var(--border); color: var(--fg); text-decoration: none; font-weight: 600; }
-.sr-inv:hover { border-color: var(--primary); }
-.sr-checks { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
-.sr-checks li { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; padding: 10px 12px; border-radius: 10px; background: var(--surface-2); }
-.sr-affected { margin-top: 4px; }
+.inv-head h1 { font-family: var(--font-head); font-weight: 500; font-size: var(--fs-h1); line-height: 1.2; margin: 0; }
 
-/* Other situations */
-.sr-strip { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: var(--sp-3); }
-.sr-tile { display: grid; gap: 4px; padding: 14px 16px; border-radius: 12px; background: var(--surface); border: 1px solid var(--border); border-top: 3px solid var(--tone); color: var(--fg); text-decoration: none; }
-.sr-tile:hover, .sr-tile:focus-visible { border-color: var(--primary); outline: none; }
-.sr-tile b { font-size: 15px; line-height: 1.35; }
-.sr-tile-k { font-size: var(--fs-meta); color: var(--muted-fg); }
+.ws2-panel h2, .ws2-canvas-head h2, .inv-sec h2 { font-size: var(--fs-h2); margin: 0; }
 
-/* Context row: fills the width at any number of columns */
-.sr-context-grid { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: var(--sp-3); }
-.sr-panel { grid-column: span 3; display: grid; gap: 10px; align-content: start; padding: 16px 18px; border-radius: 12px; background: var(--surface); border: 1px solid var(--border); min-width: 0; }
-.sr-spend { grid-column: span 6; }
-.sr-changes { grid-column: span 12; }
-.sr-panel header { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
-.sr-panel header h2, .ws2-panel h2, .ws2-canvas-head h2, .inv-sec h2 { font-size: var(--fs-h2); margin: 0; }
-.sr-panel header a { font-size: var(--fs-meta); color: var(--primary); }
 .sr-num { margin: 0; font-family: var(--font-head); font-size: var(--fs-num); font-weight: 500; line-height: 1.1; }
 .sr-num small { font-family: var(--font); font-size: var(--fs-meta); color: var(--muted-fg); font-weight: 400; }
-.sr-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
-.sr-list li { display: flex; justify-content: space-between; gap: 8px; font-size: 14px; }
-.sr-list a { color: var(--fg); font-weight: 600; }
-@media (max-width: 1279px) {
-  .sr-panel { grid-column: span 6; }
-  .sr-spend, .sr-changes { grid-column: span 12; }
-}
-@media (max-width: 1100px) {
-  .sr-hero { grid-template-columns: minmax(0, 1fr); }
-  .sr-rail { border-left: 0; border-top: 1px solid var(--border); }
-}
+
 @media (max-width: 719px) {
-  .sr, .inv, .ws2 { padding: var(--sp-4) var(--sp-4) 40px; }
-  .sr-panel { grid-column: span 12; }
-  .sr-hero-main { padding: 18px; }
-  .sr-checks li { grid-template-columns: minmax(0, 1fr); }
+  .inv, .ws2 { padding: var(--sp-4) var(--sp-4) 40px; }
+
 }
 
 /* Diagrams */
+/* a diagram drawn as a scaled SVG grew with the page width (twice as tall on a wide screen). It keeps its
+   proportions but never grows past a readable height; the drawing is centred in the space it gets. */
 .ox-path, .ox-canvas { width: 100%; height: auto; display: block; overflow: visible; }
+.ox-path { max-height: 300px; }
+.ox-canvas { max-height: 400px; }
+.aws-map { max-height: 340px; }
 .ox-edge { fill: none; stroke: rgb(var(--line) / 30%); stroke-width: 1.8; }
 .ox-edge.is-hot { stroke: var(--bad); stroke-width: 2.2; }
 .ox-arrowhead { fill: var(--bad); }
@@ -1138,11 +324,6 @@ a:hover .ox-node rect, a:focus .ox-node rect { stroke: var(--primary); }
 .ox-cnode.is-center.t-bad rect { stroke: var(--bad); fill: color-mix(in oklab, var(--bad) 8%, var(--surface)); }
 .ox-cnode:hover rect, .ox-cnode:focus-visible rect { stroke: var(--primary); stroke-width: 2.4; }
 .ox-cnode.is-sel rect { stroke: var(--fg); stroke-width: 2.6; }
-
-/* Charts */
-.ox-grid { stroke: rgb(var(--line) / 10%); }
-.ox-axis { font-size: 11.5px; fill: var(--muted-fg); }
-.ox-chart svg { height: auto; }
 
 /* Next steps */
 .ox-next { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
@@ -1208,12 +389,14 @@ a:hover .ox-node rect, a:focus .ox-node rect { stroke: var(--primary); }
 .ws2-health { display: grid; gap: 10px; padding: 18px 20px; background: var(--surface); border: 1px solid var(--border); border-radius: 16px; }
 .ws2-charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: var(--sp-4); }
 .ws2-mem { margin: 0; }
-.ws2-lower { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1fr); gap: var(--sp-3); }
+.ws2-lower { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); gap: var(--sp-3); }
+/* Operate sits in the inspector column, under the selected part, separated by a rule. */
+.ws2-operate { display: grid; gap: 8px; margin-top: 6px; padding-top: 12px; border-top: 1px solid var(--border); }
+.ws2-operate h3 { margin: 0; font-size: var(--fs-h3, 15px); overflow-wrap: anywhere; }
 .ws2-panel { display: grid; gap: 10px; align-content: start; padding: 16px 18px; background: var(--surface); border: 1px solid var(--border); border-radius: 14px; min-width: 0; }
-.ws2-evbar { margin: 0 0 12px; font-size: 14px; }
+
 @media (max-width: 1279px) {
   .ws2-lower { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
-  .ws2-lower > :first-child { grid-column: 1 / -1; }
 }
 @media (max-width: 1100px) {
   .ws2-stage { grid-template-columns: minmax(0, 1fr); }
@@ -1226,7 +409,35 @@ a:hover .ox-node rect, a:focus .ox-node rect { stroke: var(--primary); }
 .ws2-chart { margin: 0; display: grid; gap: 4px; min-width: 0; }
 .ws2-chart figcaption { font-size: var(--fs-meta); font-weight: 600; color: var(--fg); }
 /* Page grids never grow past the viewport: one flexible column, content shrinks. */
-.sr, .inv, .ws2 { grid-template-columns: minmax(0, 1fr); }
+.inv, .ws2 { grid-template-columns: minmax(0, 1fr); }
+/* Inside a V3 frame the frame gives the page its padding: no second page margin (it left a ~50 px empty band). */
+.legacy > .inv, .legacy > .ws2 { padding: 0; }
+/* A first-generation component placed straight in a page: the gap between its sections. */
+.v3 > .legacy { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+/* Long AWS IDs and ARNs in old components break at a phone's edge instead of pushing the page sideways. */
+.legacy { overflow-wrap: anywhere; }
+@media (max-width: 640px) { .legacy .aws-timeline a { white-space: normal; } }
+/* Old line lists keep their text inside the panel (AWS Accounts › access checks ran 41 px past it). */
+.legacy .dk-lines li > span { white-space: normal; min-width: 0; }
+/* Old cards inside V3 are panels (design language §3): the panel colour and radius, so their inner tiles and rows
+   (on --card) read as raised, exactly like the rebuilt pages. */
+.legacy .dk-card, .legacy .card { background: var(--canvas); border-radius: 16px; box-shadow: none; }
+.legacy .dk-card.t-warn { background: color-mix(in oklab, var(--warn) 5%, var(--canvas)); }
+.legacy .dk-card.t-bad { background: color-mix(in oklab, var(--bad) 6%, var(--canvas)); }
+/* An embedded component whose own title repeats the frame's title (only where its head holds no actions). */
+.legacy-nohead .page-head { display: none; }
+/* An embedded view whose verdict card repeats the brief above it (one headline per page). */
+.legacy-noverdict .verdict { display: none; }
+/* Old figure tiles inside V3 read like the V3 strip (StatStrip / KpiStrip): one bordered strip with hairline rules,
+   numbers in the heading face instead of monospace. Logic and markup unchanged. */
+/* Rules come from each tile's right and bottom shadow; the strip clips the outer ones, and an unfilled last row stays
+   plain card instead of showing a grey gap. */
+.legacy .dk-tiles { gap: 0; background: var(--card); border: 1px solid var(--border); border-radius: 12px; overflow: hidden; }
+.legacy .dk-tile { border: 0; border-radius: 0; background: var(--card); padding: 10px 14px; box-shadow: 1px 0 0 var(--border), 0 1px 0 var(--border); }
+.legacy a.dk-tile:hover { background: color-mix(in oklab, var(--fg) 6%, var(--card)); }
+.legacy .dk-tile b { font-family: var(--font-head); font-size: 18px; font-weight: 500; }
+
 .ws2-charts { grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr)); }
-.sr-strip { grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); }
+
 .ws2-canvas { align-content: start; }
+}

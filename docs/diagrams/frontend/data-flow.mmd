@@ -1,0 +1,22 @@
+%% Purpose: how data reaches a page, and the states every page must have.
+sequenceDiagram
+  autonumber
+  participant P as Page
+  participant L as useLoad
+  participant A as api.ts
+  participant S as API
+  P->>L: load function and its dependencies
+  L-->>P: loading: skeleton, same size as the content
+  L->>A: api.get
+  A->>S: fetch, cookie sent by the browser
+  alt 200
+    S-->>A: JSON
+    A-->>P: data: or empty, stale or not connected, each said in words
+  else 401
+    A-->>P: back to sign-in, the address is remembered
+  else other error
+    A-->>P: the API's own sentence, with Retry
+  end
+  P->>A: write: adds X-OpsX-Request: 1
+  S-->>A: X-OpsX-Change: audit id
+  A-->>P: note: recorded, Send to manager

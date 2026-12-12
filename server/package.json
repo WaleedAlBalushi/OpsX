@@ -1,6 +1,6 @@
 {
   "name": "opsx-server",
-  "version": "2.0.0-dev",
+  "version": "3.0.0",
   "private": true,
   "license": "UNLICENSED",
   "scripts": {
@@ -16,6 +16,7 @@
     "@aws-sdk/client-apigatewayv2": "3.1156.0",
     "@aws-sdk/client-auto-scaling": "3.1156.0",
     "@aws-sdk/client-backup": "3.1156.0",
+    "@aws-sdk/client-billing": "3.1156.0",
     "@aws-sdk/client-budgets": "3.1156.0",
     "@aws-sdk/client-cloudformation": "3.1156.0",
     "@aws-sdk/client-cloudfront": "3.1156.0",
@@ -65,6 +66,6 @@
     "@types/pg": "^8.23.1",
     "@types/ssh2": "1.15.6",
     "typescript": "5.9.3",
-    "vitest": "5.0.2"
+    "vitest": "5.1.2"
   }
 }

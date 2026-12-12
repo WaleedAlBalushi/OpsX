@@ -1,0 +1,21 @@
+%% Purpose: which figures are AWS's and which are OpsX's arithmetic. They are never added together.
+flowchart LR
+  cap["Daily request budget<br/>default 20, taken before each call"]
+  subgraph awsn["AWS's numbers"]
+    ce["Cost Explorer<br/>days, 13 months, by service"]
+    bu["Budgets"]
+    cr["Credits<br/>GetCredits"]
+    fc["Forecast"]
+  end
+  subgraph opsxn["OpsX's analysis, labelled"]
+    ch["Month against month"]
+    pay["Payable range<br/>with its assumptions"]
+    al["Cost per customer<br/>one tag key; the rest stays shared"]
+    why["Possible reasons for an increase<br/>from changes OpsX saw"]
+  end
+  na["Not read: unavailable,<br/>never estimated"]
+  cap --> ce
+  ce --> ch & al & why
+  fc & cr --> pay
+  bu --> opsxn
+  cr -.-> na
