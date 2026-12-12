@@ -122,17 +122,17 @@ export function ActivityView({ w, reload }: { w: Workspace; reload: () => void }
                 const isOpen = open === e.id;
                 return (
                   <li key={e.id}>
-                    <button type="button" aria-expanded={isOpen} onClick={() => setOpen(isOpen ? null : e.id)} className="grid w-full grid-cols-[3.5rem_auto_minmax(0,1fr)_auto] items-center gap-3 px-4 py-2 text-left text-sm hover:bg-accent/30 md:grid-cols-[3.5rem_auto_minmax(0,1fr)_9rem_6rem_6rem_5rem]">
+                    <button type="button" aria-expanded={isOpen} onClick={() => setOpen(isOpen ? null : e.id)} className="grid w-full grid-cols-[3.5rem_auto_minmax(0,1fr)_auto] items-center gap-3 px-4 py-2 text-left text-sm hover:bg-accent/30 xl:grid-cols-[3.5rem_auto_minmax(0,1fr)_9rem_6rem_6rem_5rem]">
                       <span className="font-mono text-xs text-muted-foreground tabular-nums">{new Date(e.at).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", hour12: false })}</span>
                       <StatusIcon tone={tone} />
                       <span className="min-w-0"><span className="block truncate font-medium">{e.server} · {e.what}</span><span className="block truncate text-xs text-muted-foreground">{customerOf(e.serverId)}{e.j?.error ? ` · ${e.j.error}` : ""}</span></span>
-                      <span className="hidden md:block"><Pill tone={tone}>{word}</Pill></span>
-                      <span className="hidden text-right font-mono text-xs tabular-nums md:block" title="Size of the backup">{e.p ? bytes(e.p.bytes) : "—"}</span>
-                      <span className="hidden text-right font-mono text-xs text-muted-foreground tabular-nums md:block" title="New data sent to S3">{e.p?.data_added != null ? `+${bytes(e.p.data_added)}` : "—"}</span>
+                      <span className="hidden xl:block"><Pill tone={tone}>{word}</Pill></span>
+                      <span className="hidden text-right font-mono text-xs tabular-nums xl:block" title="Size of the backup">{e.p ? bytes(e.p.bytes) : "—"}</span>
+                      <span className="hidden text-right font-mono text-xs text-muted-foreground tabular-nums xl:block" title="New data sent to S3">{e.p?.data_added != null ? `+${bytes(e.p.data_added)}` : "—"}</span>
                       <span className="text-right text-xs text-muted-foreground tabular-nums">{dur(e.p?.duration_seconds)}</span>
                     </button>
                     {isOpen && (
-                      <div className="space-y-2 border-t bg-background/30 px-4 py-3 md:pl-24">
+                      <div className="space-y-2 border-t bg-background/30 px-4 py-3 xl:pl-24">
                         {e.p ? (
                           <>
                             <p className="text-xs text-muted-foreground">{evidence(e.p)[0]} · {when(e.p.created_at)}{e.p.held ? " · on hold" : ""}</p>

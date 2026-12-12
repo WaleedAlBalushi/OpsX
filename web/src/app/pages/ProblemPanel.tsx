@@ -79,7 +79,7 @@ export function ProblemPanel({ problem, onClose }: { problem: Problem | null; on
               </Button>
             )}
           </div>
-          <p className="text-xs text-muted-foreground"><Explain>{"Acknowledge, assign and confirm a cause on the full investigation page (role checked, recorded in the audit log)."}</Explain></p>
+          <p data-no-report className="text-xs text-muted-foreground"><Explain>{"Acknowledge, assign and confirm a cause on the full investigation page (role checked, recorded in the audit log)."}</Explain></p>
 
           <ErrorBlock error={d.error} what="this problem's detail" />
           {!data && !d.error && root && <LoadingBlock rows={4} />}

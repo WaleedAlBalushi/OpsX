@@ -1,8 +1,23 @@
 import { describe, expect, it } from "vitest";
-import { docCsv, isWide, paginate, splitColumns, tidy, worstOf, type Piece, type ReportDoc } from "./model";
+import { docCsv, isWay, isWide, paginate, splitColumns, squash, tidy, worstOf, type Piece, type ReportDoc } from "./model";
 
 const whole = (h: number, keepWithNext = false): Piece => ({ head: 0, rows: [], rest: h, keepWithNext });
 const table = (n: number, h = 20): Piece => ({ head: 30, rows: Array(n).fill(h) as number[], rest: 10 });
+
+describe("isWay", () => {
+  it("leaves out ways to other pages and keeps every title, whatever it starts with", () => {
+    for (const t of ["Details", "Why? →", "Open the alarm", "Show all 52", "Open", "Change how it is reached"]) expect(isWay(t)).toBe(true);
+    for (const t of ["Open SSH port to the internet", "Change of the index stopped arriving", "More than 5 hosts silent", "Show-window host silent", "Set up account locked"]) expect(isWay(t)).toBe(false);
+  });
+});
+
+describe("squash", () => {
+  it("drops screen instructions and empty separators, never evidence", () => {
+    expect(squash("1 · click to list only these")).toBe("1");
+    expect(squash("AWS lab ·  · eu-north-1 ·")).toBe("AWS lab · eu-north-1");
+    expect(squash("User click to download blocked · high")).toBe("User click to download blocked · high");
+  });
+});
 
 describe("worstOf", () => {
   it("never lets a good state hide a worse one, and unknown is worse than healthy", () => {

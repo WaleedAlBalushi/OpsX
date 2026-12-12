@@ -50,6 +50,17 @@ export const worstOf = (tones: Array<Tone | undefined>): Tone | undefined => ton
 export const cellText = (c: Cell) => (typeof c === "string" ? c : c.sub ? `${c.t} (${c.sub})` : c.t);
 const clean = (s: string) => s.replace(/\s+/g, " ").trim();
 
+/**
+ * The words of a link or button that only leads somewhere ("Details →", "Open the report", "Show all 52"). Exact interface
+ * phrases only: a problem called "Open SSH port to the internet" is evidence and must stay.
+ */
+export const isWay = (text: string) => {
+  const t = text.replace(/\s+/g, " ").trim();
+  return t.length < 44 && (/[→›]$/.test(t) || /^(details|open|why\?|show|hide|more|less|change|edit|manage|set up)$/i.test(t) || /^(open (it|in|the|this|its)|show (all|fewer|more|the (top|first|eight)|ten)|see all|change how)\b/i.test(t));
+};
+/** One line of text. "click to list only these" means nothing on paper; a separator with nothing beside it goes too. */
+export const squash = (s: string) => s.replace(/\s*[·,]?\s*\b(click|select) to (list|clear|edit|sort|reverse)\b[^·.]*/gi, "").replace(/\s+/g, " ").replace(/(\s·)+(?=\s·\s|$)/g, "").replace(/^\s*·\s/, "").trim();
+
 /** Drop what a document doesn't need: empty blocks, a sub-heading with nothing under it, the same line twice in a row. */
 export function tidy(sections: Section[]): Section[] {
   const full = sections

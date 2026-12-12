@@ -58,12 +58,13 @@ export function toSvg(el: Element, background = "#ffffff"): { src: string; w: nu
   const w = Math.ceil(Math.max(r.width, el instanceof HTMLElement ? el.scrollWidth : 0));
   const h = Math.ceil(Math.max(r.height, el instanceof HTMLElement ? el.scrollHeight : 0));
   if (w < 8 || h < 8) return null;
-  const copy = el.cloneNode(true) as Element;
+  const copy = el.cloneNode(true) as HTMLElement | SVGElement;
   const rules = new Map<string, string>();
   inline(el, copy, rules);
   copy.querySelectorAll("script, iframe, object, embed, link, style, canvas, video, audio, input, select, textarea").forEach((x) => x.remove());
   const style = `margin:0;position:static;width:${w}px;height:${h}px;max-width:none;max-height:none;overflow:visible;transform:none;`;
-  copy.setAttribute("style", style);
+  // Through .style, not the attribute: the page's content policy refuses inline style attributes.
+  copy.style.cssText = style;
   const NS = "http://www.w3.org/2000/svg";
   const svg = document.createElementNS(NS, "svg");
   svg.setAttribute("xmlns", NS);
@@ -75,7 +76,7 @@ export function toSvg(el: Element, background = "#ffffff"): { src: string; w: nu
   box.setAttribute("height", "100%");
   const body = document.createElement("div");
   body.setAttribute("xmlns", "http://www.w3.org/1999/xhtml");
-  body.setAttribute("style", `background:${background};width:${w}px;height:${h}px;overflow:hidden`);
+  body.style.cssText = `background:${background};width:${w}px;height:${h}px;overflow:hidden`;
   const sheet = document.createElement("style");
   sheet.textContent = [...rules].map(([css, name]) => `.${name}{${css}}`).join("\n");
   body.append(sheet, copy);
@@ -100,7 +101,7 @@ export function diagram(svg: SVGSVGElement, view: SVGGraphicsElement): Array<{ s
   copy.querySelectorAll("title").forEach((t) => t.remove());
   const at = [...svg.querySelectorAll("g")].indexOf(view as SVGGElement);
   const inner = copy.querySelectorAll("g")[at]!;
-  inner.setAttribute("style", "transform:none");
+  inner.style.transform = "none";
   // Where each box and line is, in the diagram's own units: a part holds only what crosses it.
   const on = view.getBoundingClientRect();
   const k = on.height / b.height || 1;
@@ -113,7 +114,7 @@ export function diagram(svg: SVGSVGElement, view: SVGGraphicsElement): Array<{ s
   style.textContent = [...rules].map(([css, name]) => `.${name}{${css}}`).join("\n");
   copy.prepend(style);
   copy.setAttribute("xmlns", "http://www.w3.org/2000/svg");
-  copy.setAttribute("style", "background:#fff;display:block");
+  copy.style.cssText = "background:#fff;display:block";
   // A narrow diagram goes on upright pages (model.ts isWide), which are taller.
   const part = box.w > 900 ? Math.round(580 / Math.min(1, 1000 / box.w)) : Math.round(860 / Math.min(1, 694 / box.w));
   const n = Math.min(12, Math.ceil(box.h / part));

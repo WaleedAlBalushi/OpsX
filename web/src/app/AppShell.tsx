@@ -257,10 +257,11 @@ function AppSidebar({ onSearch }: { onSearch: () => void }) {
     return (
       <SidebarMenuItem key={i.to}>
         <SidebarMenuButton asChild tooltip={n ? `${label} · ${n}` : label} isActive={active} className="ox-nav-item">
-          <NavLink to={i.to} end={i.to === "/"} aria-label={n ? `${label}, ${n} need attention` : undefined}>
+          {/* One entry is current, the lit one: NavLink also marked "Queue" while you were on "Situations". */}
+          <Link to={i.to} aria-current={active ? "page" : undefined} aria-label={n ? `${label}, ${n} need attention` : undefined}>
             <Icon />
             <span className="truncate">{label}</span>
-          </NavLink>
+          </Link>
         </SidebarMenuButton>
         {n > 0 && (
           <SidebarMenuBadge

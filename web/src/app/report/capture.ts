@@ -1,6 +1,6 @@
 import type { Tone } from "../status";
 import { STATE_WORD } from "./figures";
-import { tidy, worstOf, type Block, type Cell, type ReportDoc, type Section, type Stat } from "./model";
+import { isWay, squash, tidy, worstOf, type Block, type Cell, type ReportDoc, type Section, type Stat } from "./model";
 import { asDataUrl, inLight, toPng, toSvg } from "./snapshot";
 import { blockOf, pageFacts, ROWS_MAX, withAllTabs, withWholeTables, type ReportFacts } from "./source";
 
@@ -15,13 +15,7 @@ const STRUCTURE = 'table, ul, ol, dl, h1, h2, h3, h4, pre, details, figure, [dat
 
 // "Details →", "Why? →": a way to another page, not evidence.
 const more = (el: Element) => el.tagName === "BUTTON" && el.hasAttribute("aria-expanded") && !el.hasAttribute("aria-haspopup") && (el.textContent ?? "").trim().length < 26 && !el.querySelector("div, p, [data-badge]");
-const goes = (el: Element) => {
-  if (el.tagName !== "A" && el.tagName !== "BUTTON") return false;
-  const t = (el.textContent ?? "").trim();
-  return more(el) || (t.length < 44 && (/[→›]$/.test(t) || /^(details|open|why\?|see all|show|hide|more|less|change|edit|manage|set up)(\s|$)/i.test(t)));
-};
-// "click to list only these" means nothing on paper; a separator with nothing on one side goes too.
-const squash = (s: string) => s.replace(/\s*[·,]?\s*\b(click|select a row|select one) (to|for) [^·.]*/gi, "").replace(/\s+/g, " ").replace(/(\s·)+(?=\s·\s|$)/g, "").replace(/^\s*·\s/, "").trim();
+const goes = (el: Element) => (el.tagName === "A" || el.tagName === "BUTTON") && (more(el) || isWay(el.textContent ?? ""));
 const cls = (el: Element) => el.getAttribute("class") ?? "";
 const shown = (el: Element) => {
   const s = getComputedStyle(el);

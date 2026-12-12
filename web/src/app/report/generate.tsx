@@ -144,16 +144,18 @@ function Generate({ req, onClose }: { req: Request; onClose: () => void }) {
     };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const names = useMemo(() => [...new Set((read?.doc.sections ?? []).filter((s) => (s.level ?? 1) === 1).map((s) => s.title))], [read]);
+  // Choose by main section; a panel's report has one, so there each part is its own choice.
+  const flat = (read?.doc.sections ?? []).filter((s) => (s.level ?? 1) === 1).length < 2;
+  const names = useMemo(() => [...new Set((read?.doc.sections ?? []).filter((s) => flat || (s.level ?? 1) === 1).map((s) => s.title))], [read, flat]);
   const draft = useMemo<ReportDoc | null>(() => {
     if (!read) return null;
     let on = true;
     const sections = read.doc.sections.filter((s) => {
-      if ((s.level ?? 1) === 1) on = !off.has(s.title);
+      if (flat || (s.level ?? 1) === 1) on = !off.has(s.title);
       return on;
     });
     return { ...read.doc, title: title.trim() || read.doc.title, audience, sections: note.trim() ? [{ title: audience === "customer" ? "Summary from the SOC" : "Note from the engineer", blocks: [{ k: "text", text: note.trim() }] }, ...sections] : sections };
-  }, [read, off, title, note, audience]);
+  }, [read, off, title, note, audience, flat]);
   // Every change goes through the server's cleaning before it is shown, so the preview is what will be recorded.
   useEffect(() => {
     if (!draft || req.stored) return;
