@@ -1,6 +1,6 @@
 # OpsX Master Technical Guide
 
-The whole project in one document: why it exists, how it is built, how it decides, how it is secured, and how to run, maintain and extend it. Release 3.0.0, 13 December 2026.
+The whole project in one document: why it exists, how it is built, how it decides, how it is secured, and how to run, maintain and extend it. Release 3.1.0, 13 December 2026.
 
 You can read it from start to end without opening anything else. Every chapter links to the detailed guide and to the code.
 
@@ -418,7 +418,7 @@ flowchart TB
 | `workflows` | Graph, engine, nodes, approvals | `engine.ts`, `graph.ts`, `nodes/` |
 | `activity` | Activity log, change history | `ingest.ts` |
 
-**The pattern in every module:** a pure file decides, another file does the input and output. `checks.ts` gets numbers and returns an answer; `runner.ts` reads Splunk and stores it. So 880 tests run in seconds without a database, and a rule can be read without the plumbing.
+**The pattern in every module:** a pure file decides, another file does the input and output. `checks.ts` gets numbers and returns an answer; `runner.ts` reads Splunk and stores it. So 885 tests run in seconds without a database, and a rule can be read without the plumbing.
 
 ### 7.2 A request
 
@@ -648,7 +648,7 @@ There is no global store. A page loads what it needs with `useLoad`; customer, t
 
 ### 8.4 Design system
 
-One shape per state (● ▲ ◆ ○), so colour is never the only sign. One curve and three durations for motion; nothing waits for an animation; *reduced motion* is respected. Charts draw a missing value as a gap. The rules: [design-language.md](frontend/design-language.md).
+One shape per state (● ▲ ◆ ○), so colour is never the only sign. **One selected look** for the sidebar, tabs, filters, time windows and picked rows: a flat teal tint and a 2 px line that slide together to the new choice. One curve and a few durations for motion; nothing waits for an animation; a keyboard choice doesn't move; *reduced motion* is respected. **The logo is the name**, its drawn X is the favicon ([brand.tsx](../web/src/app/brand.tsx)). Charts draw a missing value as a gap. The rules: [design-language.md](frontend/design-language.md).
 
 ### 8.5 Reports from any page
 
@@ -1645,6 +1645,9 @@ sequenceDiagram
   actor P as Approver
   participant O as Operator
   participant T as Target (AWS or server)
+  R->>A: open the resource: what may I do now?
+  A->>T: read an instance's state, read-only
+  A-->>R: actions, each with the reason if it isn't available
   R->>A: preview
   A->>T: read the current state
   A-->>R: changes, impact, risk, approvals needed
@@ -1705,6 +1708,43 @@ stateDiagram-v2
 | Trigger in the database | A fault in the application |
 | One process with the rights | Many ways to act |
 | Sent once, then read back | Doing it twice; believing it worked |
+
+**What a page offers.** The server answers, per person and resource, which actions are possible now and the one reason when one isn't. An EC2 instance shows Start, Stop and Reboot right beside its name, after reading its state from AWS:
+
+<!-- diagram: automation/instance-power -->
+```mermaid
+%% Purpose: which power action an EC2 instance's page offers, and why it may not.
+flowchart TB
+  open(["An engineer opens the instance's page"])
+  live["OpsX reads the state from AWS now<br/>read-only; stored state if AWS doesn't answer"]
+  self{"Does OpsX itself<br/>run on it?"}
+  can{"Change role, policy,<br/>not paused?"}
+  state{"State"}
+  no["Buttons off, with the one reason<br/>and who can change it"]
+  wait["No buttons<br/>the state is read every 5 seconds"]
+  start["Start"]
+  stop["Stop · Reboot<br/>always need an approver"]
+  pre["Preview, approval, one write, read-back<br/>as for every operation; the page follows the new state"]
+  open --> live --> self
+  self -->|"yes: stop, reboot"| no
+  self -->|"no"| can
+  can -->|"no"| no
+  can -->|"yes"| state
+  state -->|"stopped"| start
+  state -->|"running"| stop
+  state -->|"starting, stopping"| wait
+  start --> pre
+  stop --> pre
+  classDef change fill:#fdeceb,stroke:#b42318
+  classDef trust fill:#fff6e0,stroke:#c98a00
+  class start,stop change
+  class self,can trust
+```
+
+<sub>Source: [instance-power.mmd](diagrams/automation/instance-power.mmd) · [SVG](diagrams/automation/instance-power.svg)</sub>
+<!-- /diagram -->
+
+**OpsX's own server** can't be stopped, rebooted or resized through OpsX by anyone.
 
 **Admin Override:** alone in a lab, an admin may authorize their own request: visible, with a reason, never in production, never for critical risk.
 
@@ -2229,7 +2269,7 @@ AES-256-GCM with a key that is not in the database. A stolen dump opens nothing.
 ```mermaid
 %% Purpose: the safeguards an action passes before it can change anything.
 flowchart TB
-  a["1 · Catalog<br/>only known, typed actions exist"]
+  a["1 · Catalog<br/>only known, typed actions exist;<br/>never stop or reboot OpsX's own server"]
   b["2 · Preview<br/>current state, impact, risk, state hash"]
   c["3 · Policy<br/>no rule = denied; deny beats approve beats allow"]
   d["4 · Approval<br/>high risk: one other person<br/>critical: two, each with their password"]
@@ -2327,10 +2367,11 @@ flowchart TB
   t["Types, unused code<br/>tsc strict"]
   a["Agent tests, bash and Python<br/>the real programs on a throwaway system"]
   s["Smoke test<br/>whole stack from empty, over the API"]
-  f["Recovery flow test<br/>agent, MinIO, Restic, OpsX"]
+  e["EC2 operations test<br/>OpsX against a stand-in for AWS that changes state"]
+  f["Recovery flow test<br/>agent, S3 gateway, Restic, OpsX"]
   b["Page comparison<br/>every page in a real browser, on fixtures"]
   l["Lab<br/>real Splunk and AWS, by the owner"]
-  t --> u --> a --> s --> f --> b --> l
+  t --> u --> a --> s --> e --> f --> b --> l
 ```
 
 <sub>Source: [test-layers.mmd](diagrams/testing/test-layers.mmd) · [SVG](diagrams/testing/test-layers.svg)</sub>
@@ -2338,9 +2379,10 @@ flowchart TB
 
 | Layer | Proves |
 |---|---|
-| 880 server and 132 web unit tests | The rules, at their edges |
+| 885 server and 132 web unit tests | The rules, at their edges |
 | Agent tests | The programs on servers refuse what they should |
 | Smoke test, 414 checks | A fresh installation works, with roles, isolation and every main feature |
+| EC2 operations, 35 checks | Start, stop, reboot from button to audit log, against a stand-in for AWS |
 | Recovery flow | Backups end to end against an S3 gateway |
 | Page comparison | 112 pages unchanged by the finalization |
 | Lab | Real Splunk and AWS, by hand |
@@ -2372,11 +2414,15 @@ Customer › Telemetry › *Delivery check*: source, from, to. After some second
 
 Splunk › *Control* › Restart. The preview shows what stops meanwhile. In production: an approved change request, two approvers with their passwords, and the server's name typed. The operator runs `restart`, then waits for a **new** start time and for REST to answer. The history shows before and after.
 
-### 24.4 An AWS finding
+### 24.4 Stopping an instance overnight
+
+Cloud › Resources › the instance. It says *Running*, and under its name stand *Stop* and *Reboot*. The engineer presses *Stop*: the preview names the volumes that stay, the OpsX connections that will go silent, and that a SOC lead must approve. The lead opens the same page, sees the waiting operation and approves. The page shows *Stopping*, then *Stopped*, and offers *Start*. Change history has who asked, who approved, before and after, and AWS's own record of the call.
+
+### 24.5 An AWS finding
 
 Cloud › Security: "Port 22 open to the internet on 3 instances", one finding, with the rule, the route and the addresses. *How to fix* offers "Remove an inbound rule" as an operation. After approval and the next read, the finding is gone, and the history says who, when and why.
 
-### 24.5 A server is lost
+### 24.6 A server is lost
 
 Recovery shows its last verified backup. On a new server an engineer runs five commands with the recovery key and follows `APPLICATION.md`. OpsX isn't needed.
 

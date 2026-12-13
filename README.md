@@ -41,7 +41,7 @@ More: [what OpsX is for](docs/product/README.md).
 | **Verified recovery** | Closed only after three healthy checks in a row |
 | **Splunk** | Health, performance, diagnostics, search on many Splunks, configuration, service control |
 | **Ingestion & licence** | Today against the contract, explained by source |
-| **AWS** | Inventory, exposure, cost, maps, and approved operations |
+| **AWS** | Inventory, exposure, cost, maps; start, stop and reboot an instance from its page, after approval |
 | **Change history** | Every change recorded by itself, before and after, in a tamper-evident log |
 | **Recovery & Portability** | Encrypted backups straight to S3, checked, readable without OpsX |
 | **Reports** | Any page as a numbered, signed A4 document, with a cleaned copy for customers |

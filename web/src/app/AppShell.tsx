@@ -43,6 +43,7 @@ import { PageSendToManager, SendToManagerHost } from "./send-to-manager";
 import { PageReport, ReportHost } from "./report/generate";
 import { allowed, headerControls, locate, searchPages, WORKSPACES, type Counter } from "./nav";
 import { CrumbProvider, Crumbs } from "./crumbs";
+import { Brand, BrandX } from "./brand";
 import { useIndicators, useRouteMotion } from "./motion";
 import { PROBLEM_DEFINITION, openCount } from "./problems";
 import { ProblemsProvider, useProblems } from "./problems-context";
@@ -276,14 +277,9 @@ function AppSidebar({ onSearch }: { onSearch: () => void }) {
         <SidebarMenu>
           <SidebarMenuItem>
             <SidebarMenuButton size="lg" asChild tooltip="OpsX">
-              <Link to="/">
-                <span className="flex aspect-square size-8 items-center justify-center rounded-lg bg-primary font-heading text-sm font-semibold text-primary-foreground">
-                  Ox
-                </span>
-                <span className="grid flex-1 text-left leading-tight">
-                  <span className="font-heading text-base font-medium text-foreground">OpsX</span>
-                  <span className="text-xs text-muted-foreground">SOC Engineering</span>
-                </span>
+              <Link to="/" aria-label="OpsX, SOC Engineering: home">
+                {/* Folded to a rail there is room for the X only. */}
+                {rail ? <span className="font-heading text-[28px] leading-none text-foreground"><BrandX /></span> : <Brand />}
               </Link>
             </SidebarMenuButton>
           </SidebarMenuItem>

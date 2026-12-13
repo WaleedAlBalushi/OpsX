@@ -634,7 +634,7 @@ export function DependenciesPage() {
             <ul className="max-h-[60vh] divide-y overflow-y-auto border-t">
               {filtered.slice(0, capAll(RESOURCE_CAP)).map((n) => (
                 <li key={n.key}>
-                  <button type="button" aria-pressed={n.key === key} onClick={() => select(n.key)} className={cn("flex w-full flex-col px-5 py-2 text-left transition-colors hover:bg-accent", n.key === key && "bg-accent")}>
+                  <button type="button" aria-pressed={n.key === key} onClick={() => select(n.key)} className="ox-pick flex w-full flex-col px-5 py-2 text-left">
                     <span className="text-sm break-words">{n.name}</span>
                     <span className="text-xs text-muted-foreground">{KIND_LABEL[n.kind] ?? n.kind}</span>
                   </button>

@@ -178,7 +178,7 @@ function IconButton({ label, onClick, children, active, disabled }: { label: str
       onClick={onClick}
       className={cn(
         "inline-flex size-7 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:opacity-40",
-        active && "bg-accent text-foreground",
+        active && "bg-(--nav-active-bg) text-foreground",
       )}
     >
       {children}
@@ -783,7 +783,7 @@ function TabStrip({ splunkMode = true, tabs, active, onPick, onClose, compare, o
   return (
     <div role="tablist" aria-label="Open files" className="flex shrink-0 items-stretch overflow-x-auto border-b bg-sidebar">
       {tabs.map((t) => (
-        <div key={t.path} className={cn("group flex items-center border-r text-[13px]", t.path === active ? "bg-card text-foreground" : "text-muted-foreground hover:text-foreground")}>
+        <div key={t.path} data-active={t.path === active} className="ox-tab group h-8 gap-0 rounded-none border-r px-0 text-[13px]">
           <button
             type="button"
             role="tab"

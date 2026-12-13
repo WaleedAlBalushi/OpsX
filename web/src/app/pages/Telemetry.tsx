@@ -805,7 +805,7 @@ export function HistoryPage() {
                 })}
                 <div className="grid grid-cols-[minmax(120px,220px)_minmax(0,1fr)] gap-3 px-1 pt-1">
                   <span />
-                  <div className="flex justify-between text-[11px] text-muted-foreground tabular-nums">{ticks.map((t, i) => <span key={i}>{clock(t)}</span>)}</div>
+                  <div className="flex justify-between text-[11px] text-muted-foreground tabular-nums">{ticks.map((t, i) => <span key={i} className={i % 2 ? "max-sm:hidden" : undefined}>{clock(t)}</span>)}</div>
                 </div>
               </div>
             )}

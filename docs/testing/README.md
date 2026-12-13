@@ -10,10 +10,11 @@ flowchart TB
   t["Types, unused code<br/>tsc strict"]
   a["Agent tests, bash and Python<br/>the real programs on a throwaway system"]
   s["Smoke test<br/>whole stack from empty, over the API"]
-  f["Recovery flow test<br/>agent, MinIO, Restic, OpsX"]
+  e["EC2 operations test<br/>OpsX against a stand-in for AWS that changes state"]
+  f["Recovery flow test<br/>agent, S3 gateway, Restic, OpsX"]
   b["Page comparison<br/>every page in a real browser, on fixtures"]
   l["Lab<br/>real Splunk and AWS, by the owner"]
-  t --> u --> a --> s --> f --> b --> l
+  t --> u --> a --> s --> e --> f --> b --> l
 ```
 
 <sub>Source: [test-layers.mmd](../diagrams/testing/test-layers.mmd) · [SVG](../diagrams/testing/test-layers.svg)</sub>
@@ -27,6 +28,7 @@ flowchart TB
 | Server unit tests | `cd server && npx vitest run` | Node 22 | The rules: checks, grouping, policy, planning, parsing, signing |
 | Web unit tests | `cd web && npm test` | Node 22 | Navigation, problems, table logic, report paging, configuration parsing |
 | Smoke test | `bash deploy/smoke-test.sh` | Docker, about 10 min | A fresh install works from empty over the real API: sign-in, roles, isolation, every main feature |
+| EC2 operations | `bash deploy/test-ec2-operations.sh` | Docker, about 5 min | Start, stop and reboot from the button to the audit log, against a stand-in that changes state: live state, roles, approval, change role, one write, read-back, OpsX's own server refused |
 | Recovery flow | `bash deploy/recovery/test-opsx-flow.sh` | Docker | Backups end to end through OpsX against an S3 gateway |
 | Recovery agent | `bash deploy/recovery/test-recover.sh`, `test-s3.sh` | Docker | The agent: refusals, dumps, incremental, interruption |
 | Splunk control wrapper | `bash deploy/splunk-control/test-opsx-splunkctl.sh` | bash | Only fixed words are accepted |
@@ -59,6 +61,7 @@ The smoke, flow and scale scripts use their own project name, ports and volumes 
 | `server/test/fixtures/splunk` | Splunk answers in its documented shape, written by hand |
 | `server/test/fixtures/fake-aws.py` | A stand-in for the AWS CLI in connection tests |
 | `test/fixtures/ui` | Two customers, an AWS account, backups, a 36 × 24 matrix, for looking at pages |
+| `test/fixtures/fake-ec2.py` | A stand-in for AWS: instances that take time to start and stop, a change role that needs its external ID |
 | `test/fixtures/scale` | N customers with results |
 
 Load the UI fixtures into a throwaway stack: `deploy/test-ui-fixtures.sh` (the header shows the arguments).

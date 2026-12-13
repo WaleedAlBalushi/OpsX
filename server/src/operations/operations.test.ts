@@ -9,7 +9,8 @@ import {
   type Ec2Port,
   type InstanceLive,
 } from "./catalog";
-import { ALWAYS_APPROVE, decide, type PolicyContext, type PolicyRule } from "./policy";
+import { ALWAYS_APPROVE, decide, type PolicyContext, type PolicyRule, SELF_REFUSED, unavailable } from "./policy";
+import { ownInstances } from "./store";
 import { refused, runOperation, type Deps, type OpRow } from "./run";
 import { SPLUNK_ACTION, type SplunkActionId } from "./splunk-control";
 import { isMacroAction, MACRO_ACTION } from "../search-studio/splunk-macro";
@@ -415,5 +416,36 @@ describe("operations in the Activity Log", () => {
       after: { state: "running" },
       approval_ref: "op-1",
     });
+  });
+});
+
+describe("why an action isn't available now", () => {
+  const stop = ACTION.get("ec2.stop")!, start = ACTION.get("ec2.start")!, tags = ACTION.get("ec2.tags")!;
+  const can = { self: false, paused: false, connection: "ready" as const, policy: { decision: "approve", reason: "needs an approver" }, state: "running" };
+  it("follows the instance's state", () => {
+    expect(unavailable(stop, can)).toBeNull();
+    expect(unavailable(start, can)).toBe("It is running; this needs it stopped.");
+    expect(unavailable(start, { ...can, state: "stopped" })).toBeNull();
+    expect(unavailable(ACTION.get("ec2.resize")!, can)).toMatch(/needs it stopped/);
+    for (const state of ["pending", "stopping", "terminated"]) for (const a of [stop, start, ACTION.get("ec2.reboot")!]) expect(unavailable(a, { ...can, state })).toMatch(/needs it/);
+  });
+  it("doesn't guess when the state isn't known: the preview decides", () => {
+    expect(unavailable(start, { ...can, state: null })).toBeNull();
+  });
+  it("never offers to stop OpsX's own server, whatever else is true", () => {
+    for (const id of SELF_REFUSED) expect(unavailable(ACTION.get(id)!, { ...can, self: true, paused: true })).toMatch(/OpsX itself runs on/);
+    expect(unavailable(start, { ...can, self: true, state: "stopped" })).toBeNull();
+    expect(unavailable(tags, { ...can, self: true })).toBeNull();
+  });
+  it("names what is missing before the state", () => {
+    expect(unavailable(start, { ...can, paused: true })).toMatch(/paused/);
+    expect(unavailable(start, { ...can, connection: "missing" })).toMatch(/only read this account/);
+    expect(unavailable(start, { ...can, connection: "disabled" })).toMatch(/switched off/);
+    expect(unavailable(start, { ...can, policy: { decision: "deny", reason: "No policy allows this." } })).toBe("No policy allows this.");
+  });
+  it("knows OpsX's own instance from its session or from what opsxctl noted", () => {
+    expect(ownInstances("arn:aws:sts::123456789012:assumed-role/OpsX/i-0abc", undefined)).toEqual(["i-0abc"]);
+    expect(ownInstances("arn:aws:sts::123456789012:assumed-role/OpsXRead/opsx", "i-0abc")).toEqual(["i-0abc"]);
+    expect(ownInstances(null, "")).toEqual([]);
   });
 });

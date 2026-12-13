@@ -2030,7 +2030,7 @@ The AWS accounts with identity, Regions, collector state, ownership and what cou
 - **Handler:** [`AwsController.list`](../../server/src/aws/aws.controller.ts#L76)
 - **Who:** any signed-in user · **Scope:** refused to accounts limited to some customers
 - **Returns:** 200 [object]
-- **Used by:** [nav.ts](../../web/src/app/nav.ts), [AccessHub.tsx](../../web/src/app/pages/AccessHub.tsx), [Aws.tsx](../../web/src/app/pages/Aws.tsx), [AwsInventory.tsx](../../web/src/app/pages/AwsInventory.tsx)
+- **Used by:** [instance-power.tsx](../../web/src/app/aws/instance-power.tsx), [nav.ts](../../web/src/app/nav.ts), [AccessHub.tsx](../../web/src/app/pages/AccessHub.tsx), [Aws.tsx](../../web/src/app/pages/Aws.tsx)
 
 ### POST /aws/accounts
 
@@ -2041,7 +2041,7 @@ Register an AWS account read-only. Nothing is read until its doctor has passed.
 - **Body:** `name` (reqText 120), `authMode` (oneOf [ "default_chain", "assume_role", ] as const), `regions`, `regionMode`, `expectedAccountId` (text { optional: true, max: 12, }), `roleArn` (reqText 2048), `externalId` (text { optional: true, max: 1224, }), `customerIds`
 - **Returns:** 201 { id }
 - **Errors:** 400 “A connection with this name already exists.”, “Give 1 to 10 Regions, such as eu-north-1. The first one is the home Region.”, “Invalid id.”, “Role ARN looks like arn:aws:iam::123456789012:role/OpsXReadOnly.”, “The account ID has 12 digits.”
-- **Used by:** [nav.ts](../../web/src/app/nav.ts), [AccessHub.tsx](../../web/src/app/pages/AccessHub.tsx), [Aws.tsx](../../web/src/app/pages/Aws.tsx), [AwsInventory.tsx](../../web/src/app/pages/AwsInventory.tsx)
+- **Used by:** [instance-power.tsx](../../web/src/app/aws/instance-power.tsx), [nav.ts](../../web/src/app/nav.ts), [AccessHub.tsx](../../web/src/app/pages/AccessHub.tsx), [Aws.tsx](../../web/src/app/pages/Aws.tsx)
 
 ### DELETE /aws/accounts/:id
 
@@ -3045,7 +3045,7 @@ Moves a server, with its SIEM connections, to a customer, a new customer, or sha
 | [`POST /aws/operations/:id/cancel`](#post-awsoperationsidcancel) | Cancel an operation that hasn't started. | engineer, soc_lead, admin |
 | [`POST /aws/operations/:id/override`](#post-awsoperationsidoverride) | An admin authorizes their own operation (permitted environments only). Recorded as an override, not an approval. | admin |
 | [`POST /aws/operations/:id/reject`](#post-awsoperationsidreject) | Reject a waiting operation with a reason. | soc_lead, admin |
-| [`GET /aws/operations/catalog`](#get-awsoperationscatalog) | Which actions this person may run on one resource, and why not. | engineer, soc_lead, admin |
+| [`GET /aws/operations/catalog`](#get-awsoperationscatalog) | Which actions this person may run on one resource now, and why not. | engineer, soc_lead, admin |
 | [`GET /aws/operations/connections`](#get-awsoperationsconnections) | The AWS change roles per account and tier, without their ARNs. | engineer, soc_lead, admin |
 | [`POST /aws/operations/connections`](#post-awsoperationsconnections) | Register a change role for an account and tier. | admin |
 | [`DELETE /aws/operations/connections/:id`](#delete-awsoperationsconnectionsid) | Remove a change role from OpsX. | admin |
@@ -3084,7 +3084,7 @@ Moves a server, with its SIEM connections, to a customer, a new customer, or sha
 
 Operations (AWS and Splunk) with their state, newest first.
 
-- **Handler:** [`OperationsController.list`](../../server/src/operations/operations.controller.ts#L330)
+- **Handler:** [`OperationsController.list`](../../server/src/operations/operations.controller.ts#L345)
 - **Who:** engineer, soc_lead, admin · **Scope:** refused to accounts limited to some customers
 - **Query:** `status`, `resourceRow`
 - **Returns:** 200 [object]
@@ -3095,29 +3095,29 @@ Operations (AWS and Splunk) with their state, newest first.
 
 Request an operation from its preview. It runs only after the policy's approvals, and only if the target hasn't changed since.
 
-- **Handler:** [`OperationsController.create`](../../server/src/operations/operations.controller.ts#L226)
+- **Handler:** [`OperationsController.create`](../../server/src/operations/operations.controller.ts#L241)
 - **Who:** engineer, soc_lead, admin · **Scope:** refused to accounts limited to some customers
 - **Body:** `idempotencyKey`, `stack`, `resourceRow`, `note` (text { optional: true, max: 1000 }), `changeRef`, `action`, `input`, `stateHash`
 - **Returns:** 201 { decisions: [object], override: { allowed, reason, environment } \\| null, target_kind, action, resource_id, resource_row, requested_by, status, risk }
-- **Errors:** 400 “AWS no longer has this resource.”, “Give a Region like eu-west-1.”, “Invalid id.”, “No enabled change connection for this account. An admin sets one up in Accounts & Regions › Control Center.”, “Operations are paused by an admin. Nothing new can be requested.”, … · 403 · 404 · 409 “The resource changed since your preview. Preview it again.”, “This request key is already used.”
+- **Errors:** 400 “AWS no longer has this resource.”, “Give a Region like eu-west-1.”, “Invalid id.”, “No enabled change connection for this account. An admin sets one up in Cloud › Accounts › Change role and policies.”, “Operations are paused by an admin. Nothing new can be requested.”, … · 403 · 404 · 409 “The resource changed since your preview. Preview it again.”, “This request key is already used.”
 - **Used by:** [nav.ts](../../web/src/app/nav.ts), [Aws.tsx](../../web/src/app/pages/Aws.tsx), [ChangeHistory.tsx](../../web/src/app/pages/ChangeHistory.tsx), [ConfigLinks.tsx](../../web/src/app/pages/ConfigLinks.tsx) · covered by the smoke test
 
 ### GET /aws/operations/:id
 
 One operation: request, risk, approvals, steps, result and what was read back.
 
-- **Handler:** [`OperationsController.detail`](../../server/src/operations/operations.controller.ts#L831)
+- **Handler:** [`OperationsController.detail`](../../server/src/operations/operations.controller.ts#L846)
 - **Who:** engineer, soc_lead, admin · **Scope:** refused to accounts limited to some customers
 - **Path:** `id`
 - **Returns:** 200 { decisions: [object], override: { allowed, reason, environment } \\| null, target_kind, action, resource_id, resource_row, requested_by, status, risk }
 - **Errors:** 400 “Invalid id.” · 404
-- **Used by:** [account-workspace.tsx](../../web/src/app/aws/account-workspace.tsx), [AwsControl.tsx](../../web/src/pages/AwsControl.tsx), [AwsResourceWorkspace.tsx](../../web/src/pages/AwsResourceWorkspace.tsx) · covered by the smoke test
+- **Used by:** [account-workspace.tsx](../../web/src/app/aws/account-workspace.tsx), [instance-power.tsx](../../web/src/app/aws/instance-power.tsx), [AwsControl.tsx](../../web/src/pages/AwsControl.tsx), [AwsResourceWorkspace.tsx](../../web/src/pages/AwsResourceWorkspace.tsx) · covered by the smoke test
 
 ### POST /aws/operations/:id/approve
 
 Approve an operation. Nobody approves their own; a critical one needs two people, each with their password.
 
-- **Handler:** [`OperationsController.approve`](../../server/src/operations/operations.controller.ts#L883)
+- **Handler:** [`OperationsController.approve`](../../server/src/operations/operations.controller.ts#L898)
 - **Who:** soc_lead, admin · **Scope:** refused to accounts limited to some customers
 - **Path:** `id`
 - **Body:** `note` (text { optional: true, max: 1000 }), `password`
@@ -3129,7 +3129,7 @@ Approve an operation. Nobody approves their own; a critical one needs two people
 
 Cancel an operation that hasn't started.
 
-- **Handler:** [`OperationsController.cancel`](../../server/src/operations/operations.controller.ts#L984)
+- **Handler:** [`OperationsController.cancel`](../../server/src/operations/operations.controller.ts#L999)
 - **Who:** engineer, soc_lead, admin · **Scope:** refused to accounts limited to some customers
 - **Path:** `id`
 - **Returns:** 201 { decisions: [object], override: { allowed, reason, environment } \\| null, target_kind, action, resource_id, resource_row, requested_by, status, risk }
@@ -3140,7 +3140,7 @@ Cancel an operation that hasn't started.
 
 An admin authorizes their own operation (permitted environments only). Recorded as an override, not an approval.
 
-- **Handler:** [`OperationsController.adminOverride`](../../server/src/operations/operations.controller.ts#L854)
+- **Handler:** [`OperationsController.adminOverride`](../../server/src/operations/operations.controller.ts#L869)
 - **Who:** admin · **Scope:** refused to accounts limited to some customers
 - **Path:** `id`
 - **Body:** `confirm`, `reason` (text { max: 1000 })
@@ -3152,7 +3152,7 @@ An admin authorizes their own operation (permitted environments only). Recorded 
 
 Reject a waiting operation with a reason.
 
-- **Handler:** [`OperationsController.reject`](../../server/src/operations/operations.controller.ts#L890)
+- **Handler:** [`OperationsController.reject`](../../server/src/operations/operations.controller.ts#L905)
 - **Who:** soc_lead, admin · **Scope:** refused to accounts limited to some customers
 - **Path:** `id`
 - **Body:** `note` (text { optional: true, max: 1000 }), `password`
@@ -3162,20 +3162,20 @@ Reject a waiting operation with a reason.
 
 ### GET /aws/operations/catalog
 
-Which actions this person may run on one resource, and why not.
+Which actions this person may run on one resource now, and why not. With live=1 an instance's state is read from AWS first (read-only); if that fails, the stored state is used and the answer says so.
 
-- **Handler:** [`OperationsController.catalog`](../../server/src/operations/operations.controller.ts#L173)
+- **Handler:** [`OperationsController.catalog`](../../server/src/operations/operations.controller.ts#L175)
 - **Who:** engineer, soc_lead, admin · **Scope:** refused to accounts limited to some customers
-- **Query:** `resourceRow`
-- **Returns:** 200 { paused, busy: { number, status } \\| null, actions: [{ id, label, tier, fields: [object], risk, connection, policy: { … } }] }
+- **Query:** `resourceRow`, `live`
+- **Returns:** 200 { paused, busy: { id, number, status, action } \\| null, self, state: { value, live, error }, actions: [{ id, label, tier, fields: [object], risk, connection, policy: { … }, unavailable }] }
 - **Errors:** 400 “Invalid id.” · 404
-- **Used by:** [AwsControl.tsx](../../web/src/pages/AwsControl.tsx), [AwsResourceWorkspace.tsx](../../web/src/pages/AwsResourceWorkspace.tsx) · covered by the smoke test
+- **Used by:** [instance-power.tsx](../../web/src/app/aws/instance-power.tsx), [AwsControl.tsx](../../web/src/pages/AwsControl.tsx), [AwsResourceWorkspace.tsx](../../web/src/pages/AwsResourceWorkspace.tsx) · covered by the smoke test
 
 ### GET /aws/operations/connections
 
 The AWS change roles per account and tier, without their ARNs.
 
-- **Handler:** [`OperationsController.connections`](../../server/src/operations/operations.controller.ts#L476)
+- **Handler:** [`OperationsController.connections`](../../server/src/operations/operations.controller.ts#L491)
 - **Who:** engineer, soc_lead, admin · **Scope:** refused to accounts limited to some customers
 - **Returns:** 200 [{ id, connection_id, name, account_ref, tier, enabled, doctor, doctor_at }]
 - **Used by:** [account-workspace.tsx](../../web/src/app/aws/account-workspace.tsx), [AwsControl.tsx](../../web/src/pages/AwsControl.tsx) · covered by the smoke test
@@ -3184,7 +3184,7 @@ The AWS change roles per account and tier, without their ARNs.
 
 Register a change role for an account and tier.
 
-- **Handler:** [`OperationsController.addConnection`](../../server/src/operations/operations.controller.ts#L514)
+- **Handler:** [`OperationsController.addConnection`](../../server/src/operations/operations.controller.ts#L529)
 - **Who:** admin · **Scope:** refused to accounts limited to some customers
 - **Body:** `accountRef`, `roleArn` (text { max: 2048 }), `tier`, `externalId` (text { max: 1224 })
 - **Returns:** 201 { id }
@@ -3195,7 +3195,7 @@ Register a change role for an account and tier.
 
 Remove a change role from OpsX.
 
-- **Handler:** [`OperationsController.removeConnection`](../../server/src/operations/operations.controller.ts#L793)
+- **Handler:** [`OperationsController.removeConnection`](../../server/src/operations/operations.controller.ts#L808)
 - **Who:** admin · **Scope:** refused to accounts limited to some customers
 - **Path:** `id`
 - **Returns:** 200 { ok }
@@ -3206,7 +3206,7 @@ Remove a change role from OpsX.
 
 Switch a change role on or off.
 
-- **Handler:** [`OperationsController.enableConnection`](../../server/src/operations/operations.controller.ts#L768)
+- **Handler:** [`OperationsController.enableConnection`](../../server/src/operations/operations.controller.ts#L783)
 - **Who:** admin · **Scope:** refused to accounts limited to some customers
 - **Path:** `id`
 - **Body:** `enabled`
@@ -3218,7 +3218,7 @@ Switch a change role on or off.
 
 Test: assume the role, confirm the account, and ask AWS (DryRun: nothing happens) whether each action is allowed.
 
-- **Handler:** [`OperationsController.testConnection`](../../server/src/operations/operations.controller.ts#L575)
+- **Handler:** [`OperationsController.testConnection`](../../server/src/operations/operations.controller.ts#L590)
 - **Who:** admin · **Scope:** refused to accounts limited to some customers
 - **Path:** `id`
 - **Returns:** 201 { status, checks: [{ name, state, detail }] }
@@ -3229,7 +3229,7 @@ Test: assume the role, confirm the account, and ask AWS (DryRun: nothing happens
 
 The IAM policies to create a change role with: generated from the catalog, limited to the account's Regions.
 
-- **Handler:** [`OperationsController.iam`](../../server/src/operations/operations.controller.ts#L483)
+- **Handler:** [`OperationsController.iam`](../../server/src/operations/operations.controller.ts#L498)
 - **Who:** admin · **Scope:** refused to accounts limited to some customers
 - **Query:** `accountRef`, `tier`
 - **Returns:** 200 { tier, role_name, external_id, permissions: { Version, Statement: [{ … } or { … } or { … }] }, trust: { Version, Statement: [{ … }] }, deploy_role: { trust: { … }, permissions: { … }, name } \\| null, note }
@@ -3240,7 +3240,7 @@ The IAM policies to create a change role with: generated from the catalog, limit
 
 Who may request which action, where. Without a policy everything is denied.
 
-- **Handler:** [`OperationsController.policies`](../../server/src/operations/operations.controller.ts#L391)
+- **Handler:** [`OperationsController.policies`](../../server/src/operations/operations.controller.ts#L406)
 - **Who:** engineer, soc_lead, admin · **Scope:** refused to accounts limited to some customers
 - **Returns:** 200 [object]
 - **Used by:** [AwsControl.tsx](../../web/src/pages/AwsControl.tsx) · covered by the smoke test
@@ -3249,7 +3249,7 @@ Who may request which action, where. Without a policy everything is denied.
 
 Add an operation policy (allow or deny).
 
-- **Handler:** [`OperationsController.addPolicy`](../../server/src/operations/operations.controller.ts#L402)
+- **Handler:** [`OperationsController.addPolicy`](../../server/src/operations/operations.controller.ts#L417)
 - **Who:** admin · **Scope:** refused to accounts limited to some customers
 - **Body:** `effect`, `roles`, `actions`, `accountRef`, `customerId`, `note` (text { max: 500 })
 - **Returns:** 201 { id } \\| null
@@ -3260,7 +3260,7 @@ Add an operation policy (allow or deny).
 
 Remove an operation policy.
 
-- **Handler:** [`OperationsController.removePolicy`](../../server/src/operations/operations.controller.ts#L456)
+- **Handler:** [`OperationsController.removePolicy`](../../server/src/operations/operations.controller.ts#L471)
 - **Who:** admin · **Scope:** refused to accounts limited to some customers
 - **Path:** `id`
 - **Returns:** 200 { ok }
@@ -3271,7 +3271,7 @@ Remove an operation policy.
 
 What an operation would do: current state, changes, impact, risk and approvals. Nothing is changed.
 
-- **Handler:** [`OperationsController.preview`](../../server/src/operations/operations.controller.ts#L212)
+- **Handler:** [`OperationsController.preview`](../../server/src/operations/operations.controller.ts#L227)
 - **Who:** engineer, soc_lead, admin · **Scope:** refused to accounts limited to some customers
 - **Body:** `stack`, `resourceRow`, `action`, `input`
 - **Returns:** 201 { policy: { decision, approvals, rule, reason }, changes: [{ field, from, to }], warnings: [string], cost, impact: { dependents: [{ … }], uses: [{ … }], monitored: [{ … }], customer, self, selfLinked, unknown: [string] } \\| null, action, label, risk, tier, input, live, state_hash, precondition }
@@ -3282,7 +3282,7 @@ What an operation would do: current state, changes, impact, risk and approvals. 
 
 Whether operations are paused, and by whom.
 
-- **Handler:** [`OperationsController.settings`](../../server/src/operations/operations.controller.ts#L349)
+- **Handler:** [`OperationsController.settings`](../../server/src/operations/operations.controller.ts#L364)
 - **Who:** engineer, soc_lead, admin · **Scope:** refused to accounts limited to some customers
 - **Returns:** 200 object \\| null
 - **Used by:** [account-workspace.tsx](../../web/src/app/aws/account-workspace.tsx), [AwsControl.tsx](../../web/src/pages/AwsControl.tsx) · covered by the smoke test
@@ -3291,7 +3291,7 @@ Whether operations are paused, and by whom.
 
 Pause or resume all operations (the kill switch; connections being made pause too).
 
-- **Handler:** [`OperationsController.setSettings`](../../server/src/operations/operations.controller.ts#L371)
+- **Handler:** [`OperationsController.setSettings`](../../server/src/operations/operations.controller.ts#L386)
 - **Who:** admin · **Scope:** refused to accounts limited to some customers
 - **Body:** `paused`, `note` (text { optional: true, max: 500 })
 - **Returns:** 201 object \\| null
@@ -3302,7 +3302,7 @@ Pause or resume all operations (the kill switch; connections being made pause to
 
 Where an admin may authorize their own operations (ADR-0013). Production can't be listed.
 
-- **Handler:** [`OperationsController.setOverride`](../../server/src/operations/operations.controller.ts#L358)
+- **Handler:** [`OperationsController.setOverride`](../../server/src/operations/operations.controller.ts#L373)
 - **Who:** admin · **Scope:** refused to accounts limited to some customers
 - **Body:** `environments`
 - **Returns:** 201 object \\| null

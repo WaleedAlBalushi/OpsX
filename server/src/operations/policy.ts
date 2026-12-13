@@ -119,3 +119,25 @@ export function decide(rules: PolicyRule[], c: PolicyContext): Decision {
     reason: `Allowed by policy: ${allow!.note}`,
   };
 }
+
+// OpsX never stops, reboots or resizes the instance it runs on.
+export const SELF_REFUSED = ["ec2.stop", "ec2.reboot", "ec2.resize"];
+export const SELF_REASON =
+  "This is the instance OpsX itself runs on. OpsX won't stop, reboot or resize it (it would cut itself off mid-operation); do it from the AWS console.";
+
+/**
+ * Why an action can't be requested now, in the words every page shows, or null. What a person can't change here comes
+ * first (OpsX's own server, paused, no connection, policy), the resource's state last.
+ */
+export function unavailable(
+  a: { id: string; states?: string[] },
+  c: { self: boolean; paused: boolean; connection: "ready" | "disabled" | "missing"; policy: { decision: string; reason: string }; state: string | null },
+): string | null {
+  if (c.self && SELF_REFUSED.includes(a.id)) return SELF_REASON;
+  if (c.paused) return "All operations are paused by an admin.";
+  if (c.connection === "missing") return "OpsX can only read this account. An admin adds a change role in Cloud › Accounts › Change role and policies.";
+  if (c.connection === "disabled") return "The change connection for this account is switched off.";
+  if (c.policy.decision === "deny") return c.policy.reason;
+  if (a.states && c.state && !a.states.includes(c.state)) return `It is ${c.state}; this needs it ${a.states.join(" or ")}.`;
+  return null;
+}

@@ -1,6 +1,6 @@
 # Limitations and next steps
 
-Honest and complete as of release 3.0.0 (13 December 2026).
+Honest and complete as of release 3.1.0 (13 December 2026).
 
 ## 1. Not production-proven
 
@@ -37,6 +37,8 @@ Honest and complete as of release 3.0.0 (13 December 2026).
 - Splunk configuration changes are built but switched off, and not tried on a real server.
 - Reports: A4, at most 1,000 rows per table and 900 kB; kept until deleted.
 - A customer copy of a report must be read before it is sent.
+
+- CloudTrail entries and AWS checks name a customer by tag rule or dedicated account only; a registered server's customer counts on its page and for operations, not there yet.
 
 ## 5. Open on the lab
 

@@ -1932,7 +1932,7 @@ The operations engine: the only code that changes infrastructure.
 
 The "modify" tier: change the shape of existing resources. Nothing here creates or deletes a resource.
 
-*523 lines · no unit test of its own*
+*524 lines · no unit test of its own*
 
 - `isWorld(cidr)`
 - `ruleOf(input)`
@@ -1971,7 +1971,7 @@ The real port: reads with the account's read-only monitoring credentials, writes
 
 Operation catalog (ADR-0010 rule 2). Every supported action is one typed entry: inputs, preconditions, risk, the IAM actions its change role needs, how its result is read back, and a cost note. There is no generic API call. Reads go through the read-only monitoring credentials; only `execute` uses the change role.
 
-*436 lines · tests: [operations.test.ts](../../server/src/operations/operations.test.ts), [phases.test.ts](../../server/src/operations/phases.test.ts)*
+*437 lines · tests: [operations.test.ts](../../server/src/operations/operations.test.ts), [phases.test.ts](../../server/src/operations/phases.test.ts)*
 
 - `ACTIONS`
 - `ACTION`
@@ -1994,7 +1994,7 @@ Templates & Migration and Backup & Recovery (Cloud Operations Phases 3–5). Eve
 
 AWS Control Center API (ADR-0010). Every operation goes through here — the web UI, opsxctl and later workflow nodes — with the same catalog, policy, approval and audit. Nothing here calls a write API: the operator process executes queued operations.
 
-*1014 lines · tables: `aws_accounts`, `aws_change_connections`, `aws_resources`, `connections`, `customers`, `infra_templates`, `operation_approvals`, `operation_policies`, `operation_settings`, `operations`, `secrets`, `users` · no unit test of its own*
+*1029 lines · tables: `aws_accounts`, `aws_change_connections`, `aws_resources`, `connections`, `customers`, `infra_templates`, `operation_approvals`, `operation_policies`, `operation_settings`, `operations`, `secrets`, `users` · no unit test of its own*
 
 - `OperationsController` (class)
 
@@ -2027,11 +2027,14 @@ Pure planning logic for cloning, disaster recovery readiness and portability. No
 
 Operation policy (ADR-0010 rule 3): authorization and approval are separate answers. No matching rule = denied; deny beats approve beats allow. Whatever the rules say, high risk needs one approver and critical two.
 
-*121 lines · tests: [discovery.test.ts](../../server/src/aws/discovery.test.ts), [policy.test.ts](../../server/src/aws/policy.test.ts), [operations.test.ts](../../server/src/operations/operations.test.ts), [phases.test.ts](../../server/src/operations/phases.test.ts), [splunk-control.test.ts](../../server/src/operations/splunk-control.test.ts)*
+*143 lines · tests: [discovery.test.ts](../../server/src/aws/discovery.test.ts), [policy.test.ts](../../server/src/aws/policy.test.ts), [operations.test.ts](../../server/src/operations/operations.test.ts), [phases.test.ts](../../server/src/operations/phases.test.ts), [splunk-control.test.ts](../../server/src/operations/splunk-control.test.ts)*
 
 - `matches(r, c)`
 - `ALWAYS_APPROVE`: Actions that always need an approver, whatever the rules say (owner's decisions, 26 Nov 2026, OPEN_ISSUES Q7, Q8). Tags decide which customer a resource belongs to and which operation policies apply.
 - `decide(rules, c)`
+- `SELF_REFUSED`: OpsX never stops, reboots or resizes the instance it runs on.
+- `SELF_REASON`
+- `unavailable(a, c)`: Why an action can't be requested now, in the words every page shows, or null. What a person can't change here comes first (OpsX's own server, paused, no connection, policy), the resource's state last.
 - Types: `PolicyRule`, `PolicyContext`, `Decision`
 
 ### [run.ts](../../server/src/operations/run.ts)
@@ -2123,14 +2126,16 @@ The one command an admin pastes on a Splunk server to set up OpsX service contro
 
 Database reads shared by the API and the operator process.
 
-*166 lines · tables: `aws_account_owners`, `aws_accounts`, `aws_change_connections`, `aws_customer_tag_rules`, `aws_resource_links`, `aws_resources`, `connections`, `customers`, `operation_policies`, `operation_settings`, `secrets` · no unit test of its own*
+*182 lines · tables: `aws_account_owners`, `aws_accounts`, `aws_change_connections`, `aws_customer_tag_rules`, `aws_resource_links`, `aws_resources`, `connections`, `customers`, `operation_policies`, `operation_settings`, `secrets`, `servers` · tests: [operations.test.ts](../../server/src/operations/operations.test.ts)*
 
-- `targetRow(rowId)`
+- `targetRow(rowId)`: The resource and whose it is, by the same rule as its page: a policy for a customer covers what the page says is theirs.
 - `changeConnections(accountRef)`
 - `changeRole(accountRef, tier)`: The role ARN and external ID, decrypted only where an AWS call is made.
 - `policies()`
 - `paused()`
 - `portFor(accountRef, region, change, sessionName)`: Read-only port (preview) or read + change role (operator).
+- `ownInstances(identity, noted)`: The instance OpsX itself runs on, from two independent sources: the session name of the account's identity when OpsX reads the account with its instance role (.../i-0123…), and what opsxctl noted from the instance's own metadata.
+- `isOwnInstance(t)`
 - `impactOf(t)`
 - Types: `TargetRow`, `ChangeConn`, `Impact`
 
@@ -2149,7 +2154,7 @@ Infrastructure templates: a CloudFormation template generated from what OpsX dis
 
 Types shared by every catalog action (catalog.ts assembles them). See ADR-0010 rule 2.
 
-*239 lines · tests: [discovery.test.ts](../../server/src/aws/discovery.test.ts), [exposure.test.ts](../../server/src/aws/exposure.test.ts)*
+*241 lines · tests: [discovery.test.ts](../../server/src/aws/discovery.test.ts), [exposure.test.ts](../../server/src/aws/exposure.test.ts)*
 
 - `TIERS`
 - `stateHash(live)`
@@ -2501,7 +2506,7 @@ Backup storage (ADR-0016 amendment 4): the S3 bucket, found roles, and its real 
 
 Stores (ADR-0016). Backups go to S3 (amendment 4): OpsX makes that store itself (builtin 's3') and tells every agent the one bucket it may send to. Packages made before S3 may still sit in OpsX's own volume (kind "opsx"): they stay listed, downloadable and checked until they expire or are deleted; nothing new is written there.
 
-*70 lines · tables: `backup_storage`, `recovery_stores` · no unit test of its own*
+*70 lines · tables: `backup_storage`, `recovery_stores` · tests: [operations.test.ts](../../server/src/operations/operations.test.ts)*
 
 - `STORE_DIR`
 - `isPackageName(n)`

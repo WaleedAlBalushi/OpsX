@@ -4,7 +4,8 @@ flowchart TB
   t["Types, unused code<br/>tsc strict"]
   a["Agent tests, bash and Python<br/>the real programs on a throwaway system"]
   s["Smoke test<br/>whole stack from empty, over the API"]
-  f["Recovery flow test<br/>agent, MinIO, Restic, OpsX"]
+  e["EC2 operations test<br/>OpsX against a stand-in for AWS that changes state"]
+  f["Recovery flow test<br/>agent, S3 gateway, Restic, OpsX"]
   b["Page comparison<br/>every page in a real browser, on fixtures"]
   l["Lab<br/>real Splunk and AWS, by the owner"]
-  t --> u --> a --> s --> f --> b --> l
+  t --> u --> a --> s --> e --> f --> b --> l

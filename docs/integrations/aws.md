@@ -163,6 +163,8 @@ Cost Explorer charges per request, so every call first takes a unit from a daily
 | Copy snapshot or image; restore test; change set | build | low |
 | Share an image; run a change set | build | high |
 
+**Start, stop and reboot stand beside the instance's name** on its page and follow the state AWS reports at that moment ([how](../automation/operations.md#what-a-page-offers)). OpsX's own server is never offered.
+
 In production each is one level higher. Tags, stop and reboot always need an approver. The path from request to result: [operations](../automation/operations.md). There is no delete action.
 
 ## 9. When something is missing

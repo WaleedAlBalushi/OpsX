@@ -2,6 +2,18 @@
 
 Versions follow [Semantic Versioning](https://semver.org). What a user must do is marked **Do**.
 
+## 3.1.0 — 13 December 2026
+
+- **EC2 instances:** Start, Stop and Reboot stand under the instance's name and follow the state AWS reports at that moment. Approval, read-back and history are as before. When a button is off, the page says why, in one sentence.
+- **One selected look** everywhere: a flat teal tint with its line. The whole highlight slides to the new tab, filter, time window or sidebar entry. Older pages use it too.
+- **Logo:** the name OpsX with a drawn X, "SOC Engineering" under it, in the sidebar, at sign-in and on reports; the X is the browser icon.
+- **Fixed:** operations use the same owner of a resource as its page. Before, an instance known only through its registered server had no customer there, so a policy limited to that customer didn't apply to it. **Do** check policies limited to a customer: they now also cover those instances.
+- **Fixed:** OpsX also recognises its own server when the account is read through another role, and refuses to stop it.
+- **Fixed:** a stopped instance is no longer called "Unknown"; the sidebar's highlight was cut off while it moved.
+- New test: `deploy/test-ec2-operations.sh`.
+
+**Do** to update: `cli/opsxctl backup`, `git pull`, set `OPSX_VERSION='3.1.0'` in `deploy/.env`, `cli/opsxctl start`. No database change.
+
 ## 3.0.0 — 13 December 2026
 
 The first complete, documented release. It brings everything built since the first version (`main` until 22 November) into one branch.

@@ -4,7 +4,6 @@ import { api, when } from "../../api";
 import { useAuth } from "../../auth";
 import { useLoad } from "../../ui";
 import { Button } from "@/components/ui/button";
-import { cn } from "@/lib/utils";
 import { EmptyNote, ErrorBlock, Kpi, LoadingBlock, Section, KpiStrip } from "../page";
 import { agoText, StatusBadge, StatusIcon, type Tone } from "../status";
 import { AdminFrame } from "./Admin";
@@ -112,7 +111,7 @@ export function LabPage() {
                           type="button"
                           aria-pressed={k === id}
                           onClick={() => setSel(k)}
-                          className={cn("flex w-full items-start justify-between gap-3 px-5 py-3 text-left transition-colors hover:bg-accent", k === id && "bg-accent")}
+                          className="ox-pick flex w-full items-start justify-between gap-3 px-5 py-3 text-left"
                         >
                           <span>
                             <span className="block text-sm font-medium">{data.scenarios[k]!.title}</span>

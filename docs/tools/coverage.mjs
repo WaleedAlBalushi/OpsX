@@ -66,6 +66,7 @@ const CAPABILITIES = [
     ["Network map", `${S}aws/topology.ts`, "integrations/aws.md#6-the-map", "architecture/resource-hierarchy", [T, P], "Verified on fixtures"],
     ["Ownership", `${S}aws/tag-rules.ts`, "integrations/aws.md#5-whose-is-it", "architecture/resource-hierarchy", [T, K], "Verified"],
     ["Operations on AWS", `${S}operations/catalog.ts`, "integrations/aws.md#8-operations", "automation/operation-execution", [T, K, L], "Routine tier used in the lab; others tested with a fake AWS"],
+    ["Start, stop, reboot beside an instance", "web/src/app/aws/instance-power.tsx", "automation/operations.md#what-a-page-offers", "automation/instance-power", [T, K, F, P], "Tested against a stand-in for AWS; once by hand on a real instance before release 3"],
     ["Templates, clone plans", `${S}operations/templates.ts`, "automation/operations.md#8-templates-and-clone-plans", "automation/operation-lifecycle", [T, K], "Not deployed from a real environment"],
   ]),
   D("Automation and change", [
@@ -93,7 +94,8 @@ const CAPABILITIES = [
     ["Worker and its jobs", `${S}worker.ts`, "backend/README.md#3-the-worker", "backend/worker-cycle", [K], "Verified"],
     ["Platform health", `${S}platform.controller.ts`, "operations/README.md#when-something-is-wrong", "backend/processes", [K], "Verified"],
     ["Navigation", "web/src/app/nav.ts", "frontend/navigation.md", "frontend/navigation-map", [T, P], "Verified"],
-    ["Design system, motion", "web/src/app/motion.ts", "frontend/design-language.md", "frontend/responsive", [P], "Verified at 1500 and 800 px"],
+    ["Design system, selected look, motion", "web/src/app/motion.ts", "frontend/design-language.md", "frontend/responsive", [P], "Verified at 1440, 820 and 390 px"],
+    ["Logo and favicon", "web/src/app/brand.tsx", "frontend/design-language.md#the-logo", "frontend/structure", [P], "Verified"],
     ["Lab scenarios", `${S}assurance/lab.ts`, "testing/README.md#4-lab-scenarios", "testing/test-layers", [T, K], "Failures are caused by hand"],
   ]),
 ];

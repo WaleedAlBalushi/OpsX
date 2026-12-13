@@ -6,7 +6,7 @@ function required(name: string): string {
 }
 
 export const config = {
-  version: process.env.OPSX_VERSION ?? "3.0.0",
+  version: process.env.OPSX_VERSION ?? "3.1.0",
   port: Number(process.env.OPSX_API_PORT ?? 3100),
   db: {
     host: process.env.OPSX_DB_HOST ?? "localhost",

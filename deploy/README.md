@@ -11,6 +11,7 @@
 | [recovery/](recovery/README.md) | Recovery agent |
 | [aws/](aws/README.md) | IAM policy and the backup storage stack |
 | `smoke-test.sh` | A whole installation from empty, tested and removed |
+| `test-ec2-operations.sh` | Start, stop and reboot of an instance end to end, against a stand-in for AWS |
 | `test-ui-fixtures.sh`, `test-scale.sh` | Test data for a throwaway installation; they refuse any other |
 
 **After changing a program in these folders** run `deploy/splunk-control/bundle.sh`. The API image contains only `server/`, so the programs are copied into it; a test fails while the copy is old. If `connect/` or an agent changed, [publish the bundle](../docs/operations/publish-connect-bundle.md) too.

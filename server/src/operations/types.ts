@@ -203,6 +203,8 @@ export interface ActionDef {
   pollMs: number;
   inputProblem(input: Input): string | null;
   read(p: Ec2Port, t: Target, input: Input): Promise<Live | null>;
+  // The states the resource must be in, where that is all it takes (start, stop, reboot): known before any preview.
+  states?: string[];
   precondition(live: Live, input: Input): string | null;
   plan(live: Live, input: Input, t: Target): Plan;
   execute(

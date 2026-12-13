@@ -12,7 +12,10 @@
 .ox-sheet { position: relative; background: #fff; overflow: hidden; }
 
 .rd-brand { display: flex; align-items: center; gap: 9px; padding-bottom: 12px; border-bottom: 1.5px solid var(--brand) !important; color: var(--ink-2); }
-.rd-brand b { color: var(--ink); font-weight: 600; font-size: 14px; margin-right: 4px; }
+.rd-brand { --logo-x: var(--brand); }
+.rd-brand .ox-brand { font-size: 20px; }
+.rd-brand .ox-wordmark { color: var(--ink); }
+.rd-brand .ox-brand-line { color: var(--ink-2); }
 .rd-aud { margin-left: auto; font-weight: 500; color: var(--ink); }
 .ox-doc .rd-kind { margin-top: 18px; color: var(--ink-2); font-size: 12px; }
 .ox-doc h1 { font-size: 24px; line-height: 1.2; font-weight: 600; letter-spacing: -0.01em; text-wrap: balance; }

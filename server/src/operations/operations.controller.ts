@@ -44,13 +44,14 @@ import {
 } from "./catalog";
 import { STACK_NAME } from "./actions-stack";
 import { checkPassword, LOCKED_TEXT } from "../auth/credentials";
-import { decide, type PolicyRule } from "./policy";
+import { decide, type PolicyRule, SELF_REASON, SELF_REFUSED, unavailable } from "./policy";
 import { SPLUNK_ACTION, type SplunkActionId } from "./splunk-control";
 import { isMacroAction } from "../search-studio/splunk-macro";
 import { isConfigAction } from "../splunk-config/change";
 import { MIN_REASON, OVERRIDABLE, operationEnvironment, overrideEnvironments, overrideProblem, type OverrideTarget } from "./override";
 import {
   impactOf,
+  isOwnInstance,
   changeConnections,
   changeRole,
   paused,
@@ -138,8 +139,8 @@ async function previewOf(t: TargetRow, actionId: string, raw: Input, role: strin
   // OpsX never stops, reboots or resizes the instance it runs on: it would cut itself off mid-operation.
   // Nor does it remove a rule from a security group, or detach a volume, that its own instance uses.
   const selfStop =
-    impact?.self && ["ec2.stop", "ec2.reboot", "ec2.resize"].includes(a.id)
-      ? "This is the instance OpsX itself runs on. OpsX won't stop, reboot or resize it (it would cut itself off mid-operation); do it from the AWS console."
+    impact?.self && SELF_REFUSED.includes(a.id)
+      ? SELF_REASON
       : impact?.selfLinked && ["sg.ingress_remove", "ebs.detach"].includes(a.id)
         ? "The instance OpsX runs on uses this resource. OpsX won't remove its rules or detach it (it could cut itself off); do it from the AWS console."
         : null;
@@ -168,39 +169,53 @@ const LIST = `SELECT o.id, o.account_ref, o.target_kind, o.number, o.action, o.r
 @Controller("aws/operations")
 @Roles("engineer", "soc_lead", "admin")
 export class OperationsController {
-  // Which actions this person may run on one resource, and why not.
+  // Which actions this person may run on one resource now, and why not. With live=1 an instance's state is read from AWS
+  // first (read-only); if that fails, the stored state is used and the answer says so.
   @Get("catalog")
   async catalog(
     @Query("resourceRow") rowId: string,
+    @Query("live") live: string | undefined,
     @Req() req: AuthedRequest,
   ) {
     const t = await targetRow(uuid(rowId ?? ""));
     if (!t) throw new NotFoundException();
     const rules = await policies();
     const conns = await changeConnections(t.account_ref);
-    const busy = await one<{ number: number; status: string }>(
-      `SELECT number, status FROM operations WHERE account_ref = $1 AND resource_id = $2 AND status = ANY($3) ORDER BY requested_at DESC LIMIT 1`,
+    const busy = await one<{ id: string; number: number; status: string; action: string }>(
+      `SELECT id, number, status, action FROM operations WHERE account_ref = $1 AND resource_id = $2 AND status = ANY($3) ORDER BY requested_at DESC LIMIT 1`,
       [t.account_ref, t.resource_id, OPEN],
     );
+    const isPaused = await paused();
+    const self = await isOwnInstance(t);
+    const state = { value: t.state ?? null, live: false, error: null as string | null };
+    if (live === "1" && t.type === "ec2_instance") {
+      try {
+        const i = await (await portFor(t.account_ref, t.region, null)).instance(t.resource_id);
+        Object.assign(state, i ? { value: i.state, live: true } : { error: "AWS no longer has this instance." });
+      } catch (e) {
+        state.error = `The current state couldn't be read from AWS: ${errText(e)}`;
+      }
+    }
     return {
-      paused: await paused(),
+      paused: isPaused,
       busy,
+      self,
+      state,
       actions: ACTIONS.filter((a) => a.resourceTypes.includes(t.type)).map(
         (a) => {
           const risk = riskFor(a, t.tags);
           const conn = conns.find((c) => c.tier === a.tier);
+          const connection = conn ? (conn.enabled ? ("ready" as const) : ("disabled" as const)) : ("missing" as const);
+          const policy = decide(rules, ctxOf(t, req.auth.user.role, a.id, risk));
           return {
             id: a.id,
             label: a.label,
             tier: a.tier,
             fields: a.fields,
             risk,
-            connection: conn
-              ? conn.enabled
-                ? "ready"
-                : "disabled"
-              : "missing",
-            policy: decide(rules, ctxOf(t, req.auth.user.role, a.id, risk)),
+            connection,
+            policy,
+            unavailable: unavailable(a, { self, paused: isPaused, connection, policy, state: state.value }),
           };
         },
       ),
@@ -258,7 +273,7 @@ export class OperationsController {
     const role = await changeRole(t.account_ref, ACTION.get(p.action)!.tier);
     if (!role?.enabled)
       throw new BadRequestException(
-        "No enabled change connection for this account. An admin sets one up in Accounts & Regions › Control Center.",
+        "No enabled change connection for this account. An admin sets one up in Cloud › Accounts › Change role and policies.",
       );
     const status =
       p.policy.decision === "approve" ? "pending_approval" : "queued";

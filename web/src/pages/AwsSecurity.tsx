@@ -402,7 +402,7 @@ export function Identities({ x, onOpen }: { x: Data; onOpen: (row: string) => vo
         </div>
       )}
       <div
-        className="seg"
+        className="ox-segs"
         role="tablist"
         aria-label="Identity type"
         style={{ margin: "8px 0" }}
@@ -413,11 +413,11 @@ export function Identities({ x, onOpen }: { x: Data; onOpen: (row: string) => vo
             type="button"
             role="tab"
             aria-selected={tab === t}
-            className={tab === t ? "active" : undefined}
+            className="ox-seg"
             onClick={() => setTab(t)}
           >
             {t[0]!.toUpperCase() + t.slice(1)}{" "}
-            <span className="count">{id[t].length}</span>
+            <small>{id[t].length}</small>
           </button>
         ))}
       </div>

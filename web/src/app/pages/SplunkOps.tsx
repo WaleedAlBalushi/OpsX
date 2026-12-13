@@ -726,7 +726,7 @@ export function SplunkDiagnostics({ server }: { server: string }) {
                     type="button"
                     aria-pressed={area === a.area}
                     onClick={() => setArea(area === a.area ? null : a.area)}
-                    className={cn("grid gap-1.5 rounded-lg border px-3 py-2 text-left transition-[border-color,background-color] duration-(--dur-1) hover:border-primary/50", area === a.area && "border-primary bg-primary/5")}
+                    className={cn("grid gap-1.5 rounded-lg border px-3 py-2 text-left transition-[border-color,background-color] duration-(--dur-1) hover:border-primary/50", area === a.area && "border-primary bg-(--nav-active-bg)")}
                   >
                     <span className="flex justify-between gap-2 text-sm"><span className="font-medium">{a.area}</span><span className="text-xs text-muted-foreground tabular-nums">{num(a.lines)} lines · {a.patterns} pattern{a.patterns === 1 ? "" : "s"}</span></span>
                     <Meter percent={(a.lines / topLines) * 100} tone={a.errors ? "bad" : "warn"} label={a.area} />

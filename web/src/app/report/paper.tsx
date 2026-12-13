@@ -1,4 +1,5 @@
 import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Brand } from "../brand";
 import type { Tone } from "../status";
 import { Bars, Lanes, Lines, Mark, MatrixMark, Share, STATE_WORD } from "./figures";
 import { cellText, FINDING, isWide, paginate, splitColumns, type Block, type Cell, type Fragment, type Piece, type ReportDoc } from "./model";
@@ -198,8 +199,7 @@ function Letterhead({ doc, reference }: { doc: ReportDoc; reference: string | nu
   return (
     <header className="rd-letter">
       <div className="rd-brand">
-        <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden><rect width="26" height="26" rx="6" fill="#00737a" /><text x="13" y="18" textAnchor="middle" fontSize="13" fontWeight="600" fill="#fff">Ox</text></svg>
-        <span><b>OpsX</b> SOC Engineering Operational Assurance</span>
+        <Brand />
         <span className="rd-aud">{doc.audience === "customer" ? "Customer report" : "Internal engineering report"}</span>
       </div>
       <p className="rd-kind">{doc.kind}</p>

@@ -236,7 +236,7 @@ Details: [AWS roles and trust](../integrations/aws.md#3-sign-in-roles-and-trust)
 ```mermaid
 %% Purpose: the safeguards an action passes before it can change anything.
 flowchart TB
-  a["1 · Catalog<br/>only known, typed actions exist"]
+  a["1 · Catalog<br/>only known, typed actions exist;<br/>never stop or reboot OpsX's own server"]
   b["2 · Preview<br/>current state, impact, risk, state hash"]
   c["3 · Policy<br/>no rule = denied; deny beats approve beats allow"]
   d["4 · Approval<br/>high risk: one other person<br/>critical: two, each with their password"]
@@ -255,6 +255,7 @@ flowchart TB
 <sub>Source: [operational-safeguards.mmd](../diagrams/security/operational-safeguards.mmd) · [SVG](../diagrams/security/operational-safeguards.svg)</sub>
 <!-- /diagram -->
 
+- **OpsX's own server** is never stopped, rebooted or resized through OpsX, whoever asks and whatever a policy allows. Two independent signs identify it: the session name of its AWS sign-in and the instance ID noted by `opsxctl`.
 - **Separation of duties.** The requester can't approve; a database trigger on `operation_approvals` refuses it even if the application had a fault.
 - **Admin Override** ([ADR-0013](../decisions/ADR-0013-admin-override.md)): an admin may authorize their own operation only in permitted non-production environments, never for critical risk, with a reason. It is recorded as an override, not an approval, and checked again before the operator acts.
 - **Workflow approvals and change requests** have no override at all.

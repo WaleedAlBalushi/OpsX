@@ -579,14 +579,14 @@ function Diagram({
   return (
     <>
       <div className="aws-topo-bar">
-        <div className="seg" role="tablist" aria-label="Diagram view">
+        <div className="ox-segs" role="tablist" aria-label="Diagram view">
           {(["architecture", "security"] as const).map((v) => (
             <button
               key={v}
               type="button"
               role="tab"
               aria-selected={view === v}
-              className={view === v ? "active" : undefined}
+              className="ox-seg"
               onClick={() => setView(v)}
             >
               {v === "architecture"

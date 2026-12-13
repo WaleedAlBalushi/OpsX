@@ -9,8 +9,8 @@ Every source file of the web package. For structure, state and design read [the 
 | Folder | What it holds | Files |
 |---|---|---|
 | [`(root)`](#root) | Entry point, API client, session, customer and time scope, and helpers shared by every page. | 12 |
-| [`app`](#app) | The application shell, navigation registry, and the shared components of the design system. | 35 |
-| [`app/aws`](#appaws) | Parts of the AWS workspace. | 9 |
+| [`app`](#app) | The application shell, navigation registry, and the shared components of the design system. | 36 |
+| [`app/aws`](#appaws) | Parts of the AWS workspace. | 10 |
 | [`app/pages`](#apppages) | One file per page or workspace. | 45 |
 | [`app/recovery`](#apprecovery) | Views of the Recovery & Portability workspace. | 5 |
 | [`app/report`](#appreport) | The report system: reading a page into a document, paging, figures, export. | 7 |
@@ -182,7 +182,7 @@ The application shell, navigation registry, and the shared components of the des
 
 OpsX V3 application shell: one sidebar with the ten sections (nav.ts), one header with the breadcrumb and the controls every page shares (customer, time window, evidence freshness, Splunk reachability, search), and the content area.
 
-*613 lines · no unit test of its own*
+*609 lines · no unit test of its own*
 
 - `AppShell({ children })`
 - Types: `CameFrom`
@@ -194,6 +194,16 @@ The one way to connect anything (ADR-0021). Admins only; the customer chosen at 
 *32 lines · no unit test of its own*
 
 - `AddConnection({ size = "sm", variant = "default", short, className })`
+
+### [brand.tsx](../../web/src/app/brand.tsx)
+
+The OpsX logo: the name itself. "Ops" in the heading font and an X drawn at the same cap height: one stroke runs through in teal, the other passes behind it. The X alone is the favicon (public/favicon.svg) and the folded sidebar. Colours come from the surroundings: the text colour, and --logo-x (teal unless a page sets it).
+
+*33 lines · no unit test of its own*
+
+- `BrandX({ className })`: The X. Its height is the capital letters' height of the text it stands in, so it sits on the same line.
+- `Wordmark({ className })`
+- `Brand({ className })`: The logo as it stands at the top of the sidebar, the sign-in page and a report.
 
 ### [charts.tsx](../../web/src/app/charts.tsx)
 
@@ -390,13 +400,13 @@ One matrix for every "rows × columns of states" view: the telemetry host × log
 
 ### [motion.ts](../../web/src/app/motion.ts)
 
-The motion system. One curve, three durations (app.css --dur-*), and four jobs: - the page: useRouteMotion: the shell and any tab row you stay on keep still; the content under them arrives, from the side you moved to when you switch tabs. - "you are here": useIndicators / slideFrom: the selected line slides from the old tab to the new one. - a new number: useLive: a figure that changed settles in; a refresh that changed nothing moves nothing. - the rest is CSS (app.css): press, hover, panels, sheets, notes, progress. Script-driven motion uses the Web Animations API: it runs off the main thread, can be interrupted, and the page's security policy allows it. Nothing waits for an animation.
+The motion system. One curve, three durations (app.css --dur-*), and four jobs: - the page: useRouteMotion: the shell and any tab row you stay on keep still; the content under them arrives, from the side you moved to when you switch tabs. - "you are here": useIndicators / slideFrom: the highlight slides from the old choice to the new one. - a new number: useLive: a figure that changed settles in; a refresh that changed nothing moves nothing. - the rest is CSS (app.css): press, hover, panels, sheets, notes, progress. Script-driven motion uses the Web Animations API: it runs off the main thread, can be interrupted, and the page's security policy allows it. Nothing waits for an animation.
 
-*163 lines · no unit test of its own*
+*171 lines · no unit test of its own*
 
 - `reducedMotion()`
 - `rememberRow(nav, label)`: A tab row of links. Each page draws its own copy of the row, so the last position is remembered by its label.
-- `useIndicators()`: Choices that stay on the page (segmented switches, filters, the sidebar): slide the line, and let what they control answer.
+- `useIndicators()`: Choices that stay on the page (segmented switches, filters, the sidebar): slide the highlight, and let what they control answer.
 - `arriving(root, kept, still)`: A tab row that was already there, and the content that follows it: rows keep still, the rest arrives.
 - `useRouteMotion(key)`: Page and tab changes. Runs before the first paint of the new page, so it never flashes at full strength first.
 - `useLive()`: For the element that shows a live figure: when its text changes while it is on the screen, it settles in.
@@ -431,11 +441,11 @@ Who an environment belongs to (ADR-0023): an existing customer, a new one, or sh
 
 V3 page building blocks. Every rebuilt page uses these, so pages look and behave alike: one header that answers the page's question, sections as cards, figures with a unit and a source, and the four non-happy states (loading, empty, error, denied) always handled. A missing value is a dash with a reason, never 0.
 
-*632 lines · no unit test of its own*
+*636 lines · no unit test of its own*
 
 - `V3Page({ children, className })`
 - `InWorkspace`: Set by a workspace (a customer) around the pages it hosts as its sections. Their headers then draw as a compact section heading under the workspace's own header, instead of a second page-wide band.
-- `PageHeader({ title, sub, tone, actions, identity, })`: The page header is quiet (UX plan P2): the answer as the title with its status, one line under it, actions on the right. The eyebrow is no longer drawn.
+- `PageHeader({ title, sub, tone, actions, below, identity, })`: The page header is quiet (UX plan P2): the answer as the title with its status, one line under it, actions on the right. The eyebrow is no longer drawn.
 - `MoreLink({ to, children, state })`: A section's way to its full view (a plain teal link read as loose text). A quiet button: the label in secondary text, the arrow in a small round chip.
 - `Section({ title, description, action, children, className, flush, sc)`
 - `Kpi({ label, value, unit, tone, state, note, to, title, children)`: One figure: label, value with unit, a state, and one line saying where it comes from or what it means.
@@ -662,6 +672,16 @@ Security findings grouped: one row per kind of risk at one severity, listing eve
 - `FindingGroups({ groups, all, empty })`
 - Types: `IndicatorLike`, `Group`
 
+### [instance-power.tsx](../../web/src/app/aws/instance-power.tsx)
+
+Start, stop and reboot beside an EC2 instance's name and state. The buttons follow the state AWS reports now (read when the page opens, again after every operation and while the instance is changing), the person's role, the policy and the account's change connection. Each one opens the same preview, approval and read-back as every other operation.
+
+*97 lines · no unit test of its own*
+
+- `usePower(x, reload)`: The instance's state now and what may be done with it. Null for other resources and for people who only read.
+- `PowerActions({ p })`
+- Types: `Power`
+
 ### [kit.tsx](../../web/src/app/aws/kit.tsx)
 
 The AWS workspace kit: one set of parts every AWS page uses, so the pages look and read the same. A page shows a visual answer first (tile, bar, ring), then details on demand (Disclose, HowTo). Colours come from the theme tokens (dark and light). A missing value is drawn as a gap or "—", never as zero.
@@ -746,7 +766,7 @@ Administration (V3). Users & roles (admin): "Who can see and do what?" Audit log
 
 Sign-in screens (V3): first admin, sign in, change password. Owner APIs: /api/auth/setup, /api/auth/login, /api/auth/password. Nothing here is remembered in the browser; the session is an HTTP-only cookie set by the API.
 
-*199 lines · no unit test of its own*
+*194 lines · no unit test of its own*
 
 - `USERNAME_HINT`
 - `USERNAME_PATTERN`: Same rule as the API (usernames are stored in lower case).
@@ -804,7 +824,7 @@ AWS · Accounts & access · Regions map (V3): "Where do our AWS accounts run, an
 
 AWS Resource 360° and investigation (V3). Resource 360° (/aws/resource/:rowId): "What is this resource, how does it fit, is it healthy, what changed, and what can I do?" GET /api/aws/resource360/:rowId. One tab bar: the Workspace (relationship canvas, inspector, health, changes, cost, operations) and the evidence views (every field read from AWS, with its source). Operations open a preview first and go through approval; they are the existing components, unchanged. Investigation (/aws/investigate/:id): finding → impact → evidence → act → verify for one AWS problem. GET /api/aws/command-center. What AWS proves and what OpsX can't confirm stay separate.
 
-*365 lines · no unit test of its own*
+*373 lines · no unit test of its own*
 
 - `AwsResourcePage()`
 - `AwsInvestigationV3()`
@@ -941,7 +961,7 @@ Investigations (V3). Open alarms: "What failed, and what should I open first?" O
 
 Administration · Lab & scenarios (V3). "Does OpsX react correctly when we break things on purpose?" You cause the failure on the AWS lab by hand; OpsX proves each expected reaction from its own issues and investigations. It never sends commands to the lab. Owner APIs: GET /api/lab, POST /api/lab/runs, POST /api/lab/runs/:id/finish (not viewers), GET /api/infrastructure, GET /api/customers.
 
-*212 lines · no unit test of its own*
+*211 lines · no unit test of its own*
 
 - `LabPage()`
 
@@ -1602,15 +1622,17 @@ Unified Activity Log (docs/automation/operations.md). One question: what happene
 
 AWS Control Center (docs/automation/operations.md, ADR-0010). Owner API: /api/aws/operations. One path for every change: preview (live state, changes, risk, cost, policy) → request → approval if needed → the operator executes with the change role → read-back decides the result → Activity Log.
 
-*1622 lines · no unit test of its own*
+*1615 lines · no unit test of its own*
 
+- `STATUS_WORD(s)`
+- `POWER`: On an instance's page these sit beside its name (app/aws/instance-power.tsx), so the lists leave them out.
 - `ManagePanel({ rowId })`
 - `RequestDrawer({ target, action, preset, autoPreview, onClose, onCreated, })`: One drawer for every action: inputs come from the catalog's fields, or are given (deployments from a plan).
 - `OperationDrawer({ id, onClose, })`
 - `OperationsView()`
 - `ControlCenterSetup({ accounts, })`
 - `NextSteps({ steps, compact })`
-- Types: `OpTarget`, `NextStep`
+- Types: `CatalogAction`, `Catalog`, `OpTarget`, `NextStep`
 
 ### [AwsCost.tsx](../../web/src/pages/AwsCost.tsx)
 
@@ -1640,7 +1662,7 @@ AWS Account Intelligence A1: coverage (what OpsX can see), the generated IAM pol
 
 AWS Operations, Stage 4a: what exists in the authorized AWS accounts and what AWS itself reports about it. Read-only: OpsX never changes anything in AWS. Every number here was read from AWS by OpsX; nothing is sampled. Owner APIs: /api/aws/accounts, /api/aws/resources, /api/aws/metrics. Design: docs/integrations/aws.md.
 
-*650 lines · no unit test of its own*
+*651 lines · no unit test of its own*
 
 - `MOVED`
 - `instanceView(r)`: The instance in OpsX's words: AWS's own state and status checks only. Never a statement about Splunk.
@@ -1681,11 +1703,11 @@ Resource 360°: one page per AWS resource with everything OpsX knows about it. O
 
 ### [AwsResourceWorkspace.tsx](../../web/src/pages/AwsResourceWorkspace.tsx)
 
-Resource 360° workspace (redesign §11, concept A + B's canvas). The resource in the middle of what it depends on and what is attached to it, all from AWS relationships (dashed = an OpsX link). Selecting a component shows it in the inspector with its own actions. Health is drawn as real charts over the global time window. Actions follow the resource's state, the catalog and the policy. The old detailed views are the Evidence mode.
+Resource 360° workspace (redesign §11, concept A + B's canvas). The resource in the middle of what it depends on and what is attached to it, all from AWS relationships (dashed = an OpsX link). Selecting a component shows it in the inspector with its own actions. Health is drawn as real charts over the global time window. Actions follow the catalog and the policy; an instance's start, stop and reboot are in the page header. This is the page's canvas view.
 
-*946 lines · no unit test of its own*
+*801 lines · no unit test of its own*
 
-- `ResourceWorkspace({ x, evidenceLink, bare, })`
+- `ResourceWorkspace({ x })`
 
 ### [AwsSecurity.tsx](../../web/src/pages/AwsSecurity.tsx)
 

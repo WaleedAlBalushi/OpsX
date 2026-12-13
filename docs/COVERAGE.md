@@ -8,16 +8,16 @@ What is documented, drawn and tested, and where. A gap fails the documentation c
 
 | What | Exists | Documented | Coverage | Where |
 |---|---|---|---|---|
-| Capabilities | 68 | 68 | 100% | the tables below |
+| Capabilities | 70 | 70 | 100% | the tables below |
 | API routes | 431 | 431 | 100% | [api/reference.md](api/reference.md) |
 | Tables and views | 120 | 120 | 100% | [database/schema-reference.md](database/schema-reference.md) |
 | Backend source files | 241 | 241 | 100% | [backend/module-reference.md](backend/module-reference.md) |
-| Frontend source files | 181 | 181 | 100% | [frontend/component-reference.md](frontend/component-reference.md) |
+| Frontend source files | 183 | 183 | 100% | [frontend/component-reference.md](frontend/component-reference.md) |
 | Page addresses | 87 | 87 | 100% | [frontend/route-reference.md](frontend/route-reference.md) |
-| Operational scripts and programs | 28 | 28 | 100% | the README of each folder |
-| Diagrams in use | 88 | 88 | 100% | [diagrams/README.md](diagrams/README.md) |
+| Operational scripts and programs | 29 | 29 | 100% | the README of each folder |
+| Diagrams in use | 89 | 89 | 100% | [diagrams/README.md](diagrams/README.md) |
 
-Tests that cover files directly: 146 of 241 backend files have a unit test of their own; controllers and processes are covered by the smoke test instead.
+Tests that cover files directly: 148 of 241 backend files have a unit test of their own; controllers and processes are covered by the smoke test instead.
 
 ## Capabilities
 
@@ -97,6 +97,7 @@ Tests: **unit** vitest · **smoke** whole installation over the API · **agent t
 | Network map | [aws/topology.ts](../server/src/aws/topology.ts) | [integrations/aws.md](integrations/aws.md#6-the-map) | [resource-hierarchy](diagrams/architecture/resource-hierarchy.svg) | unit, pages | Verified on fixtures |
 | Ownership | [aws/tag-rules.ts](../server/src/aws/tag-rules.ts) | [integrations/aws.md](integrations/aws.md#5-whose-is-it) | [resource-hierarchy](diagrams/architecture/resource-hierarchy.svg) | unit, smoke | Verified |
 | Operations on AWS | [operations/catalog.ts](../server/src/operations/catalog.ts) | [integrations/aws.md](integrations/aws.md#8-operations) | [operation-execution](diagrams/automation/operation-execution.svg) | unit, smoke, lab | Routine tier used in the lab; others tested with a fake AWS |
+| Start, stop, reboot beside an instance | [app/aws/instance-power.tsx](../web/src/app/aws/instance-power.tsx) | [automation/operations.md](automation/operations.md#what-a-page-offers) | [instance-power](diagrams/automation/instance-power.svg) | unit, smoke, flow test, pages | Tested against a stand-in for AWS; once by hand on a real instance before release 3 |
 | Templates, clone plans | [operations/templates.ts](../server/src/operations/templates.ts) | [automation/operations.md](automation/operations.md#8-templates-and-clone-plans) | [operation-lifecycle](diagrams/automation/operation-lifecycle.svg) | unit, smoke | Not deployed from a real environment |
 
 ### Automation and change
@@ -133,7 +134,8 @@ Tests: **unit** vitest · **smoke** whole installation over the API · **agent t
 | Worker and its jobs | [worker.ts](../server/src/worker.ts) | [backend](backend/README.md#3-the-worker) | [worker-cycle](diagrams/backend/worker-cycle.svg) | smoke | Verified |
 | Platform health | [platform.controller.ts](../server/src/platform.controller.ts) | [operations](operations/README.md#when-something-is-wrong) | [processes](diagrams/backend/processes.svg) | smoke | Verified |
 | Navigation | [app/nav.ts](../web/src/app/nav.ts) | [frontend/navigation.md](frontend/navigation.md) | [navigation-map](diagrams/frontend/navigation-map.svg) | unit, pages | Verified |
-| Design system, motion | [app/motion.ts](../web/src/app/motion.ts) | [frontend/design-language.md](frontend/design-language.md) | [responsive](diagrams/frontend/responsive.svg) | pages | Verified at 1500 and 800 px |
+| Design system, selected look, motion | [app/motion.ts](../web/src/app/motion.ts) | [frontend/design-language.md](frontend/design-language.md) | [responsive](diagrams/frontend/responsive.svg) | pages | Verified at 1440, 820 and 390 px |
+| Logo and favicon | [app/brand.tsx](../web/src/app/brand.tsx) | [frontend/design-language.md](frontend/design-language.md#the-logo) | [structure](diagrams/frontend/structure.svg) | pages | Verified |
 | Lab scenarios | [assurance/lab.ts](../server/src/assurance/lab.ts) | [testing](testing/README.md#4-lab-scenarios) | [test-layers](diagrams/testing/test-layers.svg) | unit, smoke | Failures are caused by hand |
 
 ## Security mechanisms
@@ -202,6 +204,7 @@ Tests: **unit** vitest · **smoke** whole installation over the API · **agent t
 | [deploy/splunk-control/opsx-splunkctl](../deploy/splunk-control/opsx-splunkctl) | [deploy/splunk-control/README.md](../deploy/splunk-control/README.md) |
 | [deploy/splunk-control/splunklink.py](../deploy/splunk-control/splunklink.py) | [deploy/splunk-control/README.md](../deploy/splunk-control/README.md) |
 | [deploy/splunk-control/test-opsx-splunkctl.sh](../deploy/splunk-control/test-opsx-splunkctl.sh) | [deploy/splunk-control/README.md](../deploy/splunk-control/README.md) |
+| [deploy/test-ec2-operations.sh](../deploy/test-ec2-operations.sh) | [deploy/README.md](../deploy/README.md) |
 | [deploy/test-scale.sh](../deploy/test-scale.sh) | [deploy/README.md](../deploy/README.md) |
 | [deploy/test-ui-fixtures.sh](../deploy/test-ui-fixtures.sh) | [deploy/README.md](../deploy/README.md) |
 

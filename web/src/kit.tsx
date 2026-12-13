@@ -89,18 +89,18 @@ export function Segmented<T extends string>({
   label: string;
 }) {
   return (
-    <div className="seg" role="tablist" aria-label={label}>
+    <div className="ox-segs" role="tablist" aria-label={label}>
       {options.map((o) => (
         <button
           key={o.key}
           type="button"
           role="tab"
           aria-selected={o.key === value}
-          className={o.key === value ? "active" : undefined}
+          className="ox-seg"
           onClick={() => onChange(o.key)}
         >
           {o.label}
-          {o.count !== undefined && <span className="count">{o.count}</span>}
+          {o.count !== undefined && <small>{o.count}</small>}
         </button>
       ))}
     </div>

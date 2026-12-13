@@ -116,6 +116,7 @@ export const MODIFY_ACTIONS: ActionDef[] = [
     resourceTypes: ["ec2_instance"],
     tier: "modify",
     risk: "medium",
+    states: ["stopped"],
     iam: ["ec2:ModifyInstanceAttribute"],
     fields: [
       {

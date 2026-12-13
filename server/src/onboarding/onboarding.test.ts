@@ -15,7 +15,7 @@ beforeAll(async () => {
   link = await import("./splunk-link");
   st = await import("./state");
   reg = await import("./registry");
-});
+}, 60_000); // loading the modules takes long on a busy machine
 
 describe("state machine", () => {
   const s = (key: string, state: import("./state").StepState, attempts = 0) => ({ key, state, attempts });

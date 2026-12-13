@@ -2,7 +2,7 @@
  "openapi": "3.1.0",
  "info": {
   "title": "OpsX API",
-  "version": "3.0.0",
+  "version": "3.1.0",
   "description": "Generated from the controllers by docs/tools/api.mjs. Request bodies list the fields a handler reads; response schemas are what the TypeScript compiler infers."
  },
  "servers": [
@@ -31727,8 +31727,8 @@
     "tags": [
      "Operations"
     ],
-    "summary": "Which actions this person may run on one resource, and why not.",
-    "description": "Which actions this person may run on one resource, and why not.",
+    "summary": "Which actions this person may run on one resource now, and why not.",
+    "description": "Which actions this person may run on one resource now, and why not. With live=1 an instance's state is read from AWS first (read-only); if that fails, the stored state is used and the answer says so.",
     "x-roles": [
      "engineer",
      "soc_lead",
@@ -31738,6 +31738,14 @@
     "parameters": [
      {
       "name": "resourceRow",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "live",
       "in": "query",
       "required": false,
       "schema": {
@@ -31762,11 +31770,40 @@
             "null"
            ],
            "properties": {
+            "id": {
+             "type": "string"
+            },
             "number": {
              "type": "number"
             },
             "status": {
              "type": "string"
+            },
+            "action": {
+             "type": "string"
+            }
+           }
+          },
+          "self": {
+           "type": "boolean"
+          },
+          "state": {
+           "type": "object",
+           "properties": {
+            "value": {
+             "type": [
+              "string",
+              "null"
+             ]
+            },
+            "live": {
+             "type": "boolean"
+            },
+            "error": {
+             "type": [
+              "string",
+              "null"
+             ]
             }
            }
           },
@@ -31805,7 +31842,12 @@
               ]
              },
              "connection": {
-              "type": "string"
+              "type": "string",
+              "enum": [
+               "disabled",
+               "missing",
+               "ready"
+              ]
              },
              "policy": {
               "type": "object",
@@ -31836,6 +31878,12 @@
                 "type": "string"
                }
               }
+             },
+             "unavailable": {
+              "type": [
+               "string",
+               "null"
+              ]
              }
             }
            }

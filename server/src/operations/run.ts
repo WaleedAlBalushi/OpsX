@@ -73,7 +73,7 @@ export function errText(e: unknown): string {
     x?.name === "AccessDenied" ||
     x?.name === "AccessDeniedException"
   )
-    return `${msg} The change role doesn't allow this action; check its policy (AWS Operations › Accounts & Regions › Control Center).`;
+    return `${msg} The change role doesn't allow this action; check its policy (Cloud › Accounts › Change role and policies).`;
   return msg;
 }
 

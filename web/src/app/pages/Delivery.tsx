@@ -297,7 +297,7 @@ export function DeliveryPage() {
                     type="button"
                     onClick={() => open(d.id)}
                     aria-pressed={proof?.id === d.id}
-                    className={cn("grid w-full grid-cols-[88px_minmax(0,1fr)_auto] items-center gap-3 px-5 py-2.5 text-left transition-colors hover:bg-accent", proof?.id === d.id && "bg-accent")}
+                    className="ox-pick grid w-full grid-cols-[88px_minmax(0,1fr)_auto] items-center gap-3 px-5 py-2.5 text-left"
                   >
                     <span className="font-mono text-xs text-muted-foreground">{ref(d.number)}</span>
                     <span className="min-w-0">

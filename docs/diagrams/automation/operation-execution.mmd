@@ -7,6 +7,9 @@ sequenceDiagram
   actor P as Approver
   participant O as Operator
   participant T as Target (AWS or server)
+  R->>A: open the resource: what may I do now?
+  A->>T: read an instance's state, read-only
+  A-->>R: actions, each with the reason if it isn't available
   R->>A: preview
   A->>T: read the current state
   A-->>R: changes, impact, risk, approvals needed

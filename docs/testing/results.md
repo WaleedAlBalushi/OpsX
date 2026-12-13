@@ -1,10 +1,31 @@
-# Test results: release 3.0.0
+# Test results
+
+## Release 3.1.0
+
+Run on 13 December 2026 on the same machine, on the code of 3.1.0. What this release didn't touch (recovery, the programs on servers) keeps its result from 3.0.0 below.
+
+| Check | Result |
+|---|---|
+| Types and unused code; production builds | Clean |
+| Server and web unit tests | 885 and 132 passed |
+| Smoke test: a whole installation from empty | 414 passed, 0 failed |
+| EC2 start, stop, reboot end to end, against a stand-in for AWS | 35 passed, 0 failed |
+| The same in a browser as engineer, SOC lead and viewer | Request, approval, *Stopping*, *Stopped*, then *Start* offered; a viewer sees no buttons |
+| Every page at 1440, 820 and 390 px: 336 views | No script error; four pages that scrolled sideways on narrow screens are fixed |
+| The highlight: tabs, views, filters, time window, sidebar, lists | Slides 200 ms, row widths steady; jumps with the keyboard and with reduced motion |
+| Documentation check | 0 problems |
+
+**Found and fixed on the way:** an operation didn't know the customer of an instance that is a registered server; the sidebar's highlight was cut off while moving; a stopped instance was called "Unknown"; two unit test files gave up on a busy machine after 10 seconds.
+
+**Not tested:** start, stop and reboot of 3.1.0 on a real AWS instance.
+
+## Release 3.0.0
 
 Run on 12 and 13 December 2026, on one Linux machine (WSL 2, Node 22.22, Docker 29.6), on the code that became release 3.0.0. The same checks run again on a fresh clone of `main` before the tag is made; that result is in the text of the tag: `git show v3.0.0`.
 
 How each suite works: [testing](README.md).
 
-## 1. Results
+### 1. Results
 
 | Check | Result |
 |---|---|
@@ -26,7 +47,7 @@ How each suite works: [testing](README.md).
 | Documentation check | 109 documents, 5,200 links, 0 problems |
 | Diagrams | 88 of 88 drawn by Mermaid itself and by the SVG generator |
 
-## 2. What failed first, and why
+### 2. What failed first, and why
 
 | Found | Cause | Fixed by |
 |---|---|---|
@@ -34,7 +55,7 @@ How each suite works: [testing](README.md).
 | "A private key reached the state folder" in the agent test | The test was older than the agent's own key, which belongs there | The test allows only that key, checks that it is private, and now also looks inside the compressed inventory |
 | `npm run build` in `web` failed on a fresh clone | Three tests imported `vitest`, which `web` doesn't declare. On the development machine a leftover folder hid it. The Docker build was never affected | `web/src/test-globals.d.ts` declares what tests use |
 
-## 3. Not tested in this release
+### 3. Not tested in this release
 
 - A real Splunk and a real AWS account weren't part of this run. They were used during development, in the lab.
 - Moving a complete environment to another place and running it there.

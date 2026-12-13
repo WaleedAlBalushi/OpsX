@@ -40,6 +40,7 @@ export function PageHeader({
   sub,
   tone,
   actions,
+  below,
   identity,
 }: {
   eyebrow?: ReactNode;
@@ -47,6 +48,8 @@ export function PageHeader({
   sub?: ReactNode;
   tone?: Tone;
   actions?: ReactNode;
+  /** What can be done with the thing the page is about, right under its name and state. */
+  below?: ReactNode;
   /** on a resource's workspace, what it is and whose (e.g. "Server · Aster Finance"), beside its state. */
   identity?: ReactNode;
 }) {
@@ -62,7 +65,7 @@ export function PageHeader({
           </h2>
           {sub && <OneLine><Explain>{sub}</Explain></OneLine>}
         </div>
-        {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
+        {actions && <div className="flex max-w-full min-w-0 flex-wrap items-center gap-2">{actions}</div>}
       </div>
     );
   // The page's answer as a quiet heading on the page itself (no tinted band, no shouting label): the state as
@@ -86,8 +89,9 @@ export function PageHeader({
         )}
         <h1 data-r="title" className="font-heading text-[22px] leading-tight font-medium text-foreground md:text-[26px]">{title}</h1>
         {sub && <OneLine><Explain>{sub}</Explain></OneLine>}
+        {below}
       </div>
-      {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
+      {actions && <div className="flex max-w-full min-w-0 flex-wrap items-center gap-2">{actions}</div>}
     </div>
   );
 }

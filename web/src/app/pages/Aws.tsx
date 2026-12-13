@@ -191,7 +191,7 @@ function SecurityV3({ list }: { list: Account[] }) {
       tone={!x ? undefined : !exp!.read ? "unk" : high ? "bad" : medium ? "warn" : "ok"}
       sub={x ? `${exp!.read} of ${exp!.total} configuration sources read${fin!.read ? ` · AWS security services: ${fin!.read} of ${fin!.total}` : fin!.blind ? " · AWS security services not readable (no permission or not read)" : " · no AWS security service enabled"}` : undefined}
       actions={
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex max-w-full min-w-0 flex-wrap items-center gap-2">
           <Switch label="Security views" options={SEC_VIEWS.map((k) => ({ label: SEC_LABEL[k], to: to(k), active: k === view, count: k === "findings" && x && fin!.read ? x.findings.length : undefined }))} />
         </div>
       }
@@ -672,7 +672,7 @@ function Explore({ list, rows }: { list: Account[]; rows: Resource[] }) {
       tone={failing ? "bad" : undefined}
       sub="Everything OpsX discovered: list, map, health by type and alarms. Open a resource for its investigation page."
       actions={
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex max-w-full min-w-0 flex-wrap items-center gap-2">
           <Switch label="Resource views" options={VIEWS.map((v) => ({ label: v.label, to: `${pathname}${v.key === "inventory" ? "" : `?view=${v.key}`}`, active: v.key === view, count: count[v.key] }))} />
           <Button asChild variant="outline" size="sm"><Link to="/activity?platform=aws">AWS activity</Link></Button>
         </div>

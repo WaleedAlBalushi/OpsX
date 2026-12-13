@@ -140,11 +140,6 @@ td, th { font-variant-numeric: tabular-nums; }
 .nav a { font-size: 13.5px; padding: 6px 10px; border-radius: var(--ds-r); }
 .nav a.active { background: var(--muted); color: var(--fg); font-weight: 600; box-shadow: none; }
 
-.seg { background: none; border: 0; border-radius: 0; padding: 0; gap: 2px; margin-right: 0; }
-.seg a, .seg button { background: none !important; border-radius: 0; padding: 10px 10px 9px; color: var(--muted-fg); box-shadow: none; font-size: 13px; border-bottom: 2px solid transparent; white-space: nowrap; }
-.seg a:hover, .seg button:hover { color: var(--fg); }
-.seg a.active, .seg button.active { color: var(--fg); font-weight: 600; border-bottom-color: var(--primary); }
-
 .btn { border-radius: var(--ds-r); transition: transform 120ms var(--ds-ease), background-color 120ms ease; }
 .btn:active { transform: scale(0.97); }
 .btn-sm { font-size: 13px; }
@@ -195,19 +190,9 @@ td.ds-list { white-space: normal !important; min-width: 16rem; max-width: 32rem;
 .ds-bar input[type="search"] { width: 240px; }
 .ds-bar-actions { margin-left: auto; display: flex; gap: 8px; }
 .ds-check { display: inline-flex; gap: 6px; align-items: center; font-size: 13px; color: var(--muted-fg); }
-.ds-quick { display: inline-flex; gap: 2px; flex-wrap: wrap; }
-.ds-quick button { background: none; border: 0; color: var(--muted-fg); font: inherit; font-size: 13px; padding: 5px 10px; border-radius: var(--ds-r); cursor: pointer; }
-.ds-quick button b { font-weight: 600; font-variant-numeric: tabular-nums; margin-left: 2px; }
-.ds-quick button.on { background: var(--muted); color: var(--fg); }
 .ds-showall { all: unset; cursor: pointer; font-size: 13px; color: var(--primary); padding: 4px 0; }
 .ds-showall:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 
-/* View tabs */
-.ds-tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--border); overflow-x: auto; scrollbar-width: none; }
-.ds-tabs button { background: none; border: 0; border-bottom: 2px solid transparent; color: var(--muted-fg); font: inherit; font-size: 14px; padding: 8px 12px 9px; cursor: pointer; white-space: nowrap; display: inline-flex; gap: 6px; align-items: baseline; }
-.ds-tabs button small { font-size: 12px; color: var(--muted-fg); }
-.ds-tabs button.on { color: var(--fg); font-weight: 600; border-bottom-color: var(--primary); }
-.ds-tabs button:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
 
 /* Drawer */
 .ds-drawer { position: fixed; top: 0; right: 0; bottom: 0; width: min(520px, 100vw); background: var(--card); box-shadow: -12px 0 32px rgb(0 0 0 / 28%); z-index: 60; display: flex; flex-direction: column; outline: none; transition: transform 220ms var(--ds-drawer); @starting-style { transform: translateX(100%); } }
@@ -308,10 +293,6 @@ td.ds-list { white-space: normal !important; min-width: 16rem; max-width: 32rem;
 .dk-tile b { font-family: var(--mono); font-weight: 500; font-size: 15px; color: var(--fg); font-variant-numeric: tabular-nums; }
 .dk-tile b.t-warn { color: var(--warn); } .dk-tile b.t-bad { color: var(--bad); } .dk-tile b.t-ok { color: var(--ok); }
 
-.dk-toggle { display: inline-flex; background: var(--muted); border-radius: 8px; padding: 3px; }
-.dk-toggle button { all: unset; cursor: pointer; font-size: 12.5px; padding: 4px 10px; border-radius: 6px; color: var(--muted-fg); }
-.dk-toggle button[aria-pressed="true"] { background: var(--card); color: var(--fg); }
-.dk-toggle button:focus-visible { outline: 2px solid var(--primary); }
 
 .dk-card .ds-skeleton i { background: var(--muted); }
 .dk-card > .dk-tag { align-self: flex-start; }

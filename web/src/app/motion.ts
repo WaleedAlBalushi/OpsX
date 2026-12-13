@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useRef, type RefObject } from "react";
 // The motion system. One curve, three durations (app.css --dur-*), and four jobs:
 //  - the page:       useRouteMotion: the shell and any tab row you stay on keep still; the content under them arrives,
 //                    from the side you moved to when you switch tabs.
-//  - "you are here": useIndicators / slideFrom: the selected line slides from the old tab to the new one.
+//  - "you are here": useIndicators / slideFrom: the highlight slides from the old choice to the new one.
 //  - a new number:   useLive: a figure that changed settles in; a refresh that changed nothing moves nothing.
 //  - the rest is CSS (app.css): press, hover, panels, sheets, notes, progress.
 // Script-driven motion uses the Web Animations API: it runs off the main thread, can be interrupted, and the page's
@@ -27,7 +27,7 @@ function arrive(el: Element, { x = 0, y = 0, from = 0, duration = 200 }: { x?: n
   );
 }
 
-// ---- The selected line ------------------------------------------------------------------------------------------
+// ---- The highlight ----------------------------------------------------------------------------------------------
 
 interface Box { x: number; y: number; w: number; h: number }
 const boxIn = (el: Element, group: Element): Box => {
@@ -35,13 +35,21 @@ const boxIn = (el: Element, group: Element): Box => {
   const g = group.getBoundingClientRect();
   return { x: a.left - g.left + group.scrollLeft, y: a.top - g.top + group.scrollTop, w: a.width, h: a.height };
 };
-/** Slide the selected line (the ::after that app.css draws) from where it was. */
+const sliding = new WeakMap<Element, { anim: Animation; dx: number; dy: number; at: Box }>();
+/** Where the highlight is on the screen: on its way when it was still moving, so a quick second choice never jumps. */
+function onScreen(el: Element, rest: Box): Box {
+  const s = sliding.get(el);
+  const p = s?.anim.playState === "running" ? (s.anim.effect?.getComputedTiming().progress ?? 1) : 1;
+  return p === 1 || !s ? rest : { ...rest, x: rest.x + s.dx * (1 - p), y: rest.y + s.dy * (1 - p), w: rest.w + (s.at.w - rest.w) * (1 - p), h: rest.h + (s.at.h - rest.h) * (1 - p) };
+}
+/** Slide the highlight (the ::after that app.css draws) from where it was. A choice made with the keyboard doesn't wait. */
 function slideFrom(el: Element, now: Box, was: Box) {
-  if (reducedMotion() || !now.w || (Math.abs(was.x - now.x) < 1 && Math.abs(was.y - now.y) < 1)) return;
+  if (reducedMotion() || document.activeElement?.matches(":focus-visible") || !now.w || !now.h || !was.w || (Math.abs(was.x - now.x) < 1 && Math.abs(was.y - now.y) < 1)) return;
   try {
-    el.animate([{ transform: `translate(${was.x - now.x}px, ${was.y - now.y}px) scaleX(${was.w / now.w})` }, { transform: "none" }], { duration: 240, easing: EASE, pseudoElement: "::after" });
+    const anim = el.animate([{ transform: `translate(${was.x - now.x}px, ${was.y - now.y}px) scale(${was.w / now.w}, ${was.h / now.h})` }, { transform: "none" }], { duration: 200, easing: EASE, pseudoElement: "::after" });
+    sliding.set(el, { anim, dx: was.x - now.x, dy: was.y - now.y, at: was });
   } catch {
-    // An older browser without pseudo-element animation: the line simply appears.
+    // An older browser without pseudo-element animation: the highlight simply appears.
   }
 }
 
@@ -59,10 +67,10 @@ export function rememberRow(nav: HTMLElement, label: string) {
   rows.set(label, { box, index, seen: clock });
 }
 
-const PICK = ".ox-tab, .ox-seg, .ox-nav-item, .ox-chip";
-const GROUP = '[role="tablist"], [role="radiogroup"], [role="group"], [data-sidebar="content"], nav';
+const PICK = ".ox-tab, .ox-seg, .ox-nav-item, .ox-chip, .ox-pick";
+const GROUP = '[role="tablist"], [role="radiogroup"], [role="group"], [data-sidebar="content"], nav, ul:has(.ox-pick)';
 const ON = ["aria-selected", "aria-pressed", "aria-checked", "data-active"];
-/** Choices that stay on the page (segmented switches, filters, the sidebar): slide the line, and let what they control answer. */
+/** Choices that stay on the page (segmented switches, filters, the sidebar): slide the highlight, and let what they control answer. */
 export function useIndicators() {
   useEffect(() => {
     const obs = new MutationObserver((list) => {
@@ -79,8 +87,8 @@ export function useIndicators() {
         groups.set(g, pair);
       }
       for (const [g, { on, off }] of groups) {
-        if (on && off) slideFrom(on, boxIn(on, g), boxIn(off, g));
-        if (!on || g.closest("header, [data-sidebar]") || on.closest(".ox-report")) continue;
+        if (on && off) slideFrom(on, boxIn(on, g), onScreen(off, boxIn(off, g)));
+        if (!on || on.matches(".ox-pick") || g.closest("header, [data-sidebar]") || on.closest(".ox-report")) continue;
         // What the choice controls follows its row: a view arrives, a filtered list answers with a short dip.
         let holder: Element | null = g;
         for (let i = 0; i < 3 && holder && !holder.nextElementSibling; i++) holder = holder.parentElement;

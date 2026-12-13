@@ -7,7 +7,6 @@ import { TimeChart } from "../console/TimeChart";
 import {
   Fold,
   RelationCanvas,
-  StateText,
   Timeline,
   fmtMoney,
   type CanvasNode,
@@ -17,7 +16,10 @@ import { useScope } from "../scope";
 import {
   NextSteps,
   OperationDrawer,
+  POWER,
   RequestDrawer,
+  type Catalog,
+  type CatalogAction,
   type NextStep,
 } from "./AwsControl";
 import { typeLabel } from "./AwsDiscovery";
@@ -26,33 +28,8 @@ import type { R360, Rule } from "./AwsResource360";
 // Resource 360° workspace (redesign §11, concept A + B's canvas). The resource in the middle of what it depends on
 // and what is attached to it, all from AWS relationships (dashed = an OpsX link). Selecting a component shows it in
 // the inspector with its own actions. Health is drawn as real charts over the global time window. Actions follow the
-// resource's state, the catalog and the policy. The old detailed views are the Evidence mode.
+// catalog and the policy; an instance's start, stop and reboot are in the page header. This is the page's canvas view.
 
-interface CatalogAction {
-  id: string;
-  label: string;
-  tier: string;
-  risk: string;
-  fields: Array<{
-    key: string;
-    label: string;
-    type: "text" | "number" | "select" | "bool" | "tags";
-    options?: string[];
-    required?: boolean;
-    placeholder?: string;
-  }>;
-  connection: "ready" | "disabled" | "missing";
-  policy: {
-    decision: "deny" | "allow" | "approve";
-    approvals: number;
-    reason: string;
-  };
-}
-interface Catalog {
-  paused: boolean;
-  busy: { number: number; status: string } | null;
-  actions: CatalogAction[];
-}
 interface Op {
   id: string;
   number: number;
@@ -63,13 +40,6 @@ interface Op {
   error: string | null;
 }
 
-const TONE: Record<string, Tone> = {
-  ok: "ok",
-  warn: "warn",
-  bad: "bad",
-  unk: "unk",
-  info: "info",
-};
 const WORLD = (r: Rule) =>
   (r.cidrs ?? []).includes("0.0.0.0/0") || (r.ipv6 ?? []).includes("::/0");
 const PORT: Record<number, string> = {
@@ -100,25 +70,7 @@ const publicText = (p: string | null | undefined) =>
       ? "has a public address"
       : p;
 
-// Quick actions by state: a running instance offers stop/reboot/image, a stopped one start/resize/image.
-const BY_STATE: Record<string, string[]> = {
-  running: ["ec2.stop", "ec2.reboot", "ec2.create_image"],
-  stopped: ["ec2.start", "ec2.resize", "ec2.create_image"],
-  "in-use": ["ebs.snapshot", "ebs.modify"],
-  available: ["ebs.snapshot", "ebs.attach"],
-  completed: ["snapshot.restore_test", "snapshot.copy_region"],
-};
-
-export function ResourceWorkspace({
-  x,
-  evidenceLink,
-  bare,
-}: {
-  x: R360;
-  evidenceLink: string;
-  /** Inside the V3 page, which shows the title, status and view switch itself: only the quick actions here. */
-  bare?: boolean;
-}) {
+export function ResourceWorkspace({ x }: { x: R360 }) {
   const { hours, scope, customer } = useScope();
   const r = x.resource;
   const row = r.row!;
@@ -140,26 +92,6 @@ export function ResourceWorkspace({
   const open = groups.flatMap((g) =>
     (g.ingress ?? []).filter(WORLD).map((rule) => ({ g, rule })),
   );
-  const usable = (a: CatalogAction) =>
-    !cat.data?.paused &&
-    a.connection === "ready" &&
-    a.policy.decision !== "deny";
-  const quick = (cat.data?.actions ?? [])
-    .filter((a) => (BY_STATE[String(r.state)] ?? []).includes(a.id))
-    .sort(
-      (a, b) =>
-        (BY_STATE[String(r.state)] ?? []).indexOf(a.id) -
-        (BY_STATE[String(r.state)] ?? []).indexOf(b.id),
-    );
-  const blockedWhy = (a: CatalogAction) =>
-    cat.data?.paused
-      ? "All operations are paused."
-      : a.connection !== "ready"
-        ? `Needs a ${a.tier}-tier change connection.`
-        : a.policy.decision === "deny"
-          ? a.policy.reason
-          : "";
-
   // Relationship canvas nodes (AWS relationships; OpsX links tone "opsx").
   const igw = x.network?.routes?.routes.find(
     (t) =>
@@ -287,61 +219,6 @@ export function ResourceWorkspace({
 
   return (
     <div className="ws2">
-      <header className="ws2-head">
-        {!bare && <div className="ws2-title">
-          <p className="ox-muted ws2-kind">
-            {typeLabel(r.type)}
-            {r.config.instanceType ? ` · ${r.config.instanceType}` : ""} ·{" "}
-            {x.network?.zone ?? r.region} · {x.account.name}
-            {x.account.awsAccount ? ` (${x.account.awsAccount})` : ""}
-          </p>
-          <h1>{r.name}</h1>
-          <p className="ws2-status">
-            <StateText
-              tone={x.goneAt ? "unk" : (TONE[x.health.tone] ?? "info")}
-            >
-              {x.goneAt ? "Deleted" : x.health.word}
-            </StateText>
-            <span className="ox-muted">read {sinceAgo(r.observedAt)}</span>
-            <span className="ox-muted">
-              {x.customer.name
-                ? `customer ${x.customer.name}`
-                : "no customer attributed"}
-            </span>
-            <span className="ox-muted">
-              {x.opsx?.connections.length
-                ? `monitored by OpsX (${x.opsx.connections.map((c) => c.connection.name).join(", ")})`
-                : "not monitored by OpsX"}
-            </span>
-          </p>
-        </div>}
-        <div className="ws2-actions">
-          {quick.map((a, i) => (
-            <button
-              key={a.id}
-              type="button"
-              className={`btn${i === quick.length - 1 && usable(a) ? " btn-primary" : ""}`}
-              disabled={!usable(a)}
-              title={usable(a) ? a.policy.reason : blockedWhy(a)}
-              onClick={() => setRequest(a)}
-            >
-              {a.label
-                .replace(" instance", "")
-                .replace("Create machine image (AMI)", "Create image")
-                .replace("Change instance type", "Resize")}
-            </button>
-          ))}
-          {!bare && <span className="ws2-mode" role="group" aria-label="View">
-            <span className="on">Workspace</span>
-            <Link to={evidenceLink}>Evidence</Link>
-          </span>}
-        </div>
-      </header>
-      {quick.length > 0 && quick.every((a) => !usable(a)) && (
-        <p className="ws2-note ws-blocked">
-          Actions are unavailable: {blockedWhy(quick[0]!)}
-        </p>
-      )}
       {scope && x.customer.id !== scope && (
         <p className="ws2-note ox-stale">
           You filtered on {customer?.name ?? "a customer"}, but this resource is{" "}
@@ -388,7 +265,7 @@ export function ResourceWorkspace({
               {!cat.data ? (
                 <p className="ox-muted">Loading…</p>
               ) : (
-                <OperateGroups actions={cat.data.actions} usable={usable} blockedWhy={blockedWhy} onPick={setRequest} state={r.type === "ec2_instance" ? r.state : null} />
+                <OperateGroups actions={cat.data.actions.filter((a) => !POWER.has(a.id))} onPick={setRequest} />
               )}
               {(ops.data ?? []).length > 0 && (
                 <Fold label={`Recent operations (${ops.data!.length})`}>
@@ -883,28 +760,11 @@ function HealthCharts({ x, hours }: { x: R360; hours: number }) {
 }
 
 // Allowed actions first; blocked ones grouped by their single reason.
-const NEEDS_STATE: Record<string, string> = { "ec2.start": "stopped", "ec2.stop": "running", "ec2.reboot": "running", "ec2.resize": "stopped" };
-function OperateGroups({
-  actions: all,
-  usable,
-  blockedWhy,
-  onPick,
-  state,
-}: {
-  actions: CatalogAction[];
-  usable: (a: CatalogAction) => boolean;
-  blockedWhy: (a: CatalogAction) => string;
-  onPick: (a: CatalogAction) => void;
-  state: string | null;
-}) {
-  if (!all.length) return <p className="ox-muted">OpsX can't change this kind of resource yet.</p>;
-  // Actions that can't apply to the current state (start a running instance) are listed apart, with the reason.
-  const off = state ? all.filter((a) => NEEDS_STATE[a.id] && NEEDS_STATE[a.id] !== state) : [];
-  const actions = all.filter((a) => !off.includes(a));
-  const ok = actions.filter(usable);
+function OperateGroups({ actions, onPick }: { actions: CatalogAction[]; onPick: (a: CatalogAction) => void }) {
+  if (!actions.length) return <p className="ox-muted">OpsX can't change this kind of resource yet.</p>;
+  const ok = actions.filter((a) => !a.unavailable);
   const blocked = new Map<string, CatalogAction[]>();
-  for (const a of actions.filter((y) => !usable(y)))
-    blocked.set(blockedWhy(a), [...(blocked.get(blockedWhy(a)) ?? []), a]);
+  for (const a of actions) if (a.unavailable) blocked.set(a.unavailable, [...(blocked.get(a.unavailable) ?? []), a]);
   return (
     <div className="ws-operate">
       {ok.length > 0 && (
@@ -936,11 +796,6 @@ function OperateGroups({
           </p>
         </div>
       ))}
-      {off.length > 0 && (
-        <p className="ox-small ox-muted">
-          Not for a {state} instance: {off.map((a) => `${a.label.toLowerCase()} (needs it ${NEEDS_STATE[a.id]})`).join(", ")}.
-        </p>
-      )}
     </div>
   );
 }

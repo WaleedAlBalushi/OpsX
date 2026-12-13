@@ -102,7 +102,7 @@ export function ViewTabs<K extends string>({
     onChange(next.key);
   };
   return (
-    <div className="ds-tabs" role="tablist" aria-label={label}>
+    <div className="ox-tabs" role="tablist" aria-label={label}>
       {options.map((o, i) => (
         <button
           key={o.key}
@@ -110,7 +110,7 @@ export function ViewTabs<K extends string>({
           role="tab"
           aria-selected={value === o.key}
           tabIndex={value === o.key ? 0 : -1}
-          className={value === o.key ? "on" : undefined}
+          className="ox-tab"
           onClick={() => onChange(o.key)}
           onKeyDown={(e) => move(e, i)}
         >
@@ -350,7 +350,7 @@ export function DataTable<T>({
       {hasBar && (
         <div className="ds-bar">
           {quick && !quick.onChange && (
-            <span className="ds-quick" role="group" aria-label={quick.label}>
+            <span className="ox-segs" role="group" aria-label={quick.label}>
               {[{ value: "", label: "All" }, ...quick.options].map((o) => {
                 const n = o.value
                   ? base.filter((r) => quick.get(r) === o.value).length
@@ -361,7 +361,7 @@ export function DataTable<T>({
                     key={o.value}
                     type="button"
                     aria-pressed={q === o.value}
-                    className={q === o.value ? "on" : undefined}
+                    className="ox-seg"
                     onClick={() => setQ(o.value)}
                   >
                     {o.label} <b>{n}</b>

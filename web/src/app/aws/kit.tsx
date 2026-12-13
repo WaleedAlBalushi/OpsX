@@ -178,7 +178,7 @@ export function BarList({
         return (
           <li key={i.key}>
             {onSelect ? (
-              <button type="button" aria-pressed={active} onClick={() => onSelect(active ? null : i.key)} className={cn(cls, "transition-colors hover:bg-accent/60", active && "bg-accent")}>
+              <button type="button" aria-pressed={active} onClick={() => onSelect(active ? null : i.key)} className={cn(cls, "ox-pick")}>
                 {row}
               </button>
             ) : (

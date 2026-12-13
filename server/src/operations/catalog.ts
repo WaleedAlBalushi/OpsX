@@ -51,6 +51,7 @@ function stateAction(
     pollMs: 5_000,
     inputProblem: noInput,
     read: readInstance,
+    states: from,
     precondition: (live) =>
       from.includes(String(live.state))
         ? null

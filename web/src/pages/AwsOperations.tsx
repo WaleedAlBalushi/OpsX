@@ -182,7 +182,7 @@ export function InstanceCharts({
   return (
     <>
       <span
-        className="dk-toggle"
+        className="ox-segs"
         role="group"
         aria-label="Window"
         style={{ alignSelf: "flex-end" }}
@@ -192,6 +192,7 @@ export function InstanceCharts({
             key={h}
             type="button"
             aria-pressed={hours === h}
+            className="ox-seg"
             onClick={() => setHours(h)}
           >
             {h === 168 ? "7 d" : `${h} h`}

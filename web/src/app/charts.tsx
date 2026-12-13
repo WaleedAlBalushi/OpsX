@@ -85,7 +85,7 @@ export function BandBars({
     <div ref={data} className="space-y-1.5">
       <div role="group" className="relative rounded-sm outline-offset-2" {...handlers} aria-label={`${label}. Use the arrow keys to read each bar.`}>
         {hot !== null && points[hot] && <ChartTip at={(hot + 0.5) * w}>{points[hot].tip}</ChartTip>}
-        <div role="img" aria-label={label} className="relative flex items-end gap-[3px] border-b border-border" style={{ height }}>
+        <div role="img" aria-label={label} className={cn("relative flex items-end border-b border-border", points.length > 60 ? "gap-px" : "gap-[3px]")} style={{ height }}>
           {band && (
             <div
               title={band.label}
@@ -99,7 +99,7 @@ export function BandBars({
             </div>
           ))}
           {points.map((p, i) => (
-            <div key={p.key} className="relative flex h-full min-w-[3px] flex-1 items-end">
+            <div key={p.key} className="relative flex h-full min-w-px flex-1 items-end">
               {p.value === null ? (
                 <span className="block h-1.5 w-full rounded-t-[2px] border border-b-0 border-dashed border-input" />
               ) : (

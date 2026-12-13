@@ -756,44 +756,6 @@ a.kpi2:hover {
   border-radius: 99px;
 }
 
-.seg {
-  display: inline-flex;
-  flex-wrap: wrap;
-  gap: 2px;
-  padding: 3px;
-  border-radius: 10px;
-  background: var(--muted);
-  font-size: 13px;
-  width: fit-content;
-}
-.seg a,
-.seg button {
-  height: 30px;
-  padding: 0 12px;
-  border-radius: 7px;
-  border: 0;
-  background: transparent;
-  color: var(--muted-fg);
-  font: inherit;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  text-decoration: none;
-  cursor: pointer;
-}
-.seg a.active,
-.seg button.active {
-  background: var(--bg);
-  color: var(--fg);
-  font-weight: 500;
-}
-.seg .count {
-  font-size: 11px;
-  border-radius: 6px;
-  padding: 0 6px;
-  background: rgb(var(--line) / 10%);
-}
-
 .progress {
   display: block;
   height: 6px;
@@ -1603,18 +1565,11 @@ kbd {
 /* Touch screens: targets a finger can hit (≥ 40 px). */
 @media (max-width: 1023px), (pointer: coarse) {
   .btn-sm,
-  .seg > a,
-  .seg > button,
   .why-link,
   button.chip,
   select,
   input:not([type="checkbox"]):not([type="radio"]) {
     min-height: 40px;
-  }
-  .seg > a,
-  .seg > button {
-    display: inline-flex;
-    align-items: center;
   }
   input[type="checkbox"],
   input[type="radio"] {

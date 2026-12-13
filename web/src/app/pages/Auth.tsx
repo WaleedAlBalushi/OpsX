@@ -5,6 +5,7 @@ import { useAuth, useTheme } from "../../auth";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
+import { Brand } from "../brand";
 import { StatusBadge, type Tone } from "../status";
 
 // Sign-in screens (V3): first admin, sign in, change password. Owner APIs: /api/auth/setup, /api/auth/login,
@@ -22,10 +23,7 @@ function AuthLayout({ children }: { children: ReactNode }) {
   return (
     <div className="v3 grid min-h-svh bg-background text-foreground lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
       <section className="hidden flex-col justify-between gap-10 border-r bg-muted/30 p-10 lg:flex">
-        <div className="flex items-center gap-2.5">
-          <span className="flex size-8 items-center justify-center rounded-lg bg-primary font-heading text-sm font-semibold text-primary-foreground">Ox</span>
-          <span className="font-heading text-base font-medium">OpsX</span>
-        </div>
+        <Brand className="text-[28px]" />
         <div className="space-y-3">
           <h1 className="font-heading text-2xl leading-snug font-medium text-balance">For every customer and every service: are we delivering what we promised, and what proves it?</h1>
           <p className="text-sm text-muted-foreground">SOC Engineering operational assurance. Every action is signed with your name and written to the audit log.</p>
@@ -45,10 +43,7 @@ function AuthLayout({ children }: { children: ReactNode }) {
           {theme === "light" ? "Dark mode" : "Light mode"}
         </Button>
         <div className="w-full max-w-sm space-y-6">
-          <div className="flex items-center gap-2.5 lg:hidden">
-            <span className="flex size-8 items-center justify-center rounded-lg bg-primary font-heading text-sm font-semibold text-primary-foreground">Ox</span>
-            <span className="font-heading text-base font-medium">OpsX</span>
-          </div>
+          <div className="lg:hidden"><Brand className="text-[28px]" /></div>
           {children}
         </div>
       </main>

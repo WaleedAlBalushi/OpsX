@@ -19,6 +19,7 @@ import { Box, Drawer, Facts, Glyph, TwoStacks } from "../workspace";
 import { Attention, ConfigBox, concernsOf, HealthBox, IdentityBox, lookOfType, OpsxBox, Signals, StorageBox } from "../aws/resource-boxes";
 import { agoText, StatusBadge, StatusIcon, type Tone } from "../status";
 import { useCrumb } from "../crumbs";
+import { PowerActions, usePower } from "../aws/instance-power";
 
 // AWS Resource 360° and investigation (V3).
 // Resource 360° (/aws/resource/:rowId): "What is this resource, how does it fit, is it healthy, what changed, and what
@@ -42,10 +43,15 @@ export function AwsResourcePage() {
         {!d.error && <LoadingBlock rows={8} />}
       </V3Page>
     );
-  return <Resource x={x} />;
+  return <Resource x={x} reload={d.reload} />;
 }
 
-function Resource({ x }: { x: R360 }) {
+function Resource({ x: stored, reload }: { x: R360; reload: () => void }) {
+  const power = usePower(stored, reload);
+  // AWS's own answer wins over what discovery stored, everywhere on the page, until the next read catches up.
+  const x: R360 = power?.behind
+    ? { ...stored, resource: { ...stored.resource, state: power.state }, health: { ...stored.health, tone: power.state === "stopped" ? "unk" : "info", word: `${power.word} now` } }
+    : stored;
   const { pathname } = useLocation();
   const [params] = useSearchParams();
   const r = x.resource;
@@ -74,7 +80,8 @@ function Resource({ x }: { x: R360 }) {
       <PageHeader
         identity={`${typeLabel(r.type)}${r.config.instanceType ? ` · ${r.config.instanceType}` : ""} · ${x.network?.zone ?? r.region} · ${x.account.name}${x.account.awsAccount ? ` (${x.account.awsAccount})` : ""}`}
         title={<span className="flex min-w-0 items-center gap-3"><Glyph icon={lookOfType(r.type).icon} accent={lookOfType(r.type).accent} size="lg" /><span className="min-w-0 break-words">{r.name}</span></span>}
-        tone={tone}
+        // A stopped instance isn't "Unknown": its state is known and stands right below, without a verdict on health.
+        tone={tone === "unk" && r.state === "stopped" ? "info" : tone}
         sub={
           <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
             <StatusBadge tone={tone} label={x.goneAt ? "Deleted" : x.health.word} />
@@ -98,6 +105,7 @@ function Resource({ x }: { x: R360 }) {
             <span>· {x.opsx?.connections.length ? `monitored by OpsX (${x.opsx.connections.map((c) => c.connection.name).join(", ")})` : "not monitored by OpsX"}</span>
           </span>
         }
+        below={power && <PowerActions p={power} />}
         actions={
           <>
             <Button variant="outline" size="sm" asChild><Link to="/aws/explore">All resources</Link></Button>
@@ -125,10 +133,10 @@ function Resource({ x }: { x: R360 }) {
         // The relationship canvas, full width (kept for those who use it; the page below is the default).
         <>
           <Link to={pathname} className="text-sm text-primary hover:underline">← Back to the resource</Link>
-          <div className="legacy"><ResourceWorkspace x={x} evidenceLink={`${pathname}?tab=summary`} bare /></div>
+          <div className="legacy"><ResourceWorkspace x={x} /></div>
         </>
       ) : (
-        <OnePage x={x} asked={asked} canManage={views.includes("manage")} canvas={canWork ? `${pathname}?tab=workspace` : null} note={note} />
+        <OnePage x={x} asked={asked} canManage={views.includes("manage")} power={!!power} canvas={canWork ? `${pathname}?tab=workspace` : null} note={note} />
       )}
     </V3Page>
   );
@@ -148,7 +156,7 @@ function ownRules(x: R360): NonNullable<R360["network"]> {
     source: { kind: "aws", call: "ec2:DescribeSecurityGroups", field: "IpPermissions" } }] };
 }
 
-function OnePage({ x, asked, canManage, canvas, note }: { x: R360; asked: string | null; canManage: boolean; canvas: string | null; note: (k: string) => number | undefined }) {
+function OnePage({ x, asked, canManage, power, canvas, note }: { x: R360; asked: string | null; canManage: boolean; power: boolean; canvas: string | null; note: (k: string) => number | undefined }) {
   const r = x.resource;
   const [sec, setSec] = useState(false);
   useEffect(() => {
@@ -180,7 +188,7 @@ function OnePage({ x, asked, canManage, canvas, note }: { x: R360; asked: string
         right={
           <>
             <div id="r360-monitoring" className="scroll-mt-20"><HealthBox x={x} /></div>
-            <Box id="r360-manage" icon={Wrench} accent="compute" title="Actions" sub="Previewed, approved where policy says, verified by reading AWS again">
+            <Box id="r360-manage" icon={Wrench} accent="compute" title="Actions" sub={power ? "Start, stop and reboot are at the top. Everything is previewed, approved and read back" : "Previewed, approved where policy says, verified by reading AWS again"}>
               {canManage && r.row ? <div className="legacy"><ManagePanel rowId={r.row} /></div> : <p className="text-sm text-muted-foreground">OpsX has no approved operation for this resource type.</p>}
             </Box>
             <IdentityBox x={x} />

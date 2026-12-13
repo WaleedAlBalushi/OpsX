@@ -1,7 +1,7 @@
 import { one, query } from "../db";
 import { open } from "../security/secretbox";
 import { accounts, authOf } from "../aws/inventory";
-import { customerFor, type TagRule } from "../aws/tag-rules";
+import { customerFor, resourceOwner, type RegisteredServer, type TagRule } from "../aws/tag-rules";
 import { ec2Port, type ChangeRole } from "./aws-port";
 import type { Ec2Port, Tier } from "./catalog";
 import type { PolicyRule } from "./policy";
@@ -16,39 +16,43 @@ export interface TargetRow {
   type: string;
   resource_id: string;
   name: string | null;
+  /** As last read by discovery; a preview reads it from AWS again. */
+  state?: string | null;
   tags: Record<string, string>;
   customer_id: string | null;
   customer: string | null;
 }
 
+/** The resource and whose it is, by the same rule as its page: a policy for a customer covers what the page says is theirs. */
 export async function targetRow(rowId: string): Promise<TargetRow | null> {
-  const r = await one<Omit<TargetRow, "customer_id" | "customer">>(
-    `SELECT r.id, r.account_id AS account_ref, a.account_id AS aws_account, r.region, r.type, r.resource_id, r.name, r.tags
+  const r = await one<Omit<TargetRow, "customer_id" | "customer"> & { hosts: string[]; ownership: string }>(
+    `SELECT r.id, r.account_id AS account_ref, a.account_id AS aws_account, r.region, r.type, r.resource_id, r.name, r.state, r.tags,
+       a.ownership, array_remove(ARRAY[r.config->>'privateIp', r.config->>'publicIp'], NULL) AS hosts
      FROM aws_resources r JOIN aws_accounts a ON a.id = r.account_id WHERE r.id = $1 AND r.gone_at IS NULL`,
     [rowId],
   );
   if (!r) return null;
   const rules = await query<TagRule>(
-    "SELECT id, account_id, tag_key, tag_value, customer_id FROM aws_customer_tag_rules",
+    "SELECT r.id, r.account_id, r.tag_key, r.tag_value, r.customer_id, c.name AS customer FROM aws_customer_tag_rules r JOIN customers c ON c.id = r.customer_id",
   );
-  const ac = await query<{ customer_id: string }>(
-    "SELECT customer_id FROM aws_account_owners WHERE account_id = $1", // only a dedicated account's one owner
+  const ac = await query<{ customer_id: string; name: string }>(
+    "SELECT o.customer_id, c.name FROM aws_account_owners o JOIN customers c ON c.id = o.customer_id WHERE o.account_id = $1", // only a dedicated account's one owner
     [r.account_ref],
   );
-  const id = customerFor(
-    { account_id: r.account_ref, tags: r.tags },
-    rules,
-    ac.map((x) => x.customer_id),
-  ).customerId;
-  const name = id
-    ? ((
-        await one<{ name: string }>(
-          "SELECT name FROM customers WHERE id = $1",
-          [id],
-        )
-      )?.name ?? null)
-    : null;
-  return { ...r, tags: r.tags ?? {}, customer_id: id, customer: name };
+  const server = await one<RegisteredServer>(
+    `SELECT s.name, s.customer_id AS "customerId", c.name AS customer, s.tags->>'ownership' AS ownership
+     FROM servers s LEFT JOIN customers c ON c.id = s.customer_id WHERE s.deleted_at IS NULL AND $1 = 'ec2_instance' AND s.aws_instance_id = $2`,
+    [r.type, r.resource_id],
+  );
+  const links = await query<{ name: string; customer: string | null; customerId: string | null }>(
+    `SELECT k.name, c.name AS customer, k.customer_id AS "customerId" FROM connections k LEFT JOIN customers c ON c.id = k.customer_id WHERE btrim(k.host) = ANY($1)`,
+    [r.hosts],
+  );
+  const by = customerFor({ account_id: r.account_ref, tags: r.tags }, rules, ac.map((x) => x.customer_id));
+  const name = by.rules[0]?.customer ?? ac.find((x) => x.customer_id === by.customerId)?.name ?? null;
+  const owner = resourceOwner(by, name, links.map((connection) => ({ connection })), server ?? null, r.ownership);
+  const { hosts: _hosts, ownership: _ownership, ...row } = r;
+  return { ...row, tags: r.tags ?? {}, customer_id: owner.id, customer: owner.name };
 }
 
 export interface ChangeConn {
@@ -124,6 +128,20 @@ export interface Impact {
   selfLinked: boolean;
   unknown: string[];
 }
+/**
+ * The instance OpsX itself runs on, from two independent sources: the session name of the account's identity when OpsX
+ * reads the account with its instance role (.../i-0123…), and what opsxctl noted from the instance's own metadata. The
+ * second also covers accounts that are read through another role.
+ */
+export function ownInstances(identity: string | null, noted = process.env.OPSX_HOST_INSTANCE): string[] {
+  return [identity?.match(/\/(i-[0-9a-f]+)$/)?.[1], noted].filter((x): x is string => !!x);
+}
+export async function isOwnInstance(t: TargetRow): Promise<boolean> {
+  if (t.type !== "ec2_instance") return false;
+  const a = await one<{ identity: string | null }>("SELECT identity FROM aws_accounts WHERE id = $1", [t.account_ref]);
+  return ownInstances(a?.identity ?? null).includes(t.resource_id);
+}
+
 export async function impactOf(t: TargetRow): Promise<Impact> {
   const links = await query<{ dir: string; relation: string; type: string; id: string; name: string | null; row: string | null }>(
     `SELECT 'in' AS dir, l.relation, l.from_type AS type, l.from_id AS id, r.name, r.id AS row FROM aws_resource_links l
@@ -146,11 +164,9 @@ export async function impactOf(t: TargetRow): Promise<Impact> {
         [hosts],
       )
     : [];
-  const self = t.type === "ec2_instance" && !!cfg?.identity?.endsWith(`/${t.resource_id}`);
-  // The OpsX instance is the session name of the account's identity (instance role): .../i-0123….
-  const selfId = cfg?.identity?.match(/\/(i-[0-9a-f]+)$/)?.[1] ?? null;
-  const selfLinked =
-    !!selfId && t.type !== "ec2_instance" && links.some((x) => x.type === "ec2_instance" && x.id === selfId);
+  const own = ownInstances(cfg?.identity ?? null);
+  const self = t.type === "ec2_instance" && own.includes(t.resource_id);
+  const selfLinked = t.type !== "ec2_instance" && links.some((x) => x.type === "ec2_instance" && own.includes(x.id));
   const ref = (x: (typeof links)[number]) => ({ name: x.name || x.id, type: x.type, relation: x.relation, row: x.row });
   return {
     dependents: links.filter((x) => x.dir === "in").map(ref),

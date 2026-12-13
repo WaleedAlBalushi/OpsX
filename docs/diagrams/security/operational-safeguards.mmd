@@ -1,6 +1,6 @@
 %% Purpose: the safeguards an action passes before it can change anything.
 flowchart TB
-  a["1 · Catalog<br/>only known, typed actions exist"]
+  a["1 · Catalog<br/>only known, typed actions exist;<br/>never stop or reboot OpsX's own server"]
   b["2 · Preview<br/>current state, impact, risk, state hash"]
   c["3 · Policy<br/>no rule = denied; deny beats approve beats allow"]
   d["4 · Approval<br/>high risk: one other person<br/>critical: two, each with their password"]

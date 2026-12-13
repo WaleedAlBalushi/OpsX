@@ -181,7 +181,7 @@ The line appears only where a path is shown; it is never decoration.
   Never a bare teal link in a section header. Links inside sentences stay text links.
 - **Browser controls:** checkboxes, radios, the caret, text selection and scrollbars take the palette (`accent-color`
   teal). A checkbox sits on its label's first line; a label that mixes text with code wraps the text in one span.
-- **Rail:** the active item carries a 2 px teal line on its left edge.
+- **Rail:** the selected look turned on its side: the same tint, the line on the left edge. Folded, it shows the logo's X.
 
 ## 7. Interaction and motion
 One motion system: `web/src/app/motion.ts` and the motion block of `app.css`. Motion explains a change; nothing
@@ -191,8 +191,9 @@ waits for it, and no page brings its own.
 |---|---|---|
 | Press, hover | colour or surface; a press shrinks to 0.97 | `--dur-1` 120 ms |
 | Another page | the content arrives 8 px up; the shell keeps still, the page starts at its top | 220 ms |
-| Another tab | the row you stay on keeps still, its line slides, the content arrives from that side (12 px) | 200–240 ms |
-| A switch or filter | the line slides; what it controls dips and returns | 160 ms |
+| Another tab | the row you stay on keeps still, its highlight slides, the content arrives from that side (12 px) | 200 ms |
+| A switch, filter or sidebar entry | the highlight slides; what it controls dips and returns | 200 ms, 160 ms |
+| The same with the keyboard | nothing: the choice is there at once | 0 |
 | A sheet or panel | travels on `--ease-drawer`; leaves faster than it came | 260 / 120 ms |
 | A figure that changed | settles in. A refresh that changed nothing moves nothing | 260 ms |
 | Charts | grow in once, again only when the period changes | `--dur-3` 420 ms |
@@ -205,10 +206,34 @@ waits for it, and no page brings its own.
 - `prefers-reduced-motion`: nothing travels, page and tab changes keep a short fade, running work is a still band.
 
 ### Where you are: one selected look
-Sidebar, tab rows, view rows, switches and filters share it: a 2 px teal line, a soft teal light rising from it, the
-strongest text at weight 500. Tokens `--nav-active-line/-light/-base/-fg`. Shapes: `.ox-tab` (primary row, on a hairline),
-`.ox-seg` in `.ox-segs` (views inside it, switches), `.ox-chip` (filter with a count), `.ox-nav-item` (the same turned
-on its side). Use `LinkTabs` and `FilterChips`; never style a selected state on a page.
+Sidebar, tab rows, view rows, switches, time windows, filters and picked rows share it: one flat teal tint, a 2 px teal
+line, the strongest text. No gradient, no glow. Tokens `--nav-active-line`, `--nav-active-bg`, `--nav-active-fg`.
+
+| Class | For |
+|---|---|
+| `.ox-tab` in `.ox-tabs` | The page's primary row, on a hairline |
+| `.ox-seg` in `.ox-segs` | Views inside it, switches, time windows |
+| `.ox-chip` | A filter with a count |
+| `.ox-pick` | The chosen row of a list that shows its details beside it; line on the left edge |
+| `.ox-nav-item` | The sidebar; line on the left edge |
+
+Tint and line are one layer behind the text (`::after`). `motion.ts` slides that layer from the old choice to the new one
+on its own: give a button one of the classes and `aria-pressed`, `aria-selected`, `aria-checked` or `aria-current`, and put
+the group in a `role`. The weight never changes, so a row keeps its width. A container must not clip the selected element.
+Use `LinkTabs` and `FilterChips`; never style a selected state on a page.
+
+### The logo
+The name is the logo: "Ops" in the heading font at weight 600 and a drawn X, one stroke running through in teal, the other
+passing behind it. "SOC Engineering" stands under it. No tile, no symbol beside it.
+
+| Part | Where |
+|---|---|
+| `Brand`: name and line | Sidebar, sign-in, letterhead of every report |
+| `BrandX`: the X alone | The folded sidebar |
+| `public/favicon.svg`, `favicon.png` | The browser tab. The second stroke is slate, so it reads on light and dark tabs |
+
+[`brand.tsx`](../../web/src/app/brand.tsx) draws it. Its size is its font size; its colours are the text colour and
+`--logo-x`. Don't redraw, recolour or outline it.
 
 ### Paper
 Documents have their own light design (`app/report/report.css`), whatever the theme: ink on white, the teal in the
@@ -240,6 +265,7 @@ letterhead only, states as shape + word, bar patterns that survive greyscale. Se
 | Brief (every page's `PageHeader`), panels (every `Section`), strips, chips | `web/src/app/page.tsx` |
 | Status shapes: `StatusPip`, `pipOf`; `StatusBadge` and `StatusDot` draw the shapes | `web/src/app/status.tsx` |
 | Shared blocks: `Panel`, `Tag`, `ProblemRow`, `Posture`, `WORD`, `TEXT`, `areaWord` | `web/src/app/ds.tsx` |
+| The logo | `web/src/app/brand.tsx`, `web/public/favicon.svg` |
 | Primitives: `.ox-pip`, `.ox-link`, `.ox-beat`, `.ox-grow`, `.ox-rise`, `--color-hypothesis` | `web/src/app/app.css` |
 | Old components inside V3 restyled to match (cards as panels, tiles as strips) | `web/src/console/ops.css` (legacy block) |
 | Reference page | `web/src/app/pages/Home.tsx` |

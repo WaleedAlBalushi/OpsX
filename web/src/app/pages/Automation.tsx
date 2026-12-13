@@ -222,7 +222,7 @@ export function PlaybooksPage() {
                     type="button"
                     aria-pressed={k === id}
                     onClick={() => setSel(k)}
-                    className={cn("flex flex-col gap-1 rounded-xl border bg-card p-3 text-left transition-[border-color,box-shadow,translate] duration-(--dur-1) hover:-translate-y-0.5 hover:border-primary/50 hover:shadow-md", k === id && "border-primary bg-primary/5")}
+                    className={cn("flex flex-col gap-1 rounded-xl border bg-card p-3 text-left transition-[border-color,box-shadow,translate] duration-(--dur-1) hover:-translate-y-0.5 hover:border-primary/50 hover:shadow-md", k === id && "border-primary bg-(--nav-active-bg)")}
                   >
                     <span className="flex items-start justify-between gap-2"><span className="font-medium">{p.title}</span><StatusBadge tone="ok" label="Read-only" /></span>
                     <code className="font-mono text-xs text-muted-foreground">{p.code}</code>

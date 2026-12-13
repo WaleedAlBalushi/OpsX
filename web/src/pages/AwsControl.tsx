@@ -20,7 +20,7 @@ type Decision = {
   approvals: number;
   reason: string;
 };
-interface CatalogAction {
+export interface CatalogAction {
   id: string;
   label: string;
   tier: string;
@@ -28,10 +28,16 @@ interface CatalogAction {
   risk: string;
   connection: "ready" | "disabled" | "missing";
   policy: Decision;
+  /** Why it can't be requested now, in one sentence from the server, or null. */
+  unavailable: string | null;
 }
-interface Catalog {
+export interface Catalog {
   paused: boolean;
-  busy: { number: number; status: string } | null;
+  busy: { id: string; number: number; status: string; action: string } | null;
+  /** This is the server OpsX runs on. */
+  self: boolean;
+  /** The resource's state: as stored, or as AWS reports it now when asked with live=1. */
+  state: { value: string | null; live: boolean; error: string | null };
   actions: CatalogAction[];
 }
 interface Preview {
@@ -157,6 +163,9 @@ const STATUS: Record<string, [string, DeckTone]> = {
   cancelled: ["Cancelled", "unk"],
   expired: ["Expired", "unk"],
 };
+export const STATUS_WORD = (s: string) => STATUS[s]?.[0];
+/** On an instance's page these sit beside its name (app/aws/instance-power.tsx), so the lists leave them out. */
+export const POWER = new Set(["ec2.start", "ec2.stop", "ec2.reboot"]);
 const RISK_TONE: Record<string, DeckTone> = {
   low: "ok",
   medium: "warn",
@@ -201,6 +210,10 @@ const newKey = () =>
 // ---------------------------------------------------------------- Resource 360° › Manage
 
 export function ManagePanel({ rowId }: { rowId: string }) {
+  if (useAuth().me?.user.role === "viewer") return <p className="text-sm text-muted-foreground">Engineers, SOC leads and admins can request changes here. Your account only reads.</p>;
+  return <Manage rowId={rowId} />;
+}
+function Manage({ rowId }: { rowId: string }) {
   const cat = useLoad(
     () => api.get<Catalog>(`/aws/operations/catalog?resourceRow=${rowId}`),
     [rowId],
@@ -217,18 +230,8 @@ export function ManagePanel({ rowId }: { rowId: string }) {
   };
   // one reason when every action is blocked the same way (it was repeated under each action), then
   // compact rows: risk, name, what it needs, Preview.
-  const why = (a: CatalogAction) =>
-    cat.data!.paused
-      ? "Paused by an admin: nothing new can be requested or run."
-      : a.connection === "missing"
-        ? "No change connection for this account: OpsX can only read it. An admin adds one in AWS › Accounts › Management."
-        : a.connection === "disabled"
-          ? "The change connection for this account is switched off."
-          : a.policy.decision === "deny"
-            ? a.policy.reason
-            : null;
-  const acts = cat.data?.actions ?? [];
-  const reasons = [...new Set(acts.map(why))];
+  const acts = (cat.data?.actions ?? []).filter((a) => !POWER.has(a.id));
+  const reasons = [...new Set(acts.map((a) => a.unavailable))];
   const shared = acts.length > 1 && reasons.length === 1 ? reasons[0] : null;
   return (
     <div className="space-y-3 text-sm">
@@ -244,7 +247,7 @@ export function ManagePanel({ rowId }: { rowId: string }) {
       {acts.length > 0 && (
         <ul className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-card">
           {acts.map((a) => {
-            const blocked = why(a);
+            const blocked = a.unavailable;
             const tone = RISK_TONE[a.risk] ?? "unk";
             return (
               <li key={a.id} className="flex items-center gap-3 px-3 py-2">
@@ -882,7 +885,7 @@ export function OperationsView() {
         title="Operations"
         tag={
           <span className="dk-note">
-            start an operation from a resource's Manage tab
+            start one from the resource's own page
           </span>
         }
         wide
@@ -1485,7 +1488,7 @@ function AddPolicy({
 }
 
 // Impact preview: what is known to depend on the resource, which OpsX monitoring uses it, and what isn't known.
-const REL_WORD: Record<string, string> = { attached_to: "attached to it", uses: "uses it", in_subnet: "runs in it", in_vpc: "inside it", routes_to: "routes to it" };
+const REL_WORD: Record<string, string> = { attached_to: "attached to it", uses: "uses it", in_subnet: "runs in it", in_vpc: "inside it", routes_to: "routes to it", monitors: "watches it" };
 function ImpactCard({ impact, action }: { impact: NonNullable<Preview["impact"]>; action: string }) {
   const stopping = action === "ec2.stop" || action === "ec2.reboot";
   return (
@@ -1567,17 +1570,7 @@ export function NextSteps({ steps, compact }: { steps: NextStep[]; compact?: boo
     try {
       const c = await api.get<Catalog>(`/aws/operations/catalog?resourceRow=${s.row}`);
       const a = c.actions.find((x) => x.id === s.action);
-      const blocked = !a
-        ? "OpsX can't do this from here yet."
-        : c.paused
-          ? "All operations are paused by an admin."
-          : a.connection === "missing"
-            ? `Needs a ${a.tier}-tier change connection for this account (Accounts & Access › Control Center).`
-            : a.connection === "disabled"
-              ? "The change connection is switched off."
-              : a.policy.decision === "deny"
-                ? a.policy.reason
-                : null;
+      const blocked = a ? a.unavailable : "OpsX can't do this from here yet.";
       if (blocked || !a) setWhy({ ...why, [i]: blocked ?? "" });
       else setReq({ step: s, action: a });
     } catch (e) {

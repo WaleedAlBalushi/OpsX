@@ -45,11 +45,10 @@
   --chart-3: var(--ok);
   --chart-4: var(--warn);
   --chart-5: var(--bad);
-  /* Where you are: one look for every navigation and choice. A 2 px teal line, a soft teal light that rises
-     from it, and the strongest text. The same tokens draw the sidebar, tab rows, view rows, switches and filters. */
+  /* Where you are: one look for every navigation and choice. A flat teal tint, a 2 px teal line, the strongest text.
+     The same tokens draw the sidebar, tab rows, view rows, switches, filters and the picked row of a list. */
   --nav-active-line: var(--primary);
-  --nav-active-light: color-mix(in oklab, var(--primary) 20%, transparent);
-  --nav-active-base: color-mix(in oklab, var(--primary) 5%, transparent);
+  --nav-active-bg: color-mix(in oklab, var(--primary) 11%, transparent);
   --nav-active-fg: var(--fg);
   --nav-hover-bg: color-mix(in oklab, var(--fg) 5%, transparent);
 }
@@ -74,8 +73,7 @@
   --primary: #00b0b9;
   --ring: #00b0b9;
   --nav-active-line: #22c3cc;
-  --nav-active-light: rgb(34 195 204 / 20%);
-  --nav-active-base: rgb(34 195 204 / 5%);
+  --nav-active-bg: rgb(34 195 204 / 12%);
   --nav-active-fg: rgb(248 250 252);
   --nav-hover-bg: rgb(255 255 255 / 4.5%);
   color-scheme: dark;
@@ -85,31 +83,47 @@
    .ox-tab   the page's primary row (.ox-tabs: a row on a hairline)
    .ox-seg   views inside it, and switches (.ox-segs: a small box)
    .ox-chip  a filter with a count
+   .ox-pick  the chosen row of a list that shows its details beside it (the line stands on the left edge)
    .ox-nav-item the sidebar (further down: the same, turned on its side)
-   Old embedded pages' tabs and switches get the same look here. The line is ::after, so motion.ts can slide it. */
+   Tint and line are one layer behind the text (::after), so motion.ts slides the whole highlight from the old choice
+   to the new one. The weight never changes, so a row keeps its width when you choose. */
 @layer components {
-  .ox-tabs { display: flex; gap: 4px; overflow: auto hidden; border-bottom: 1px solid var(--border); }
-  .ox-segs { display: flex; gap: 2px; width: fit-content; max-width: 100%; overflow: auto hidden; padding: 2px; border: 1px solid var(--border); border-radius: 8px; background: var(--card); }
+  .ox-tabs { display: flex; gap: 4px; overflow: auto hidden; scrollbar-width: none; border-bottom: 1px solid var(--border); }
+  .ox-segs { display: flex; gap: 2px; width: fit-content; max-width: 100%; overflow: auto hidden; scrollbar-width: none; padding: 2px; border: 1px solid var(--border); border-radius: 8px; background: var(--card); }
   .ox-tab, .ox-seg, .ox-chip {
-    position: relative; display: inline-flex; flex: none; align-items: center; white-space: nowrap; font-size: 14px;
-    color: var(--muted-foreground); border-radius: 6px;
+    position: relative; display: inline-flex; flex: none; align-items: center; margin: 0; border: 0; background: none; cursor: pointer; text-decoration: none;
+    white-space: nowrap; font-family: inherit; font-size: 14px; font-weight: 500; color: var(--muted-foreground); border-radius: 6px;
     transition: color var(--dur-1) var(--ease-out), background-color var(--dur-1) var(--ease-out), border-color var(--dur-1) var(--ease-out);
   }
-  .ox-tab { height: 38px; padding-inline: 12px; border-radius: 6px 6px 0 0; }
-  .ox-seg { height: 30px; gap: 5px; padding-inline: 12px; }
+  .ox-tab { height: 38px; gap: 6px; padding-inline: 12px; border-radius: 6px 6px 0 0; }
+  .ox-seg { height: 30px; gap: 6px; padding-inline: 12px; }
   .ox-segs.h-8 .ox-seg { height: 100%; }
   .ox-chip { height: 32px; gap: 6px; padding-inline: 12px; border: 1px solid var(--border); }
+  :is(.ox-tab, .ox-seg) :is(small, b) { font-size: 12px; font-weight: 500; font-variant-numeric: tabular-nums; opacity: 0.75; }
+  /* A finger needs more room than a pointer. */
+  @media (pointer: coarse) { .ox-segs { height: auto; } :is(.ox-tab, .ox-seg, .ox-chip) { min-height: 38px; } }
+  .ox-pick { position: relative; transition: background-color var(--dur-1) var(--ease-out); }
   @media (hover: hover) and (pointer: fine) {
-    :is(.ox-tab, .ox-seg, .ox-chip):hover { color: var(--foreground); background-color: var(--nav-hover-bg); }
+    :is(.ox-tab, .ox-seg, .ox-chip, .ox-pick):hover { color: var(--foreground); background-color: var(--nav-hover-bg); }
   }
-  :is(.ox-tab, .ox-seg, .ox-chip):focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
-  :is(.ox-tab, .ox-seg, .ox-chip, .legacy :is(.seg, .cx-seg, .ds-quick, .ds-tabs, .dk-toggle, .ws2-mode, [role="tablist"]) > :is(a, button)):is([aria-current="page"], [aria-selected="true"], [aria-pressed="true"], [aria-checked="true"], [data-state="active"], .on, .active) {
-    position: relative; color: var(--nav-active-fg); font-weight: 500; border-color: var(--border);
-    background: linear-gradient(to top, var(--nav-active-light), var(--nav-active-base) 85%);
+  :is(.ox-tab, .ox-seg, .ox-chip, .ox-pick):focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
+  :is(.ox-tab, .ox-seg, .ox-chip, .ox-pick):is([aria-current="page"], [aria-selected="true"], [aria-pressed="true"], [aria-checked="true"], [data-active="true"]) {
+    isolation: isolate; color: var(--nav-active-fg); background-color: transparent;
   }
-  :is(.ox-tab, .ox-seg, .ox-chip, .legacy :is(.seg, .cx-seg, .ds-quick, .ds-tabs, .dk-toggle, .ws2-mode, [role="tablist"]) > :is(a, button)):is([aria-current="page"], [aria-selected="true"], [aria-pressed="true"], [aria-checked="true"], [data-state="active"], .on, .active)::after {
-    content: ""; position: absolute; inset: auto 8px 0; height: 2px; border-radius: 2px 2px 0 0; background: var(--nav-active-line); transform-origin: 0 50%;
+  :is(.ox-tab, .ox-seg, .ox-chip, .ox-pick):is([aria-current="page"], [aria-selected="true"], [aria-pressed="true"], [aria-checked="true"], [data-active="true"])::after {
+    content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit; transform-origin: 0 0; pointer-events: none;
+    background: linear-gradient(var(--nav-active-line) 0 0) 50% 100% / calc(100% - 16px) 2px no-repeat, var(--nav-active-bg);
   }
+  .ox-pick:is([aria-pressed="true"], [aria-selected="true"])::after { background: linear-gradient(var(--nav-active-line) 0 0) 0 50% / 2px calc(100% - 16px) no-repeat, var(--nav-active-bg); }
+}
+
+/* The logo (app/brand.tsx): the name as a wordmark, "SOC Engineering" under it. */
+@layer components {
+  .ox-wordmark { display: inline-flex; align-items: baseline; font-family: var(--font-head); font-size: 1em; font-weight: 600; line-height: 1; letter-spacing: -0.035em; color: var(--foreground); white-space: nowrap; }
+  .ox-wordmark > svg { margin-left: 0.035em; }
+  /* Its size is its font size; the line under it follows. */
+  .ox-brand { display: inline-grid; gap: 4px; justify-items: start; font-size: 22px; }
+  .ox-brand-line { font-size: max(12px, 0.5em); line-height: 1; color: var(--muted-foreground); white-space: nowrap; }
 }
 
 @theme inline {
@@ -245,7 +259,7 @@ html { scrollbar-gutter: stable; }
 }
 /* The rail. Static muted headings, every working destination visible, one icon
    column; Settings folds at the bottom. Where you are: the app's one selected look turned on its side, the
-   line on the left edge and a teal icon. Hover is a smaller surface step. Rows are 32 px
+   line on the left edge, and a teal icon. Hover is a smaller surface step. Rows are 32 px
    with 2 px between them; a heading sits closer to its own links than to the group above. Unlayered on purpose: it
    must beat the sidebar component's own utility classes. */
   .ox-nav-heading { height: 24px; padding-inline: 10px; font-size: 11px; font-weight: 500; letter-spacing: 0.02em; color: rgb(152 163 190 / 70%); }
@@ -256,9 +270,10 @@ html { scrollbar-gutter: stable; }
     [data-sidebar="sidebar"] .ox-nav-item:hover > svg { color: rgb(208 215 230); }
   }
   [data-sidebar="sidebar"] .ox-nav-item:focus-visible { outline: 2px solid rgb(0 176 185 / 70%); outline-offset: -2px; }
-  [data-sidebar="sidebar"] .ox-nav-item[data-active="true"] { background: linear-gradient(to right, var(--nav-active-light), var(--nav-active-base) 85%); color: var(--nav-active-fg); font-weight: 500; }
+  [data-sidebar="sidebar"] .ox-nav-item[data-active="true"] { overflow: visible; isolation: isolate; background: none; color: var(--nav-active-fg); font-weight: 500; }
   [data-sidebar="sidebar"] .ox-nav-item[data-active="true"]::after {
-    content: ""; position: absolute; inset: 8px auto 8px 0; width: 2px; border-radius: 0 2px 2px 0; background: var(--nav-active-line);
+    content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit; transform-origin: 0 0; pointer-events: none;
+    background: linear-gradient(var(--nav-active-line) 0 0) 0 50% / 2px calc(100% - 14px) no-repeat, var(--nav-active-bg);
   }
   [data-sidebar="sidebar"] .ox-nav-item[data-active="true"] > svg { color: var(--nav-active-line); }
   /* Settings: the folding row, its chevron, and its pages indented on a hairline guide. */
@@ -266,7 +281,6 @@ html { scrollbar-gutter: stable; }
   .ox-nav-within > svg:first-child { color: #4fd6dd !important; }
   .ox-nav-sub { margin-left: 17px; padding-left: 8px; border-left: 1px solid rgb(255 255 255 / 8%); }
   .ox-nav-sub .ox-nav-item { height: 30px; font-size: 13px; }
-  .ox-nav-sub .ox-nav-item[data-active="true"]::after { left: -9px; }
   .ox-nav-count { font-size: 11px; font-weight: 500; }
   .ox-nav-dot { position: absolute; top: 6px; right: 6px; width: 6px; height: 6px; border-radius: 50%; pointer-events: none; }
   /* As an icon rail the headings fold away; groups keep a little air between them. */

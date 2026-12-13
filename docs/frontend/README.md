@@ -144,7 +144,7 @@ One shape and one word per state, so colour is never the only sign ([status.tsx]
 
 ## 6. Motion
 
-[motion.ts](../../web/src/app/motion.ts): the shell and the tab row you stay on keep still; content arrives in 200 ms from the side you moved to; the selected line slides. Nothing waits for an animation. With *reduced motion* only a short fade is left.
+[motion.ts](../../web/src/app/motion.ts): the shell and the tab row you stay on keep still; content arrives in 200 ms from the side you moved to; the highlight of the chosen tab, filter, time window or sidebar entry slides to its new place in 200 ms, and starts from where it is when you choose again quickly. A choice made with the keyboard doesn't move. Nothing waits for an animation. With *reduced motion* only a short fade is left. The one selected look and the logo: [design language](design-language.md#where-you-are-one-selected-look).
 
 ## 7. Widths
 

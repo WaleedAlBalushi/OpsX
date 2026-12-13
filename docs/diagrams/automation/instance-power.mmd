@@ -1,0 +1,26 @@
+%% Purpose: which power action an EC2 instance's page offers, and why it may not.
+flowchart TB
+  open(["An engineer opens the instance's page"])
+  live["OpsX reads the state from AWS now<br/>read-only; stored state if AWS doesn't answer"]
+  self{"Does OpsX itself<br/>run on it?"}
+  can{"Change role, policy,<br/>not paused?"}
+  state{"State"}
+  no["Buttons off, with the one reason<br/>and who can change it"]
+  wait["No buttons<br/>the state is read every 5 seconds"]
+  start["Start"]
+  stop["Stop · Reboot<br/>always need an approver"]
+  pre["Preview, approval, one write, read-back<br/>as for every operation; the page follows the new state"]
+  open --> live --> self
+  self -->|"yes: stop, reboot"| no
+  self -->|"no"| can
+  can -->|"no"| no
+  can -->|"yes"| state
+  state -->|"stopped"| start
+  state -->|"running"| stop
+  state -->|"starting, stopping"| wait
+  start --> pre
+  stop --> pre
+  classDef change fill:#fdeceb,stroke:#b42318
+  classDef trust fill:#fff6e0,stroke:#c98a00
+  class start,stop change
+  class self,can trust

@@ -10,7 +10,7 @@ import { inspectDocument } from "../execution/ssm-documents";
 // (test/fixtures/fake-aws.py), because it is what an administrator runs in a real account.
 process.env.OPSX_MASTER_KEY ??= Buffer.alloc(32, 7).toString("base64");
 
-vi.setConfig({ testTimeout: 90_000 }); // each run starts a terminal and dozens of small processes
+vi.setConfig({ testTimeout: 90_000, hookTimeout: 60_000 }); // each run starts a terminal and dozens of small processes
 
 type Kit = typeof import("./aws-kit");
 type Link = typeof import("./splunk-link");

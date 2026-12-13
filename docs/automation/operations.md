@@ -47,6 +47,45 @@ Every action is one typed entry: inputs, preconditions, risk, the IAM actions it
 | Macro create, change, enable, disable | always approved | one level higher |
 | Configuration apply, roll back | always approved | one level higher |
 
+### What a page offers
+
+`GET /api/aws/operations/catalog?resourceRow=…` answers for one person and one resource: every action with its risk, and in `unavailable` the one reason it can't be requested now, or null. With `live=1` an instance's state is read from AWS first. Pages show that sentence and decide nothing themselves ([policy.ts](../../server/src/operations/policy.ts), `unavailable`).
+
+<!-- diagram: automation/instance-power -->
+```mermaid
+%% Purpose: which power action an EC2 instance's page offers, and why it may not.
+flowchart TB
+  open(["An engineer opens the instance's page"])
+  live["OpsX reads the state from AWS now<br/>read-only; stored state if AWS doesn't answer"]
+  self{"Does OpsX itself<br/>run on it?"}
+  can{"Change role, policy,<br/>not paused?"}
+  state{"State"}
+  no["Buttons off, with the one reason<br/>and who can change it"]
+  wait["No buttons<br/>the state is read every 5 seconds"]
+  start["Start"]
+  stop["Stop · Reboot<br/>always need an approver"]
+  pre["Preview, approval, one write, read-back<br/>as for every operation; the page follows the new state"]
+  open --> live --> self
+  self -->|"yes: stop, reboot"| no
+  self -->|"no"| can
+  can -->|"no"| no
+  can -->|"yes"| state
+  state -->|"stopped"| start
+  state -->|"running"| stop
+  state -->|"starting, stopping"| wait
+  start --> pre
+  stop --> pre
+  classDef change fill:#fdeceb,stroke:#b42318
+  classDef trust fill:#fff6e0,stroke:#c98a00
+  class start,stop change
+  class self,can trust
+```
+
+<sub>Source: [instance-power.mmd](../diagrams/automation/instance-power.mmd) · [SVG](../diagrams/automation/instance-power.svg)</sub>
+<!-- /diagram -->
+
+The order of the reasons: OpsX's own server, paused, no or switched-off change role, policy, state. This is comfort; the preview and the request check everything again.
+
 ## 3. Who may, and who must approve
 
 [policy.ts](../../server/src/operations/policy.ts) answers with the rules an admin wrote:
@@ -60,7 +99,9 @@ an allow rule matches    → allowed, unless the risk says otherwise
 
 Floors nobody can lower: high risk needs one approver, critical two. Tags, stop, reboot, Splunk stop and restart, macros and configuration always need one.
 
-A rule can be limited by role, action, account, Region, customer, resource type, environment and single resource.
+A rule can be limited by role, action, account, Region, customer, resource type, environment and single resource. Whose a resource is follows [the same rule as its page](../integrations/aws.md#5-whose-is-it), so a rule for a customer covers exactly what the page shows as theirs.
+
+**OpsX's own server** can't be stopped, rebooted or resized, by any rule or role. OpsX recognises it in two ways: by the instance's own sign-in to AWS, and by what `opsxctl start` noted from the instance's metadata (`OPSX_HOST_INSTANCE`).
 
 ## 4. Before it runs
 
