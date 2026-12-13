@@ -30,7 +30,7 @@ cmd_init() {
   token=$(openssl rand -hex 16)
   umask 077
   {
-    printf "OPSX_VERSION='3.1.0'\n"
+    printf "OPSX_VERSION='3.2.0'\n"
     printf "OPSX_BIND='127.0.0.1'\n"
     printf "OPSX_WEB_PORT='5180'\n"
     printf "OPSX_DB_PORT='5440'\n"

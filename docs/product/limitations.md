@@ -1,6 +1,6 @@
 # Limitations and next steps
 
-Honest and complete as of release 3.1.0 (13 December 2026).
+Honest and complete as of release 3.2.0 (14 December 2026).
 
 ## 1. Not production-proven
 
@@ -30,6 +30,8 @@ Honest and complete as of release 3.1.0 (13 December 2026).
 | Network flows in AWS | Not read; "reachable" means configured |
 | MongoDB, Elasticsearch, Kafka backups | Files only |
 
+Changes made on a server's own shell aren't seen. What is seen outside OpsX, and how: [audit](../security/audit.md#4-changes-made-outside-opsx).
+
 ## 4. Product
 
 - Workflows start by hand only.
@@ -38,12 +40,18 @@ Honest and complete as of release 3.1.0 (13 December 2026).
 - Reports: A4, at most 1,000 rows per table and 900 kB; kept until deleted.
 - A customer copy of a report must be read before it is sent.
 
-- CloudTrail entries and AWS checks name a customer by tag rule or dedicated account only; a registered server's customer counts on its page and for operations, not there yet.
+- The missing hours of *Volume & Quality* are filled in from Splunk for the last 8 days. Indexing delay can only be measured as data arrives, so its gaps stay.
+- A server's power state is known only for EC2 instances, or when the server answers. Another server that doesn't answer is *Unknown*.
+- Commands: Linux only, from a fixed read-only list, started from a workflow.
+- AWS management: the *build* tier (restore tests, deployments) is still set up by hand, because it needs a deploy role.
 
 ## 5. Open on the lab
 
 | Item | Who |
 |---|---|
+| Run the connection command once more on both servers, so commands are set up (3.2.0) | Owner |
+| Enable management of the AWS account: *Cloud › Accounts › Enable management* (3.2.0) | Owner |
+| Let OpsX's Splunk role search `_configtracker`, so changes made in Splunk itself show in Change history | Owner |
 | `license_read` for the Splunk role on both lab servers; without it licence capacity is a blind spot | Owner |
 | `billing:GetCredits` on the billing role; without it remaining credits are "unavailable" | Owner |
 | A cost allocation tag, activated in the Billing console; until then cost in shared accounts stays shared | Owner |

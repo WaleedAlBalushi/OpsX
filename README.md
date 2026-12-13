@@ -158,7 +158,7 @@ What each one proves, what isn't tested, and the results of this release: [testi
 | [What OpsX is for](docs/product/README.md) | Purpose, users, words |
 | [Engineering logic](docs/engineering/README.md) | How each conclusion is reached |
 | [Architecture](docs/architecture/README.md), [backend](docs/backend/README.md), [frontend](docs/frontend/README.md), [database](docs/database/README.md) | How it is built |
-| [API](docs/api/README.md) | 431 routes, OpenAPI |
+| [API](docs/api/README.md) | 433 routes, OpenAPI |
 | [Integrations](docs/integrations/README.md) | Splunk, AWS, SSH, SSM, S3, email |
 | [Operations](docs/operations/README.md) | Guides for daily work |
 | [Diagrams](docs/diagrams/README.md) | All of them, with their sources |

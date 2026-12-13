@@ -10,12 +10,13 @@ Plain Node scripts, no extra packages. They read the repository and write into `
 | `database.mjs <container>` | `database/schema-reference.md`, `diagrams/database/*.mmd` | The catalog of a database built by the migrations |
 | `diagrams.mjs` | The diagram blocks in documents, the SVG files, `diagrams/README.md` | `diagrams/**/*.mmd` |
 | `coverage.mjs` | `COVERAGE.md` | All of the above |
+| `audit.mjs` | `security/audit-coverage.md`; fails when a writing route or table has no decision | Controllers, `request-context.ts`, `audit-decisions.json` |
 | `check.mjs` | Nothing; fails on a broken link, a stale generated file or an unused diagram | |
 
 Run `npm ci` in `server` and `web` first: the scripts use TypeScript and ELK from there.
 
 ```bash
-node docs/tools/api.mjs && node docs/tools/modules.mjs && node docs/tools/routes.mjs
+node docs/tools/api.mjs && node docs/tools/modules.mjs && node docs/tools/routes.mjs && node docs/tools/audit.mjs
 node docs/tools/diagrams.mjs && node docs/tools/coverage.mjs && node docs/tools/check.mjs
 ```
 

@@ -153,15 +153,15 @@ async function widen(id: string, e: Enrollment, caps: string[], input: Record<st
 /** Starts (or widens) the account and every server the script made ready. Returns all ids. */
 async function enrollReport(e: Enrollment, r: Report): Promise<string[]> {
   const ready = r.servers.filter((s) => s.state === "ready");
-  const caps = ["inventory", ...(r.cost ? ["cost"] : []), ...(ready.length ? ["servers"] : [])];
+  const caps = ["inventory", ...(r.cost ? ["cost"] : []), ...(ready.length ? ["servers"] : []), ...(r.manage ? ["manage"] : [])];
   const serverRegions = [...new Set(ready.map((s) => s.region))];
-  const account = await ensureEnrollment(e, { provider: "aws_account", name: `AWS ${r.account}`, target: `aws:${r.account}`, environment: r.environment, capabilities: caps, input: { account: r.account, regions: r.regions, serverRegions, control: r.control } });
-  await widen(account, e, caps, { regions: r.regions, serverRegions, control: r.control });
+  const account = await ensureEnrollment(e, { provider: "aws_account", name: `AWS ${r.account}`, target: `aws:${r.account}`, environment: r.environment, capabilities: caps, input: { account: r.account, regions: r.regions, serverRegions, control: r.control, commands: r.commands } });
+  await widen(account, e, caps, { regions: r.regions, serverRegions, control: r.control, commands: r.commands });
   const ids = [account];
   for (const s of ready) {
     const input = { account: r.account, region: s.region, instanceId: s.id, ip: s.ip, changeAllowed: r.change };
-    const id = await ensureEnrollment(e, { provider: "linux_ssm", name: s.name || s.id, target: `ec2:${s.id}`, environment: r.environment, capabilities: serverCaps(r.control), input, parent: account });
-    await widen(id, e, serverCaps(r.control), input);
+    const id = await ensureEnrollment(e, { provider: "linux_ssm", name: s.name || s.id, target: `ec2:${s.id}`, environment: r.environment, capabilities: serverCaps(r.control, r.commands), input, parent: account });
+    await widen(id, e, serverCaps(r.control, r.commands), input);
     ids.push(id);
   }
   return [...new Set([...childIds(e), ...ids])];
@@ -180,8 +180,8 @@ async function identify(e: Enrollment): Promise<StepResult> {
   if (!e.facts.host) return { state: "done", detail: "The AWS connection was started.", facts: { children: await enrollReport(e, e.facts.report as Report) } };
   const h = e.facts.host as HostAnswer;
   // A server of an account OpsX reaches already goes through AWS, so SSH stays closed.
-  const account = h.ec2 ? await one<{ id: string; control: boolean | null }>("SELECT id, (input->>'control')::boolean AS control FROM enrollments WHERE provider = 'aws_account' AND target = $1 AND state = 'active'", [`aws:${h.ec2.account}`]) : null;
-  const caps = serverCaps(account ? account.control === true : h.control);
+  const account = h.ec2 ? await one<{ id: string; control: boolean | null; commands: boolean | null }>("SELECT id, (input->>'control')::boolean AS control, (input->>'commands')::boolean AS commands FROM enrollments WHERE provider = 'aws_account' AND target = $1 AND state = 'active'", [`aws:${h.ec2.account}`]) : null;
+  const caps = serverCaps(account ? account.control === true : h.control, account ? account.commands === true : h.commands === true);
   const base = { name: h.name, environment: h.environment, capabilities: caps as string[] };
   const input: Record<string, unknown> = account ? { account: h.ec2!.account, region: h.ec2!.region, instanceId: h.ec2!.instance, ip: h.ips[0] } : { host: h };
   const id = account

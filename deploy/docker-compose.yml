@@ -1,7 +1,7 @@
 name: opsx-v2
 
 x-server-env: &server-env
-  OPSX_VERSION: ${OPSX_VERSION:-3.1.0}
+  OPSX_VERSION: ${OPSX_VERSION:-3.2.0}
   OPSX_DB_HOST: db
   OPSX_DB_PORT: 5432
   OPSX_DB_USER: opsx
@@ -38,7 +38,7 @@ services:
 
   migrate:
     build: ../server
-    image: opsx-server:${OPSX_VERSION:-3.1.0}
+    image: opsx-server:${OPSX_VERSION:-3.2.0}
     command: ["node", "dist/migrate.js"]
     environment: *server-env
     depends_on:
@@ -47,7 +47,7 @@ services:
     restart: "no"
 
   api:
-    image: opsx-server:${OPSX_VERSION:-3.1.0}
+    image: opsx-server:${OPSX_VERSION:-3.2.0}
     command: ["node", "dist/main.js"]
     # Lets connectors reach tunnels running on the host (e.g. SSH to a private AWS network).
     extra_hosts:
@@ -67,7 +67,7 @@ services:
     restart: unless-stopped
 
   worker:
-    image: opsx-server:${OPSX_VERSION:-3.1.0}
+    image: opsx-server:${OPSX_VERSION:-3.2.0}
     command: ["node", "dist/worker.js"]
     extra_hosts:
       - "host.docker.internal:host-gateway"
@@ -82,7 +82,7 @@ services:
   # Workflow Studio runner (ADR-0009): its own container, so custom workflows never share the assurance worker's
   # process, queue or limits. Stopping it never affects monitoring.
   workflow-runner:
-    image: opsx-server:${OPSX_VERSION:-3.1.0}
+    image: opsx-server:${OPSX_VERSION:-3.2.0}
     command: ["node", "dist/workflow-runner.js"]
     extra_hosts:
       - "host.docker.internal:host-gateway"
@@ -100,7 +100,7 @@ services:
   # AWS collector (docs/integrations/aws.md): read-only AWS discovery in its own container, with its
   # own CPU / memory limit and concurrency, so AWS never delays Splunk monitoring. Stopping it never affects the worker.
   aws-collector:
-    image: opsx-server:${OPSX_VERSION:-3.1.0}
+    image: opsx-server:${OPSX_VERSION:-3.2.0}
     command: ["node", "dist/aws-collector.js"]
     environment:
       <<: *server-env
@@ -117,7 +117,7 @@ services:
   # Cloud Operations (ADR-0010): the only process that changes infrastructure; idle until an admin adds a change
   # connection and a policy. Monitoring never depends on it.
   operator:
-    image: opsx-server:${OPSX_VERSION:-3.1.0}
+    image: opsx-server:${OPSX_VERSION:-3.2.0}
     command: ["node", "dist/operator.js"]
     environment:
       <<: *server-env
@@ -133,7 +133,7 @@ services:
 
   web:
     build: ../web
-    image: opsx-web:${OPSX_VERSION:-3.1.0}
+    image: opsx-web:${OPSX_VERSION:-3.2.0}
     ports:
       - "${OPSX_BIND:-127.0.0.1}:${OPSX_WEB_PORT:-5180}:8080"
     depends_on:

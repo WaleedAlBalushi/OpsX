@@ -43,7 +43,7 @@ for (const f of docs) {
   for (const m of read(f).replace(/```[\s\S]*?```/g, "").matchAll(/`((?:server|web|deploy|cli|docs|test)\/[\w./-]+\.(?:ts|tsx|css|mjs|sh|py|json|yaml|yml|sql|md))`/g))
     if (!f.startsWith("docs/decisions/") && !f.startsWith("docs/HISTORY") && !fs.existsSync(path.join(ROOT, m[1]))) problems.push(`${f}: \`${m[1]}\` doesn't exist`);
 }
-for (const [s, args] of [["api.mjs", ["--check"]], ["modules.mjs", ["--check"]], ["routes.mjs", ["--check"]], ["diagrams.mjs", ["--check"]], ["coverage.mjs", ["--check"]]]) {
+for (const [s, args] of [["api.mjs", ["--check"]], ["modules.mjs", ["--check"]], ["routes.mjs", ["--check"]], ["audit.mjs", ["--check"]], ["diagrams.mjs", ["--check"]], ["coverage.mjs", ["--check"]]]) {
   const r = spawnSync("node", [path.join(ROOT, "docs/tools", s), ...args], { cwd: ROOT, encoding: "utf8" });
   if (r.status) problems.push(`${s}: ${(r.stderr || r.stdout).trim().split("\n").slice(0, 8).join(" | ")}`);
 }

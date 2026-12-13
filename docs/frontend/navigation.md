@@ -61,7 +61,7 @@ flowchart TB
   evi["evidence"]
   set["setup"]
   srv["environment/server/:rid<br/>Overview, Files, Splunk, Commands…"]
-  spl["environment/splunk/:rid<br/>Overview, Performance, Health,<br/>Control, Diagnostics, Configuration"]
+  spl["environment/splunk/:rid<br/>Overview, Performance,<br/>Control, Diagnostics, Configuration"]
   modes["?mode= sources, matrix, history, volume,<br/>blindspots, delivery, ingestion, baselines"]
   src["/telemetry/source/:customer/:type/:name<br/>one host, index or log type"]
   c --> env & tel & prob & chg & map & evi & set

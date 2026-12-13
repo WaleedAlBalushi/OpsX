@@ -12,7 +12,7 @@ import { useCrumb } from "../crumbs";
 import { capAll, useReportFacts } from "../report/source";
 import { EmptyNote, ErrorBlock, FilterChips, InWorkspace, LinkTabs, LoadingBlock, PageHeader, Section, StatStrip, V3Page, ViewTabs } from "../page";
 import { ActivityPage } from "./Operations";
-import { StatusBadge, StatusIcon, type Tone } from "../status";
+import { agoText, StatusBadge, StatusIcon, toneOf, type Tone } from "../status";
 import { FileExplorer, type Target as ConfigTarget } from "./SplunkConfig";
 import type { CameFrom } from "../AppShell";
 import { InCustomerFrame } from "./Splunk";
@@ -37,6 +37,16 @@ interface ServerRow {
   source: string;
   routes: Array<{ bindingId: string; connectionName: string; kind: string; usable: boolean; why: string }>;
   capability: { available: boolean; why: string };
+  /** Absent from a server older than 3.2. */
+  status?: {
+    power: "running" | "stopped" | "starting" | "stopping" | "terminated" | "unknown";
+    power_why: string;
+    power_at: string | null;
+    reach: "reachable" | "unreachable" | "unknown";
+    reach_why: string;
+    reach_at: string | null;
+    last_ok_at: string | null;
+  };
 }
 interface FileTarget {
   id: string;
@@ -80,9 +90,25 @@ function accessOf(s: ServerRow, f: FileTarget | null) {
     ? { tone: "ok", word: "Available", detail: `via ${execVia.join(" and ") || "its route"}, each command still needs its rule and approval` }
     : s.routes.length
       ? { tone: "warn", word: "Blocked", detail: s.capability.why }
-      : { tone: "unk", word: "Not set up", detail: "No execution route in Settings › Automation access" };
+      : { tone: "unk", word: "Not set up", detail: "Run the Add connection command again and say yes to diagnostic commands" };
   const via = [...new Set([...(f?.configured && f.enabled && f.via ? [VIA[f.via] ?? f.via] : []), ...execVia])];
   return { files, commands, via };
+}
+
+type Answer = { tone: Tone; word: string; detail: string };
+const POWER: Record<string, [Tone, string]> = { running: ["ok", "Running"], stopped: ["info", "Stopped"], starting: ["info", "Starting"], stopping: ["info", "Stopping"], terminated: ["unk", "Terminated"], unknown: ["unk", "Unknown"] };
+const REACH: Record<string, [Tone, string]> = { reachable: ["ok", "Reachable"], unreachable: ["bad", "Unreachable"], unknown: ["unk", "Unknown"] };
+/** Power and connection as two answers: a server that doesn't answer may well be running. */
+function liveOf(s: ServerRow): { power: Answer; reach: Answer } {
+  const v = s.status;
+  if (!v) return { power: { tone: "unk", word: "Unknown", detail: "Not checked yet" }, reach: { tone: "unk", word: "Unknown", detail: "Not checked yet" } };
+  const [pt, pw] = POWER[v.power] ?? POWER.unknown!;
+  const [rt, rw] = REACH[v.reach] ?? REACH.unknown!;
+  const off = v.power === "stopped" || v.power === "terminated";
+  return {
+    power: { tone: pt, word: pw, detail: `${v.power_why}${v.power_at ? ` Read ${agoText(v.power_at)}.` : ""}` },
+    reach: { tone: off ? "unk" : rt, word: rw, detail: `${v.reach_why}${v.reach !== "reachable" && v.last_ok_at ? ` Last answered ${agoText(v.last_ok_at)}.` : v.reach === "reachable" && v.reach_at ? ` Checked ${agoText(v.reach_at)}.` : ""}` },
+  };
 }
 
 // Whose server this is, from the registry: a customer's, or (no customer) internal or shared by its `ownership` tag.
@@ -107,6 +133,8 @@ function ServerCards({ rows, splunkOf, filesOf, showCustomer, title, from }: { r
     if (focus === "nofiles") return a.files.tone !== "ok";
     if (focus === "nocmd") return a.commands.tone !== "ok";
     if (focus === "splunk") return !!splunkOf(s);
+    if (focus === "stopped") return ["stopped", "terminated", "stopping"].includes(s.status?.power ?? "");
+    if (focus === "noreach") return s.status?.reach === "unreachable" && liveOf(s).reach.tone === "bad";
     return true;
   });
   const count = (f: (s: ServerRow) => boolean) => rows.filter(f).length;
@@ -121,6 +149,8 @@ function ServerCards({ rows, splunkOf, filesOf, showCustomer, title, from }: { r
           onChange={setFocus}
           options={[
             { key: "", label: "All", count: rows.length },
+            { key: "stopped", label: "Stopped", count: count((s) => ["stopped", "terminated", "stopping"].includes(s.status?.power ?? "")) },
+            { key: "noreach", label: "Unreachable", count: count((s) => liveOf(s).reach.tone === "bad"), tone: "bad" },
             { key: "splunk", label: "With Splunk", count: count((s) => !!splunkOf(s)) },
             { key: "nofiles", label: "Files not readable", count: count((s) => accessOf(s, filesOf(s)).files.tone !== "ok"), tone: "unk" },
             { key: "nocmd", label: "No command route", count: count((s) => accessOf(s, filesOf(s)).commands.tone !== "ok"), tone: "unk" },
@@ -141,6 +171,8 @@ function ServerCards({ rows, splunkOf, filesOf, showCustomer, title, from }: { r
               <TableRow>
                 <TableHead className="pl-4">Server</TableHead>
                 {showCustomer && <TableHead>Owner</TableHead>}
+                <TableHead>Power</TableHead>
+                <TableHead>Connection</TableHead>
                 <TableHead>Splunk</TableHead>
                 <TableHead>Files</TableHead>
                 <TableHead>Commands</TableHead>
@@ -150,10 +182,13 @@ function ServerCards({ rows, splunkOf, filesOf, showCustomer, title, from }: { r
             <TableBody>
               {shown.map((s) => {
                 const a = accessOf(s, filesOf(s));
+                const l = liveOf(s);
                 return (
                   <TableRow key={s.id}>
                     <TableCell className="max-w-64 pl-4"><Link to={linkFor(s)} state={state} className="block truncate font-mono text-sm text-foreground hover:underline" title={s.name}>{s.name}</Link><span className="text-xs text-muted-foreground">{s.os === "linux" ? "Linux" : "Windows"}{s.environment ? ` · ${s.environment}` : ""}</span></TableCell>
                     {showCustomer && <TableCell className="text-sm">{s.customer_name ?? <span className="text-muted-foreground">{ownerOf(s)}</span>}</TableCell>}
+                    <TableCell title={l.power.detail}><StatusBadge tone={l.power.tone} label={l.power.word} /></TableCell>
+                    <TableCell title={l.reach.detail}><StatusBadge tone={l.reach.tone} label={l.reach.word} /></TableCell>
                     <TableCell className="max-w-48 truncate text-sm">{splunkOf(s)?.name ?? <span className="text-muted-foreground">—</span>}</TableCell>
                     <TableCell><StatusBadge tone={a.files.tone} label={a.files.word} /></TableCell>
                     <TableCell title={a.commands.detail}><StatusBadge tone={a.commands.tone} label={a.commands.word} /></TableCell>
@@ -169,12 +204,20 @@ function ServerCards({ rows, splunkOf, filesOf, showCustomer, title, from }: { r
           {shown.map((s) => {
             const sp = splunkOf(s);
             const a = accessOf(s, filesOf(s));
-            const line = (label: string, x: { tone: Tone; word: string; detail: string }) => (
+            const l = liveOf(s);
+            // A thing that isn't set up is one quiet line here; its page says what to do. What is known keeps its evidence.
+            const line = (label: string, x: { tone: Tone; word: string; detail: string }, always = false) => (
               <div className="grid grid-cols-[84px_minmax(0,1fr)] items-start gap-2">
                 <dt className="pt-0.5 text-xs text-muted-foreground">{label}</dt>
                 <dd className="min-w-0">
-                  <span className="flex items-center gap-1.5 text-sm"><StatusIcon tone={x.tone} />{x.word}</span>
-                  <span className="block truncate text-xs text-muted-foreground" title={x.detail}>{x.detail}</span>
+                  {x.tone === "unk" && !always ? (
+                    <span className="text-sm text-muted-foreground" title={x.detail}>{x.word}</span>
+                  ) : (
+                    <>
+                      <span className="flex items-center gap-1.5 text-sm"><StatusIcon tone={x.tone} />{x.word}</span>
+                      <span className="line-clamp-2 text-xs text-muted-foreground">{x.detail}</span>
+                    </>
+                  )}
                 </dd>
               </div>
             );
@@ -192,6 +235,8 @@ function ServerCards({ rows, splunkOf, filesOf, showCustomer, title, from }: { r
                     </span>
                   </div>
                   <dl className="flex flex-col gap-2">
+                    {line("Power", l.power, true)}
+                    {line("Connection", l.reach, true)}
                     {line("Splunk", sp ? { tone: "ok", word: sp.name, detail: s.splunk_host ? `host ${s.splunk_host}` : "Splunk on this server" } : { tone: "unk", word: "None linked", detail: "No Splunk environment on this server" })}
                     {line("Files", a.files)}
                     {line("Commands", a.commands)}
@@ -219,6 +264,8 @@ export function ServersPage() {
   const list = (servers.data ?? []).filter((s) => inScope(s.customer_id));
   const noFiles = list.filter((s) => accessOf(s, filesOf(s)).files.tone !== "ok").length;
   const noCmd = list.filter((s) => accessOf(s, filesOf(s)).commands.tone !== "ok").length;
+  const power = (w: string) => list.filter((s) => (s.status?.power ?? "unknown") === w).length;
+  const lost = list.filter((s) => liveOf(s).reach.tone === "bad").length;
   return (
     <V3Page>
       <PageHeader
@@ -238,8 +285,8 @@ export function ServersPage() {
         <>
           <StatStrip
             items={[
-              { label: "Customers served", value: new Set(list.filter((s) => s.customer_id).map((s) => s.customer_id)).size, note: `${list.filter((s) => s.customer_id).length} servers of their own` },
-              { label: "Shared and internal", value: list.filter((s) => !s.customer_id).length, note: "never counted as one customer's" },
+              { label: "Running", value: `${power("running")} of ${list.length}`, note: [power("stopped") && `${power("stopped")} stopped`, power("unknown") && `${power("unknown")} unknown`].filter(Boolean).join(" · ") || "every one of them" },
+              { label: "Unreachable", value: lost, tone: lost ? "bad" : "ok", note: "don't answer OpsX; not the same as stopped" },
               { label: "Files not readable", value: noFiles, tone: noFiles ? "unk" : "ok", note: "no reader, or not for your role" },
               { label: "No command route", value: noCmd, tone: noCmd ? "unk" : "ok", note: "a separate set-up from reading files" },
             ]}
@@ -401,6 +448,10 @@ export function ServerWorkspace({ id, view, hrefFor, inCustomer }: { id: string;
 }
 function ServerOverview({ s, splunk, fileT, ec2 }: { s: ServerRow; splunk: CfgTarget | null; fileT: FileTarget | null; ec2: AwsRow | null }) {
   const from = { label: s.name, to: `/servers/${s.id}` };
+  const live = liveOf(s);
+  const a = accessOf(s, fileT);
+  const health = useLoad(() => (splunk ? api.get<{ environments: Array<{ id: string; reachable: boolean; health: string | null; lastRead: string | null; healthNote?: string | null }> }>("/console/overview").catch(() => null) : Promise.resolve(null)), [splunk?.id]);
+  const env = splunk ? (health.data?.environments.find((e) => e.id === splunk.id) ?? null) : null;
   const facts: Array<[string, ReactNode]> = [
     ["Owner", s.customer_id ? <Link to={`/customers/${s.customer_id}/environment`} className="text-primary hover:underline">{s.customer_name}</Link> : ownerOf(s) === "Shared" ? "Shared (several customers)" : ownerOf(s)],
     ["Environment", s.environment || "—"],
@@ -411,6 +462,23 @@ function ServerOverview({ s, splunk, fileT, ec2 }: { s: ServerRow; splunk: CfgTa
   ];
   return (
     <div className="grid gap-[22px] xl:grid-cols-12">
+      {/* Status first: five separate answers, each with its evidence. One of them never stands in for another. */}
+      <Section className="xl:col-span-12" title="Status now" description={s.status?.last_ok_at ? `OpsX last reached it ${agoText(s.status.last_ok_at)}. Checked every 5 minutes.` : "OpsX hasn't reached it yet. Checked every 5 minutes."}>
+        <dl className="grid gap-x-6 gap-y-4 sm:grid-cols-2 xl:grid-cols-5">
+          {([
+            ["Power", live.power],
+            ["Connection", live.reach],
+            ["Applications", !splunk ? { tone: "unk", word: "None linked", detail: "No Splunk environment on this server" } : !env ? { tone: "unk", word: "Unknown", detail: health.data || health.error ? "Its Splunk wasn't read yet" : "Reading…" } : { tone: env.reachable ? toneOf(env.health) : "unk", word: env.reachable ? `Splunk ${env.health ?? "unknown"}` : "Splunk unknown", detail: `${splunk.name}${env.lastRead ? `, read ${agoText(env.lastRead)}` : ""}` }],
+            ["Files", a.files],
+            ["Commands", a.commands],
+          ] as Array<[string, Answer]>).map(([k, x]) => (
+            <div key={k} className="min-w-0 space-y-1">
+              <dt className="text-xs text-muted-foreground">{k}</dt>
+              <dd className="space-y-1"><StatusBadge tone={x.tone} label={x.word} /><span className="block text-xs text-muted-foreground">{x.detail}</span></dd>
+            </div>
+          ))}
+        </dl>
+      </Section>
       {/* what runs on this server, each opening its own workspace. */}
       <Section className="xl:col-span-12" title="Applications on this server" description="Each application has its own workspace; this server's page keeps the machine: files, logs, activity and access." flush>
         <ul className="divide-y border-t">
@@ -446,19 +514,7 @@ function ServerOverview({ s, splunk, fileT, ec2 }: { s: ServerRow; splunk: CfgTa
       </Section>
       <Section className="xl:col-span-5" title="How OpsX reaches it" description="Reading files and running commands are separate set-ups. Reaching a server allows nothing by itself: each action has its own rule and approvals.">
         <div className="space-y-3 text-sm">
-          {(() => {
-            const a = accessOf(s, fileT);
-            return (
-              <dl className="grid grid-cols-[96px_minmax(0,1fr)] gap-x-3 gap-y-2">
-                <dt className="text-muted-foreground">Files</dt>
-                <dd className="flex flex-wrap items-center gap-2"><StatusBadge tone={a.files.tone} label={a.files.word} /><span className="text-muted-foreground">{a.files.detail}</span></dd>
-                <dt className="text-muted-foreground">Commands</dt>
-                <dd className="flex flex-wrap items-center gap-2"><StatusBadge tone={a.commands.tone} label={a.commands.word} /><span className="text-muted-foreground">{a.commands.detail}</span></dd>
-                <dt className="text-muted-foreground">Connected via</dt>
-                <dd>{a.via.join(", ") || <span className="text-muted-foreground">nothing set up</span>}</dd>
-              </dl>
-            );
-          })()}
+          <p>{a.via.length ? `Connected via ${a.via.join(" and ")}.` : "No way in is set up yet."}</p>
           {s.routes.length > 0 && (
             <ul className="divide-y rounded-lg border bg-card">
               {s.routes.map((r) => (
@@ -492,7 +548,8 @@ function SetupSteps({ s, splunk, fileT, ec2 }: { s: ServerRow; splunk: CfgTarget
   type Step = { title: string; state: "done" | "todo" | "optional" | "unknown"; note: string; to?: string; owner?: boolean };
   const steps: Step[] = [
     { title: "Registered in OpsX", state: "done", note: `${s.customer_name ?? "Shared"} · ${s.environment || "no environment set"}` },
-    { title: "OpsX can reach it", state: s.capability.available ? "done" : "todo", note: s.capability.why, to: "/workflows/servers" },
+    { title: "OpsX can reach it", state: s.status?.reach === "reachable" || s.status?.last_ok_at ? "done" : "todo", note: s.status ? liveOf(s).reach.detail : "Not checked yet", to: "/connections" },
+    { title: "Diagnostic commands", state: s.capability.available ? "done" : "optional", note: s.capability.available ? `${s.capability.why} Each command also needs an approved rule.` : s.routes.length ? s.capability.why : "Read-only commands from a fixed list on the server. Click Add connection, run the command again and say yes to diagnostic commands: OpsX sets up and checks the rest.", to: s.routes.length ? "/workflows/servers" : "/connections" },
     s.aws_instance_id
       ? { title: "Matched to its EC2 instance", state: ec2 ? "done" : "todo", note: ec2 ? s.aws_instance_id : "The instance isn't in OpsX's AWS inventory: connect its AWS account (the read-only role is created in AWS by the owner).", to: "/aws/accounts", owner: !ec2 }
       : { title: "Matched to an EC2 instance", state: "optional", note: "Only for servers on AWS: set the instance id where the server is registered.", to: "/workflows/servers" },

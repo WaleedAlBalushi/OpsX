@@ -20,16 +20,16 @@ flowchart TB
     wrep["Reports<br/>from any page"]
   end
 
-  subgraph api["3 · API · NestJS, 431 routes under /api"]
+  subgraph api["3 · API · NestJS, 433 routes under /api"]
     guard["Guard<br/>session, role, customer scope,<br/>CSRF header"]
     ctrl["Controllers<br/>validation, plain errors"]
-    recorder["Change recorder<br/>audits every write"]
+    recorder["Change recorder<br/>audits every write, also<br/>failed and refused ones"]
     clean["Report cleaning<br/>and signing, Ed25519"]
   end
 
   subgraph core["4 · Background processes"]
     subgraph worker["worker · decides"]
-      disc["Discovery<br/>facts, proposals"]
+      disc["Discovery<br/>facts, proposals,<br/>server status"]
       checks["Checks<br/>condition + evidence"]
       corr["Situations<br/>probable cause"]
       play["Automatic<br/>investigations"]
@@ -46,7 +46,7 @@ flowchart TB
     end
     subgraph operator["operator · changes"]
       ops["Operations<br/>recheck, execute once, read back"]
-      onb["Add connection<br/>steps, verification"]
+      onb["Add connection<br/>access, commands,<br/>AWS management"]
     end
   end
 
@@ -55,7 +55,7 @@ flowchart TB
     prob[("Problems, situations,<br/>evidence")]
     inv[("Servers, AWS resources,<br/>topology")]
     opsdb[("Operations, approvals,<br/>policies, workflows")]
-    log[("Audit log,<br/>activity log")]
+    log[("Audit log, activity log,<br/>every configuration change<br/>by database trigger")]
     rep[("Reports, proofs")]
     recdb[("Backup index,<br/>schedules, public keys")]
     sec[("Sealed secrets")]

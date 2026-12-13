@@ -58,6 +58,16 @@ if arg("--stack-name") == "OpsX-Backup-Storage":
     if op == "cloudformation delete-stack":
         W.pop("bstack", None)
         out({})
+# The management roles (OpsX-Manage-<tag>): their own stack.
+if (arg("--stack-name") or "").startswith("OpsX-Manage-"):
+    if op == "cloudformation describe-stacks":
+        fail("ValidationError: does not exist") if "mstack" not in W else out({"Stacks": [{"StackStatus": "UPDATE_COMPLETE", "Parameters": [dict(zip(("ParameterKey", "ParameterValue"), p.split("=", 1))) for p in W["mstack"]]}]})
+    if op == "cloudformation get-template":
+        out({"TemplateBody": json.loads(W["mtemplate"])})
+    if op == "cloudformation deploy":
+        W["mstack"] = arg("--parameter-overrides", True)
+        W["mtemplate"] = pathlib.Path(arg("--template-file")).read_text()
+        out({})
 bucket = arg("--bucket")
 if op == "s3api list-buckets":
     out({"Buckets": [{"Name": n} for n in W.get("buckets", {})]})

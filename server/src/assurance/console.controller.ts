@@ -1,3 +1,5 @@
+import { itemConnectionId } from "./discovery";
+import { gapsOf, volumeFacts, volumeSeries } from "./volume-hours";
 import { Controller, Get, Query } from "@nestjs/common";
 import { query } from "../db";
 import { uuid } from "../validate";
@@ -360,16 +362,31 @@ export class ConsoleController {
           [items.map((i) => i.id), hours],
         )
       : [];
+    // Volume: every hour of the window from the stored counts; a check's own results only hold the hour before each run.
+    const now = new Date();
+    const where = new Map<string, string>();
+    for (const i of items) {
+      const id = await itemConnectionId(i.customer_id, i.kind, i.subject);
+      if (id) where.set(i.id, id);
+    }
+    const mine = items.filter((i) => where.has(i.id));
+    const facts = mine.length ? await volumeFacts(mine.map((i) => ({ id: i.id, connection: where.get(i.id)!, index: i.subject })), hours) : new Map<string, never>();
     return {
       hours,
-      items: items.map((i) => ({
-        ...i,
-        stale:
-          !i.evaluated_at ||
-          Date.now() - new Date(i.evaluated_at).getTime() >
-            STALE_MINUTES * 60_000,
-        history: history.filter((h) => h.baseline_item_id === i.id),
-      })),
+      items: items.map((i) => {
+        const f = facts.get(i.id);
+        const series = f ? volumeSeries(f, hours, now) : [];
+        const own = history.filter((h) => h.baseline_item_id === i.id);
+        // Quality is measured at the moment of the check and can't be filled in later: its missing hours say why.
+        const checked = new Set(own.map((h) => new Date(h.at).getTime()));
+        const gaps = i.kind === "telemetry_volume" ? series : series.map((p) => ({ why: checked.has(new Date(p.at).getTime()) ? null : f && f.workerSince !== null && new Date(p.at).getTime() >= f.workerSince && !f.worker.has(new Date(p.at).getTime()) ? "OpsX wasn't running" : "Not measured" }));
+        return {
+          ...i,
+          stale: !i.evaluated_at || Date.now() - new Date(i.evaluated_at).getTime() > STALE_MINUTES * 60_000,
+          history: i.kind === "telemetry_volume" ? series.map((p) => ({ at: p.at, condition: "", detail: p.count === null ? null : { count: p.count, normal: p.normal ?? undefined }, why: p.why, backfilled: p.backfilled })) : own,
+          gaps: gapsOf(gaps),
+        };
+      }),
     };
   }
 }

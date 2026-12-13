@@ -8,6 +8,7 @@ import { execDoctor } from "../execution/run";
 import { seal } from "../security/secretbox";
 import { summarize } from "../setup/doctor";
 import { externalId, roleNames, SERVER_DOCS, serverCaps } from "./aws-kit";
+import { enableManagement } from "../operations/manage";
 import type { StepResult } from "./state";
 import type { Enrollment, OnboardingAdapter, StepSpec } from "./types";
 
@@ -155,7 +156,7 @@ async function verifyServers(e: Enrollment): Promise<StepResult> {
   if (!regions.length) return { state: "unavailable", detail: "No server was chosen in this account." };
   let n = 0;
   for (const region of regions)
-    for (const cap of serverCaps(e.input.control === true)) {
+    for (const cap of serverCaps(e.input.control === true, e.input.commands === true)) {
       const conn = await ensureChannel(e, accountOf(e), region, SERVER_DOCS[cap].channel);
       const checks = await execDoctor(conn);
       await query("UPDATE connections SET status = $2, last_test_at = NOW(), last_test_result = $3, updated_at = NOW() WHERE id = $1", [conn, summarize(checks), JSON.stringify(checks)]);
@@ -164,6 +165,14 @@ async function verifyServers(e: Enrollment): Promise<StepResult> {
       n++;
     }
   return { state: "done", detail: `${n} channel${n === 1 ? "" : "s"} ready.` };
+}
+
+/** The management roles the administrator agreed to in the script. Until one answers, the account stays read-only. */
+async function verifyManage(e: Enrollment): Promise<StepResult> {
+  const a = await accountRow(accountOf(e));
+  if (!a) return { state: "retry", detail: "The account's connection is missing." };
+  const r = await enableManagement(a.id, e.created_by);
+  return r.ready.length ? { state: "done", detail: r.detail } : { state: "retry", detail: r.detail.slice(0, 400) };
 }
 
 async function monitor(e: Enrollment): Promise<StepResult> {
@@ -183,6 +192,7 @@ export const awsAccount: OnboardingAdapter = {
     { id: "inventory", label: "Inventory and security", what: "Read-only: resources, network, IAM and security settings, health, changes.", sensitive: false, default: true },
     { id: "cost", label: "Cost", what: "Read-only: Cost Explorer and budgets. AWS charges per Cost Explorer request; OpsX stays under 20 a day.", sensitive: false, default: false },
     { id: "servers", label: "Server access", what: "OpsX's own agents on servers the AWS administrator chose.", sensitive: false, default: true },
+    { id: "manage", label: "Management", what: "Start, stop and reboot instances, tags and snapshots. Each one needs approval.", sensitive: true, default: false },
   ],
   steps: (e) => {
     const has = (c: string) => e.capabilities.includes(c);
@@ -194,6 +204,7 @@ export const awsAccount: OnboardingAdapter = {
     ];
     if (has("cost")) s.push({ key: "verify:cost", stage: "verify", title: "Check cost reads", run: verifyCost });
     if (has("servers")) s.push({ key: "verify:servers", stage: "verify", title: "Check the server channels", run: verifyServers });
+    if (has("manage")) s.push({ key: "verify:manage", stage: "verify", title: "Check the management role", run: verifyManage });
     s.push({ key: "monitor:read", stage: "monitor", title: "Start reading the account", run: monitor });
     return s;
   },

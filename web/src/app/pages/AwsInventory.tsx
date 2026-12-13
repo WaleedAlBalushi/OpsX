@@ -48,20 +48,36 @@ export function Inventory({ accounts, initialCategory }: { accounts: AccountLite
   const inv = useLoad(
     () =>
       api.get<Inv>(
-        `/aws/inventory?${new URLSearchParams({ ...(account ? { accountId: account } : {}), ...(category ? { category } : {}), ...(query ? { q: query } : {}), ...(gone ? { gone: "1" } : {}) })}`,
+        `/aws/inventory?${new URLSearchParams(Object.entries({ accountId: account, category, type, region, q: query, gone: gone ? "1" : "" }).filter(([, v]) => v))}`,
       ),
-    [account, category, query, gone],
+    [account, category, type, region, query, gone],
   );
-  const rows = inv.data?.rows ?? [];
-  // Category counts from the facets (all categories, whatever is selected), so a chip shows what it would list.
-  const byCat = useMemo(() => {
-    const m = new Map<string, number>();
-    for (const f of inv.data?.facets ?? []) m.set(f.category, (m.get(f.category) ?? 0) + f.n);
+  const shown = inv.data?.rows ?? [];
+  // Counts share one scope (account, search, deleted): a category's count is what choosing it lists, All is their sum, and
+  // a type or Region offers only what the other choices leave. The server counts every category whatever is chosen.
+  const counted = useMemo(() => {
+    const facets = inv.data?.facets ?? [];
+    const sum = (key: "category" | "type" | "region", keep: (f: Inv["facets"][number]) => boolean) => {
+      const m = new Map<string, number>();
+      for (const f of facets) if (keep(f)) m.set(f[key], (m.get(f[key]) ?? 0) + f.n);
+      return m;
+    };
+    const inCat = (f: Inv["facets"][number]) => !category || f.category === category;
+    const inRegion = (f: Inv["facets"][number]) => !region || f.region === region;
+    return { cats: sum("category", inRegion), types: sum("type", (f) => inCat(f) && inRegion(f)), regions: sum("region", (f) => inCat(f) && (!type || f.type === type)) };
+  }, [inv.data, category, type, region]);
+  // A service OpsX couldn't read isn't "none": its category says so instead of showing a bare zero.
+  const unread = useMemo(() => {
+    const m = new Map<string, Gap[]>();
+    for (const g of inv.data?.gaps ?? []) m.set(g.category ?? "other", [...(m.get(g.category ?? "other") ?? []), g]);
     return m;
   }, [inv.data]);
-  const types = useMemo(() => [...new Set(rows.map((r) => r.type))].sort(), [rows]);
-  const regions = useMemo(() => [...new Set(rows.map((r) => r.region))].sort(), [rows]);
-  const shown = rows.filter((r) => (!type || r.type === type) && (!region || r.region === region));
+  const gaps = category ? (unread.get(category) ?? []) : (inv.data?.gaps ?? []);
+  const pickCategory = (c: string) => {
+    setCategory(c);
+    if (c && type && !(inv.data?.facets ?? []).some((f) => f.type === type && f.category === c)) setType("");
+  };
+  const byName = (a: [string, number], b: [string, number]) => a[0].localeCompare(b[0]);
   const table = useTable(
     shown,
     (r, k) => (k === "name" ? nameOf(r).toLowerCase() : k === "type" ? typeOf(r) : k === "region" ? r.region : k === "account" ? r.account : r.observed_at),
@@ -74,7 +90,9 @@ export function Inventory({ accounts, initialCategory }: { accounts: AccountLite
         Connect an account. OpsX lists only what it read.
       </EmptyNote>
     );
-  const total = [...byCat.values()].reduce((a, n) => a + n, 0);
+  const total = [...counted.cats.values()].reduce((a, n) => a + n, 0);
+  // What the rows could be at most: the server sends the first 1,000 of them.
+  const matching = type ? (counted.types.get(type) ?? 0) : category ? (counted.cats.get(category) ?? 0) : total;
   const select = "h-8 rounded-md border bg-transparent px-2 text-sm";
   return (
     <div className="flex flex-col gap-4">
@@ -82,11 +100,15 @@ export function Inventory({ accounts, initialCategory }: { accounts: AccountLite
         <FilterChips
           label="Category"
           value={category}
-          onChange={setCategory}
-          options={[{ key: "", label: "All", count: total }, ...CATS.filter((c) => byCat.get(c.key) || c.key === category).map((c) => ({ key: c.key, label: c.label, count: byCat.get(c.key) ?? 0 }))]}
+          onChange={pickCategory}
+          options={[{ key: "", label: "All", count: total }, ...CATS.map((c) => {
+            const n = counted.cats.get(c.key) ?? 0;
+            const missing = unread.get(c.key)?.length ?? 0;
+            return { key: c.key, label: c.label, count: n, ...(missing ? { note: n ? "partly read" : "not read", title: `${missing} read${missing === 1 ? "" : "s"} of this category didn't complete, so there may be more than ${n}.` } : {}) };
+          })]}
         />
       )}
-      {inv.data && !category && !query && !gone && (() => {
+      {inv.data && !category && !query && !gone && !region && !type && (() => {
         // The account's total (header, Accounts) counts everything AWS listed; this list counts what OpsX models.
         const inScope = accounts.filter((a) => !account || a.id === account).reduce((m, a) => m + (a.resources ?? 0), 0);
         const other = inScope - total;
@@ -94,9 +116,9 @@ export function Inventory({ accounts, initialCategory }: { accounts: AccountLite
           <p className="text-sm text-muted-foreground"><Explain>{`${total} resources OpsX models are listed here. The account total of ${inScope} also counts ${other} that AWS lists but OpsX doesn't model yet (no health, links or actions for them).`}</Explain></p>
         ) : null;
       })()}
-      {inv.data && inv.data.gaps.length > 0 && (
+      {inv.data && gaps.length > 0 && (
         <div className="legacy">
-          <ReadGaps gaps={inv.data.gaps} what={category ? `The ${CATS.find((x) => x.key === category)?.label.toLowerCase() ?? category} list` : "The list"} />
+          <ReadGaps gaps={gaps} what={category ? `The ${CATS.find((x) => x.key === category)?.label.toLowerCase() ?? category} list` : "The list"} />
         </div>
       )}
       <ErrorBlock error={inv.error} what="the AWS inventory" />
@@ -105,7 +127,7 @@ export function Inventory({ accounts, initialCategory }: { accounts: AccountLite
       ) : inv.data ? (
         <Section
           title="Resources"
-          description={`${shown.length} of ${rows.length}${rows.length >= inv.data.limit ? ` (first ${inv.data.limit}: narrow with a category or search)` : ""} · select a row for its Resource 360°`}
+          description={`${matching.toLocaleString("en-US")} ${matching === 1 ? "resource matches" : "resources match"}${shown.length < matching ? ` · the first ${shown.length.toLocaleString("en-US")} are listed: narrow with a category, type, Region or search` : ""} · select a row for its Resource 360°`}
           flush
         >
           <form
@@ -125,11 +147,13 @@ export function Inventory({ accounts, initialCategory }: { accounts: AccountLite
             )}
             <select aria-label="Type" value={type} onChange={(e) => setType(e.target.value)} className={select}>
               <option value="">Any type</option>
-              {types.map((t) => <option key={t} value={t}>{typeLabel(t)}</option>)}
+              {[...counted.types].sort(byName).map(([t, n]) => <option key={t} value={t}>{typeLabel(t)} ({n})</option>)}
+              {type && !counted.types.has(type) && <option value={type}>{typeLabel(type)} (0)</option>}
             </select>
             <select aria-label="Region" value={region} onChange={(e) => setRegion(e.target.value)} className={select}>
               <option value="">Any Region</option>
-              {regions.map((r) => <option key={r} value={r}>{r}</option>)}
+              {[...counted.regions].sort(byName).map(([r, n]) => <option key={r} value={r}>{r} ({n})</option>)}
+              {region && !counted.regions.has(region) && <option value={region}>{region} (0)</option>}
             </select>
             <label className="flex items-center gap-1.5 text-sm text-muted-foreground">
               <input type="checkbox" checked={gone} onChange={(e) => setGone(e.target.checked)} /> include deleted

@@ -2,7 +2,7 @@
  "openapi": "3.1.0",
  "info": {
   "title": "OpsX API",
-  "version": "3.1.0",
+  "version": "3.2.0",
   "description": "Generated from the controllers by docs/tools/api.mjs. Request bodies list the fields a handler reads; response schemas are what the TypeScript compiler infers."
  },
  "servers": [
@@ -712,7 +712,7 @@
      "soc_lead",
      "admin"
     ],
-    "x-customer-scope": "not-declared",
+    "x-customer-scope": "filtered",
     "parameters": [
      {
       "name": "before",
@@ -786,7 +786,7 @@
      "soc_lead",
      "admin"
     ],
-    "x-customer-scope": "not-declared",
+    "x-customer-scope": "filtered",
     "parameters": [
      {
       "name": "id",
@@ -881,7 +881,7 @@
      "soc_lead",
      "admin"
     ],
-    "x-customer-scope": "not-declared",
+    "x-customer-scope": "filtered",
     "parameters": [
      {
       "name": "format",
@@ -921,7 +921,7 @@
      "soc_lead",
      "admin"
     ],
-    "x-customer-scope": "not-declared",
+    "x-customer-scope": "filtered",
     "parameters": [],
     "responses": {
      "200": {
@@ -990,7 +990,7 @@
      "soc_lead",
      "admin"
     ],
-    "x-customer-scope": "not-declared",
+    "x-customer-scope": "filtered",
     "parameters": [],
     "responses": {
      "200": {
@@ -6779,6 +6779,12 @@
               "type": "boolean"
              },
              "history": {
+              "type": "array",
+              "items": {
+               "type": "object"
+              }
+             },
+             "gaps": {
               "type": "array",
               "items": {
                "type": "object"
@@ -12640,6 +12646,26 @@
                "unknown",
                "healthy"
               ]
+             }
+            }
+           },
+           "why": {
+            "type": [
+             "object",
+             "null"
+            ],
+            "properties": {
+             "total": {
+              "type": "number"
+             },
+             "checks": {
+              "type": "number"
+             },
+             "reasons": {
+              "type": "array",
+              "items": {
+               "type": "object"
+              }
              }
             }
            },
@@ -22827,6 +22853,20 @@
              "title": {
               "type": "string"
              },
+             "category": {
+              "type": "string",
+              "enum": [
+               "security",
+               "network",
+               "other",
+               "monitoring",
+               "compute",
+               "storage",
+               "database",
+               "identity",
+               "cost"
+              ]
+             },
              "account": {
               "type": "string"
              },
@@ -28232,6 +28272,54 @@
              }
             }
            },
+           "status": {
+            "type": "object",
+            "properties": {
+             "power": {
+              "type": "string",
+              "enum": [
+               "unknown",
+               "running",
+               "stopped",
+               "starting",
+               "stopping",
+               "terminated"
+              ]
+             },
+             "power_why": {
+              "type": "string"
+             },
+             "power_at": {
+              "type": [
+               "string",
+               "null"
+              ]
+             },
+             "reach": {
+              "type": "string",
+              "enum": [
+               "unknown",
+               "unreachable",
+               "reachable"
+              ]
+             },
+             "reach_why": {
+              "type": "string"
+             },
+             "reach_at": {
+              "type": [
+               "string",
+               "null"
+              ]
+             },
+             "last_ok_at": {
+              "type": [
+               "string",
+               "null"
+              ]
+             }
+            }
+           },
            "id": {
             "type": "string"
            },
@@ -28563,6 +28651,54 @@
             },
             "why": {
              "type": "string"
+            }
+           }
+          },
+          "status": {
+           "type": "object",
+           "properties": {
+            "power": {
+             "type": "string",
+             "enum": [
+              "unknown",
+              "running",
+              "stopped",
+              "starting",
+              "stopping",
+              "terminated"
+             ]
+            },
+            "power_why": {
+             "type": "string"
+            },
+            "power_at": {
+             "type": [
+              "string",
+              "null"
+             ]
+            },
+            "reach": {
+             "type": "string",
+             "enum": [
+              "unknown",
+              "unreachable",
+              "reachable"
+             ]
+            },
+            "reach_why": {
+             "type": "string"
+            },
+            "reach_at": {
+             "type": [
+              "string",
+              "null"
+             ]
+            },
+            "last_ok_at": {
+             "type": [
+              "string",
+              "null"
+             ]
             }
            }
           },
@@ -32198,7 +32334,12 @@
          "type": "object",
          "properties": {
           "status": {
-           "type": "string"
+           "type": "string",
+           "enum": [
+            "ok",
+            "partial",
+            "fail"
+           ]
           },
           "checks": {
            "type": "array",
@@ -32249,7 +32390,7 @@
      "Operations"
     ],
     "summary": "The IAM policies to create a change role with: generated from the catalog, limited to the account's Regions.",
-    "description": "The IAM policies to create a change role with: generated from the catalog, limited to the account's Regions.",
+    "description": "The IAM policies to create a change role with: generated from the catalog, limited to the account's Regions. The principal is the role AWS itself says OpsX runs as; without one there is no policy to show (a guess would be refused).",
     "x-roles": [
      "admin"
     ],
@@ -32434,6 +32575,222 @@
            }
           },
           "note": {
+           "type": "string"
+          }
+         }
+        }
+       }
+      }
+     },
+     "400": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "401": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "403": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "404": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "409": {
+      "$ref": "#/components/responses/Problem"
+     }
+    }
+   }
+  },
+  "/api/aws/operations/manage/{accountRef}": {
+   "get": {
+    "operationId": "Operations_manage",
+    "tags": [
+     "Operations"
+    ],
+    "summary": "Management of an account OpsX reads: the one command that creates its roles there, and what works already.",
+    "description": "Management of an account OpsX reads: the one command that creates its roles there, and what works already.",
+    "x-roles": [
+     "admin"
+    ],
+    "x-customer-scope": "not-declared",
+    "parameters": [
+     {
+      "name": "accountRef",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "modify",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "account": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "regions": {
+           "type": "array",
+           "items": {
+            "type": "string"
+           }
+          },
+          "tiers": {
+           "type": "array",
+           "items": {
+            "type": "object",
+            "properties": {
+             "tier": {
+              "type": "string",
+              "enum": [
+               "routine",
+               "modify",
+               "build"
+              ]
+             },
+             "enabled": {
+              "type": "boolean"
+             },
+             "doctor": {},
+             "doctor_at": {
+              "type": [
+               "string",
+               "null"
+              ]
+             }
+            }
+           }
+          },
+          "blocked": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "command": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "other_account": {
+           "type": [
+            "object",
+            "null"
+           ],
+           "properties": {
+            "account": {
+             "type": "string"
+            },
+            "role": {
+             "type": "string"
+            },
+            "resource": {
+             "type": "string"
+            }
+           }
+          },
+          "actions": {
+           "type": "array",
+           "items": {
+            "type": "object",
+            "properties": {
+             "id": {
+              "type": "string"
+             },
+             "title": {
+              "type": "string"
+             },
+             "tier": {
+              "type": "string",
+              "enum": [
+               "routine",
+               "modify",
+               "build"
+              ]
+             }
+            }
+           }
+          }
+         }
+        }
+       }
+      }
+     },
+     "400": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "401": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "403": {
+      "$ref": "#/components/responses/Problem"
+     },
+     "404": {
+      "$ref": "#/components/responses/Problem"
+     }
+    }
+   }
+  },
+  "/api/aws/operations/manage/{accountRef}/check": {
+   "post": {
+    "operationId": "Operations_manageCheck",
+    "tags": [
+     "Operations"
+    ],
+    "summary": "Look for the roles the command made and put them to use: checks with DryRun, registers, lets changes be requested.",
+    "description": "Look for the roles the command made and put them to use: checks with DryRun, registers, lets changes be requested.",
+    "x-roles": [
+     "admin"
+    ],
+    "x-customer-scope": "not-declared",
+    "parameters": [
+     {
+      "name": "accountRef",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "$ref": "#/components/parameters/RequestHeader"
+     }
+    ],
+    "responses": {
+     "201": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "ready": {
+           "type": "array",
+           "items": {
+            "type": "string",
+            "enum": [
+             "routine",
+             "modify"
+            ]
+           }
+          },
+          "detail": {
            "type": "string"
           }
          }

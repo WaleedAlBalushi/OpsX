@@ -75,15 +75,22 @@ interface Latest {
   customer_id: string;
   kind: string;
   condition: Condition;
+  subject: string;
+  explanation: string | null;
+  evaluated_at: Date | null;
+  issue_id: string | null;
+  since: Date | null;
 }
 
 async function latestResults(): Promise<Latest[]> {
   return query<Latest>(
     `SELECT b.id AS item_id, b.customer_id, b.kind,
        CASE WHEN r.evaluated_at IS NULL OR r.evaluated_at < NOW() - make_interval(mins => $1) THEN 'unknown'
-            ELSE r.condition::text END AS condition
+            ELSE r.condition::text END AS condition,
+       b.subject, r.explanation, r.evaluated_at, x.id AS issue_id, x.opened_at AS since
      FROM baseline_items b
-     LEFT JOIN LATERAL (SELECT condition, evaluated_at FROM assurance_results
+     LEFT JOIN issues x ON x.key = 'item:' || b.id::text AND x.closed_at IS NULL
+     LEFT JOIN LATERAL (SELECT condition, explanation, evaluated_at FROM assurance_results
                         WHERE baseline_item_id = b.id ORDER BY evaluated_at DESC LIMIT 1) r ON true
      WHERE b.status = 'approved' AND b.kind = ANY($2)`,
     [
@@ -93,6 +100,44 @@ async function latestResults(): Promise<Latest[]> {
       ),
     ],
   );
+}
+
+interface Reason {
+  area: "Telemetry" | "Service" | "Splunk";
+  what: string;
+  condition: Condition;
+  explanation: string;
+  since: Date | null;
+  to: string;
+  /** Other checks of the same area with the same finding. */
+  more: number;
+}
+/**
+ * What makes a customer's state what it is: the checks in exactly that state, oldest first. One failing check is enough,
+ * on purpose, so the page must name it: a healthy Splunk doesn't prove that every agreed source still reports.
+ */
+function whyOf(state: Condition | null, checks: Latest[], splunk: Array<{ condition: string | null; id: string; name: string; at: Date | null; issue_id: string | null; since: Date | null; explanation: string | null }>, customer: string): { total: number; checks: number; reasons: Reason[] } | null {
+  if (!state || state === "healthy") return null;
+  const all: Reason[] = [
+    ...checks.filter((l) => l.condition === state && (TELEMETRY.includes(l.kind) || SERVICE.includes(l.kind))).map((l): Reason => ({
+      area: TELEMETRY.includes(l.kind) ? "Telemetry" : "Service", what: l.kind === "customer_allowance" || !l.subject ? BASELINE_KINDS[l.kind as keyof typeof BASELINE_KINDS].label : l.subject.replace("|", " · "), condition: l.condition, since: l.since, more: 0,
+      explanation: l.evaluated_at && Date.now() - l.evaluated_at.getTime() <= STALE_MINUTES * 60_000 ? (l.explanation ?? "") : l.evaluated_at ? "No fresh result: the last check is too old to count." : "Not checked yet.",
+      to: l.issue_id ? `/issues/${l.issue_id}` : `/customers/${customer}/telemetry`,
+    })),
+    ...splunk.filter((h) => (h.condition ?? "unknown") === state).map((h): Reason => ({
+      area: "Splunk", what: h.name, condition: state, since: h.since, more: 0, explanation: h.explanation ?? (h.at ? "Splunk's own health report says so." : "Its health was never read."),
+      to: h.issue_id ? `/issues/${h.issue_id}` : `/splunk/${h.id}`,
+    })),
+  ].sort((a, b) => (a.since?.getTime() ?? Infinity) - (b.since?.getTime() ?? Infinity));
+  const grouped = new Map<string, Reason>();
+  for (const r of all) {
+    // "fw01 sent nothing for 12 min" and "fw02 sent nothing for 14 min" stay apart: only the very same words are one.
+    const key = `${r.area} ${r.explanation}`;
+    const first = grouped.get(key);
+    if (first) first.more++;
+    else grouped.set(key, r);
+  }
+  return { total: all.length, checks: checks.length + splunk.length, reasons: [...grouped.values()].slice(0, 5) };
 }
 
 function data_note(i: Record<string, unknown>): string {
@@ -628,11 +673,12 @@ export class ChartsController {
        FROM customers c ORDER BY lower(c.name)`,
     );
     const latest = await latestResults();
-    const health = await query<{ customer_id: string; condition: string }>(
-      `SELECT k.customer_id,
+    const health = await query<{ customer_id: string; condition: string; id: string; name: string; at: Date | null; issue_id: string | null; since: Date | null; explanation: string | null }>(
+      `SELECT k.customer_id, k.id, k.name, f.observed_at AS at, x.id AS issue_id, x.opened_at AS since, x.explanation,
          CASE WHEN f.observed_at IS NULL OR f.observed_at < NOW() - make_interval(mins => $1) THEN 'unknown'
               ELSE f.value->>'condition' END AS condition
        FROM connections k LEFT JOIN discovered_facts f ON f.connection_id = k.id AND f.kind = 'health_report'
+       LEFT JOIN issues x ON x.key = 'health:' || k.id::text AND x.closed_at IS NULL
        WHERE k.kind = 'splunk' AND k.customer_id IS NOT NULL`,
       [STALE_MINUTES],
     );
@@ -744,6 +790,7 @@ export class ChartsController {
         connections: c.connections,
         overall: known.length ? overall(known) : null,
         areas,
+        why: whyOf(known.length ? overall(known) : null, mine, health.filter((h) => h.customer_id === c.id), c.id),
         checks: {
           total: mine.length,
           healthy: mine.filter((l) => l.condition === "healthy").length,

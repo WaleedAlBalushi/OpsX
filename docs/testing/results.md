@@ -1,5 +1,25 @@
 # Test results
 
+## Release 3.2.0
+
+Run on 13 and 14 December 2026 on the same machine, on the code of 3.2.0. Recovery, the file reader and the Splunk programs on servers are unchanged and keep their result from 3.0.0 below.
+
+| Check | Result |
+|---|---|
+| Types and unused code; production builds | Clean |
+| Server and web unit tests | 913 and 132 passed |
+| Smoke test: a whole installation from empty | 414 passed, 0 failed |
+| Enabling AWS management, EC2 operations, audit, filter counts, health reasons, against a stand-in for AWS | 68 passed, 0 failed |
+| Diagnostic commands: the list, and the installation in a container with the drop from root | 49 and 10 passed, 0 failed |
+| The connection script against a stand-in for the AWS CLI, with the two new questions | 35 passed, part of the server tests |
+| The changed pages at 1440, 820 and 390 px | No script error, nothing scrolls sideways |
+| `npm audit`, `server` and `web` | 0 known vulnerabilities |
+| Documentation check; diagrams | 0 problems; 92 drawn |
+
+**Found and fixed on the way:** *Volume & quality* said "within normal" when nothing was measured; rows without a category were counted in *All* but in no category; two counts called *Compute* on one page meant different things; a test found Splunk-specific code in a shared folder, and it moved.
+
+**Not tested on real systems:** installing the diagnostic commands on a real server, creating the management role in a real AWS account, the status of real servers over SSM and SSH, and changes read from a real Splunk's `_configtracker`. Each was tested against a stand-in or in a container only.
+
 ## Release 3.1.0
 
 Run on 13 December 2026 on the same machine, on the code of 3.1.0. What this release didn't touch (recovery, the programs on servers) keeps its result from 3.0.0 below.

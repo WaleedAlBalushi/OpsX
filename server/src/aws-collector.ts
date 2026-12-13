@@ -1,5 +1,8 @@
 import { pool as db, query } from "./db";
 import { retention, runCycle } from "./aws/scheduler";
+import { setProcessOrigin } from "./request-context";
+
+setProcessOrigin("collector");
 
 // AWS collector: its own process and container (docs/integrations/aws.md), so AWS discovery never
 // shares the assurance worker's time or limits. Strictly read-only towards AWS. If it stops, Splunk monitoring is

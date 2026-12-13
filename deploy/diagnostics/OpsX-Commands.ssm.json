@@ -1,0 +1,21 @@
+{
+  "schemaVersion": "2.2",
+  "description": "OpsX: diagnostic commands (ADR-0027). Runs /usr/local/bin/opsx-diag with one command, every word single-quoted by OpsX. The program itself runs only read-only commands from its own list, as the unprivileged user opsx-diag. Nothing else.",
+  "parameters": {
+    "commandLine": {
+      "type": "String",
+      "description": "One command, every word in single quotes. No shell characters.",
+      "allowedPattern": "^'[A-Za-z0-9_./-]{1,64}'( '[A-Za-z0-9_./:=,@+%-]{1,256}'){0,20}$"
+    }
+  },
+  "mainSteps": [
+    {
+      "action": "aws:runShellScript",
+      "name": "opsxDiagnostic",
+      "inputs": {
+        "timeoutSeconds": "120",
+        "runCommand": ["/usr/local/bin/opsx-diag {{ commandLine }}"]
+      }
+    }
+  ]
+}

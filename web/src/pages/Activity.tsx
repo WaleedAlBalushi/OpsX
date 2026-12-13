@@ -23,9 +23,10 @@ export interface Ev {
   observed_at: string;
   source: string;
   source_event_id: string;
-  platform: "opsx" | "aws";
+  platform: "opsx" | "aws" | "splunk";
   category: string;
   actor: string | null;
+  actor_user_id?: string | null;
   actor_type: string | null;
   aws_account: string | null;
   region: string | null;

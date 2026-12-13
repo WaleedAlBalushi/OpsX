@@ -19,19 +19,62 @@ approver; critical two. Nobody approves their own request.
 
 ## Set up (admin, once per account)
 
-1. **Cloud › Accounts › Change role and policies**: pick the account → **Add a change connection**. OpsX shows a trust policy (OpsX's own role + a new random external ID) and a
-   permissions policy (`ec2:StartInstances`, `StopInstances`, `RebootInstances`, `CreateTags`, `CreateSnapshot`,
-   limited to the account's Regions).
-2. In that AWS account: **IAM › Roles › Create role › Custom trust policy** → paste the trust policy → add an inline
-   policy with the permissions JSON → name it `OpsX-Operator-Routine`.
-   - If OpsX runs in a **different** AWS account, OpsX's own role also needs `sts:AssumeRole` on this role's ARN.
-3. Paste the role ARN in OpsX → **Save** → **Test**. The test assumes the role, confirms the account, and asks AWS
-   with `DryRun` (nothing changes) whether each action is allowed.
-4. **Operation policies**: add at least one, e.g. *Allow · engineer, SOC lead, admin · Start, Tags · lab account ·
-   "routine lab work"* and *Needs approval · all roles · environment production · "second pair of eyes"*.
+<!-- diagram: integrations/aws-management -->
+```mermaid
+%% Purpose: from an account OpsX only reads to approved changes, without pasting a role, and where each step is proven.
+sequenceDiagram
+  autonumber
+  actor A as OpsX admin
+  participant O as OpsX
+  participant S as AWS CloudShell, administrator
+  participant W as AWS IAM and EC2
+  actor L as SOC lead
+  A->>O: Accounts › Enable management
+  O->>W: GetCallerIdentity: which role am I?
+  alt OpsX has no AWS role
+    O-->>A: says so, shows no command
+  else it has one
+    O-->>A: one command: template, that role, this account's Regions
+  end
+  A->>S: paste it
+  S->>S: right account? shows what it creates, asks
+  S->>W: stack OpsX-Manage-…: role OpsX-Operator-Routine-…
+  loop every 10 seconds while the page is open
+    O->>W: AssumeRole with the external id
+  end
+  O->>W: Start, Stop, Reboot, CreateTags, CreateSnapshot with DryRun
+  W-->>O: allowed or not, and nothing happens
+  O->>O: registers the role, adds one rule: approval needed
+  Note over O,L: From now on a change can be requested. Reading never stopped.
+  A->>O: request: stop an instance
+  L->>O: approves
+  O->>W: StopInstances, then reads the state back
+```
 
-The external ID is stored encrypted and never shown again. Switching a connection off or pausing all operations
-(same card) stops new work at once; an operation already sending its request finishes that call.
+<sub>Source: [aws-management.mmd](../diagrams/integrations/aws-management.mmd) · [SVG](../diagrams/integrations/aws-management.svg)</sub>
+<!-- /diagram -->
+
+1. **Cloud › Accounts › the account › Enable management** › *Copy the command*.
+2. Paste it in **AWS CloudShell**, signed in as an administrator of that account. It checks the account, says what it creates and asks. It creates the stack `OpsX-Manage-<id>` with one role for the routine actions, only in the account's Regions, only usable by the role OpsX runs as.
+3. Nothing to copy back. The page looks every 10 seconds, signs in with the role, asks AWS with `DryRun` whether each action is allowed, and adds one rule: these actions may be requested in this account, and **another person approves each one**.
+
+A new account can do this in one go: the connection command asks *Let OpsX manage EC2 here?*
+
+| You want | Do |
+|---|---|
+| Resizing, volumes, security-group rules too | Tick it on the same page before copying. It is a second role; you can add it later |
+| Engineers start a lab instance without approval | *Policies and approvals* › add *Allow* for the actions and the account, and remove the rule made by step 3 |
+| The management roles gone | Delete the stack `OpsX-Manage-<id>` in AWS, or switch the role off under *Policies and approvals*. Reading goes on |
+| Restore tests and deployments (*build* tier) | By hand: *Policies and approvals* › *Add a change connection* shows the policies to create, with the real principal |
+
+| Message | Meaning |
+|---|---|
+| OpsX has no AWS role of its own yet | No account can trust it. Run *Add connection* in the AWS account where the OpsX server runs |
+| No management role answers yet | The command wasn't run, ran in another account, or AWS needs a minute. The page keeps looking |
+| OpsX runs in another account | Its role there also needs `sts:AssumeRole` on the role shown. Your organization's policies may forbid it; OpsX says what AWS answered |
+| signs in, but AWS refuses ec2:… | An organization policy or permission boundary takes the right away. Nothing else is affected |
+
+Switching a role off or pausing all operations stops new work at once; an operation already sending its request finishes that call.
 
 ## Use
 

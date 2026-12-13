@@ -44,6 +44,11 @@ Practical guides for the people who run OpsX and connect systems to it. Installi
 | AWS "collector isn't running" | That container stopped | `cli/opsxctl logs aws-collector` |
 | An operation waits for ever | Nobody approved, or operations are paused | *Operations queue* |
 | An operation is *unknown* | OpsX couldn't see the result | Look at the target, then decide |
+| A customer is Broken, its Splunk is healthy | One of its other checks is broken | The customer's page names it, with the reason |
+| *Commands: Not set up* | The server was connected before 3.2.0, or the answer was no | Run the *Add connection* command again: [guide](remote-commands.md) |
+| *OpsX can only read this account* | No management role | *Cloud › Accounts › Enable management*: [guide](aws-control-center.md#set-up-admin-once-per-account) |
+| A server is *Unreachable* but *Running* | The agent or SSH doesn't answer; the machine is on | The status on its page says which; *Connections* › check |
+| Hours missing in *Volume & quality* | OpsX was off, or Splunk didn't answer | Nothing: they are filled in, up to 8 days back |
 | "No trusted host key" | First use of an SSH channel, or a new key | *Automation access*, *Check access*, compare, trust |
 | A backup "with gaps" | Something couldn't be read | Open the item: every gap is named |
 | A page is refused | Role, or an account limited to some customers | An admin, *Users & roles* |

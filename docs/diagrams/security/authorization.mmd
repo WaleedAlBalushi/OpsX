@@ -14,6 +14,7 @@ flowchart TB
   no1["403 Missing request header"]
   no2["401 Sign in required"]
   no3["403 Finish signing in first"]
+  rec["A refused write is recorded:<br/>request.denied"]
   no4["403 Your role does not allow this"]
   no5["403 Not available to limited accounts"]
   no6["403 Your account doesn't include this customer"]
@@ -37,6 +38,9 @@ flowchart TB
   d -->|"a route parameter"| own
   own -->|"no"| no6
   own -->|"yes"| ok
+  no4 -.-> rec
+  no5 -.-> rec
+  no6 -.-> rec
   classDef stop fill:#fdeceb,stroke:#b42318
   classDef go fill:#e6f3f2,stroke:#0b7a75
   class no1,no2,no3,no4,no5,no6 stop

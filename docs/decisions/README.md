@@ -30,6 +30,7 @@ Why OpsX is built the way it is. One record per lasting decision; a record isn't
 | [ADR-0024](ADR-0024-short-signed-command.md) | A short command and a signed bundle | The command is short, signed and valid for an hour | Accepted |
 | [ADR-0025](ADR-0025-customer-allowance.md) | Customer ingestion allowance, Splunk licence and index allowances | The contract's daily total, Splunk's licence and index limits stay apart | Accepted |
 | [ADR-0026](ADR-0026-environment-recovery.md) | Environment-wide recovery (discovery, coverage, policies, OpsX itself, migration preparation) | The whole environment is discovered, backed up and described; OpsX restores nothing | Accepted |
+| [ADR-0027](ADR-0027-automatic-access-and-accountability.md) | Commands, AWS management and a history the database writes | The connection sets up commands and change roles; PostgreSQL triggers record every configuration change | Accepted |
 
 ## Writing one
 

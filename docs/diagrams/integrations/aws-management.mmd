@@ -1,0 +1,28 @@
+%% Purpose: from an account OpsX only reads to approved changes, without pasting a role, and where each step is proven.
+sequenceDiagram
+  autonumber
+  actor A as OpsX admin
+  participant O as OpsX
+  participant S as AWS CloudShell, administrator
+  participant W as AWS IAM and EC2
+  actor L as SOC lead
+  A->>O: Accounts › Enable management
+  O->>W: GetCallerIdentity: which role am I?
+  alt OpsX has no AWS role
+    O-->>A: says so, shows no command
+  else it has one
+    O-->>A: one command: template, that role, this account's Regions
+  end
+  A->>S: paste it
+  S->>S: right account? shows what it creates, asks
+  S->>W: stack OpsX-Manage-…: role OpsX-Operator-Routine-…
+  loop every 10 seconds while the page is open
+    O->>W: AssumeRole with the external id
+  end
+  O->>W: Start, Stop, Reboot, CreateTags, CreateSnapshot with DryRun
+  W-->>O: allowed or not, and nothing happens
+  O->>O: registers the role, adds one rule: approval needed
+  Note over O,L: From now on a change can be requested. Reading never stopped.
+  A->>O: request: stop an instance
+  L->>O: approves
+  O->>W: StopInstances, then reads the state back

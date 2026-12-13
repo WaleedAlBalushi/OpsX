@@ -45,6 +45,9 @@ import {
   type ConfigActionId,
   type ConfigDeps,
 } from "./splunk-config/change";
+import { runFor, setProcessOrigin } from "./request-context";
+
+setProcessOrigin("operator");
 
 // Operator: the only process that changes infrastructure (ADR-0010 rules 1 and 6; Splunk services: ADR-0011). Its own container: the worker, the
 // aws-collector and the monitoring checks never import it, so a stuck or slow operation can only block this queue.
@@ -251,6 +254,7 @@ async function finish(op: Row, o: Outcome) {
       requested_by: op.requested_by,
       // How it was authorized: policy, independent approval, or an admin's own override (ADR-0013).
       authorization: await authorizationOf(op),
+      approvals: await query("SELECT u.username AS by, u.role, p.decision, p.at FROM operation_approvals p JOIN users u ON u.id = p.user_id WHERE p.operation_id = $1 ORDER BY p.at", [op.id]),
       before: o.before,
       requested: op.input,
       after: o.after,
@@ -405,7 +409,7 @@ async function recover() {
      RETURNING *`,
     [RUNNER],
   );
-  for (const op of resume) void run(op, true);
+  for (const op of resume) void runFor("operator", op.requested_by, op.id, () => run(op, true));
 }
 
 async function expire() {
@@ -458,7 +462,7 @@ async function loop() {
       while (inflight.size < MAX_PARALLEL && !(await paused())) {
         const op = await claim();
         if (!op) break;
-        void run(op, false);
+        void runFor("operator", op.requested_by, op.id, () => run(op, false));
       }
     } catch (e) {
       console.error(`operator tick failed: ${(e as Error).message}`);

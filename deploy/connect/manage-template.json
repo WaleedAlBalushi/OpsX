@@ -1,0 +1,159 @@
+{
+ "AWSTemplateFormatVersion": "2010-09-09",
+ "Description": "OpsX connection @@TAG@@: roles for approved changes. Delete this stack to take them away; reading goes on.",
+ "Parameters": {
+  "Principal": {
+   "Type": "String",
+   "Description": "The IAM role OpsX runs as"
+  },
+  "Regions": {
+   "Type": "CommaDelimitedList",
+   "Description": "The only Regions OpsX may change something in"
+  },
+  "Modify": {
+   "Type": "String",
+   "Default": "no",
+   "AllowedValues": [
+    "yes",
+    "no"
+   ]
+  }
+ },
+ "Conditions": {
+  "Modify": {
+   "Fn::Equals": [
+    {
+     "Ref": "Modify"
+    },
+    "yes"
+   ]
+  }
+ },
+ "Resources": {
+  "RoutineRole": {
+   "Type": "AWS::IAM::Role",
+   "Properties": {
+    "RoleName": "OpsX-Operator-Routine-@@TAG@@",
+    "Description": "OpsX: start, stop and reboot instances, tags, snapshots (each approved in OpsX)",
+    "Tags": [
+     {
+      "Key": "opsx:instance",
+      "Value": "@@TAG@@"
+     }
+    ],
+    "AssumeRolePolicyDocument": {
+     "Version": "2012-10-17",
+     "Statement": [
+      {
+       "Effect": "Allow",
+       "Principal": {
+        "AWS": {
+         "Ref": "Principal"
+        }
+       },
+       "Action": "sts:AssumeRole",
+       "Condition": {
+        "StringEquals": {
+         "sts:ExternalId": "@@EXTERNAL_ID@@"
+        }
+       }
+      }
+     ]
+    },
+    "Policies": [
+     {
+      "PolicyName": "OpsXRoutine",
+      "PolicyDocument": {
+       "Version": "2012-10-17",
+       "Statement": [
+        {
+         "Sid": "OpsXroutine",
+         "Effect": "Allow",
+         "Action": [
+          "ec2:CreateImage",
+          "ec2:CreateSnapshot",
+          "ec2:CreateTags",
+          "ec2:RebootInstances",
+          "ec2:StartInstances",
+          "ec2:StopInstances"
+         ],
+         "Resource": "*",
+         "Condition": {
+          "StringEquals": {
+           "aws:RequestedRegion": {
+            "Ref": "Regions"
+           }
+          }
+         }
+        }
+       ]
+      }
+     }
+    ]
+   }
+  },
+  "ModifyRole": {
+   "Type": "AWS::IAM::Role",
+   "Condition": "Modify",
+   "Properties": {
+    "RoleName": "OpsX-Operator-Modify-@@TAG@@",
+    "Description": "OpsX: changes to existing resources (each approved in OpsX)",
+    "Tags": [
+     {
+      "Key": "opsx:instance",
+      "Value": "@@TAG@@"
+     }
+    ],
+    "AssumeRolePolicyDocument": {
+     "Version": "2012-10-17",
+     "Statement": [
+      {
+       "Effect": "Allow",
+       "Principal": {
+        "AWS": {
+         "Ref": "Principal"
+        }
+       },
+       "Action": "sts:AssumeRole",
+       "Condition": {
+        "StringEquals": {
+         "sts:ExternalId": "@@EXTERNAL_ID@@"
+        }
+       }
+      }
+     ]
+    },
+    "Policies": [
+     {
+      "PolicyName": "OpsXModify",
+      "PolicyDocument": {
+       "Version": "2012-10-17",
+       "Statement": [
+        {
+         "Sid": "OpsXmodify",
+         "Effect": "Allow",
+         "Action": [
+          "ec2:AttachVolume",
+          "ec2:AuthorizeSecurityGroupIngress",
+          "ec2:DetachVolume",
+          "ec2:ModifyInstanceAttribute",
+          "ec2:ModifyVolume",
+          "ec2:RevokeSecurityGroupIngress"
+         ],
+         "Resource": "*",
+         "Condition": {
+          "StringEquals": {
+           "aws:RequestedRegion": {
+            "Ref": "Regions"
+           }
+          }
+         }
+        }
+       ]
+      }
+     }
+    ]
+   }
+  }
+ }
+}

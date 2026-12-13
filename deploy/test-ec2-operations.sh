@@ -67,14 +67,38 @@ C=$(cat_of "$R")
 check "the state is read from AWS when the page opens" '"state":{"value":"running","live":true' "$C"
 check "without a change connection OpsX only reads" 'can only read this account' "$(why ec2.stop <<<"$C")"
 check "a viewer has no operations" 'HTTP403' "$(cat_of "$R" "$V")"
-XID=$(openssl rand -hex 16); docker exec $AWS sh -c "echo $XID > /external-id"
-CC=$(call "$A" POST /aws/operations/connections "{\"accountRef\":\"$ACC\",\"tier\":\"routine\",\"roleArn\":\"arn:aws:iam::111122223333:role/OpsX-Operator-Routine\",\"externalId\":\"$XID\"}")
+echo "From read-only to approved changes, without pasting a role"
+M=$(call "$A" GET "/aws/operations/manage/$ACC")
+CMD=$(json 'd["command"]' <<<"$M")
+check "an engineer can't enable it" 'HTTP403' "$(call "$E" GET "/aws/operations/manage/$ACC")"
+check "the command names the role OpsX really runs as" 'Principal=arn:aws:iam::111122223333:role/OpsXReadOnly Regions=eu-north-1' "$CMD"
+TPL=$(python3 -c "import base64,gzip,re,sys; print(gzip.decompress(base64.b64decode(re.search(r'echo (H4sI[A-Za-z0-9+/=]+)', sys.stdin.read()).group(1))).decode())" <<<"$CMD")
+check "its trust policy has a principal AWS accepts" '{"AWS":{"Ref":"Principal"}}' "$TPL"
+check "and allows no more than the routine actions, in the account's Regions" '"aws:RequestedRegion":{"Ref":"Regions"}' "$TPL"
+XID=$(python3 -c "import json,sys; print(json.load(sys.stdin)['Resources']['RoutineRole']['Properties']['AssumeRolePolicyDocument']['Statement'][0]['Condition']['StringEquals']['sts:ExternalId'])" <<<"$TPL")
+BT=$(call "$A" GET "/aws/operations/iam?accountRef=$ACC&tier=build")
+check "the policies to copy by hand have a real principal too" '"AWS":"arn:aws:iam::111122223333:role/OpsXReadOnly"' "$BT"
+check "build tier: deletes only restore-test volumes" 'OpsXDeleteOnlyRestoreTests' "$BT"
+check "before the administrator ran it: nothing is claimed" 'No management role answers yet' "$(call "$A" POST "/aws/operations/manage/$ACC/check")"
+check "and nothing was registered" '0' "$(sql "SELECT count(*) FROM aws_change_connections")"
+docker exec $AWS sh -c "echo $XID > /external-id"
+G=$(call "$A" POST "/aws/operations/manage/$ACC/check")
+check "after it: OpsX finds the role and checks it without changing anything" '"ready":["routine"]' "$G"
+check "every action was tried with DryRun only" '0' "$(aws_calls | grep -c Instances)"
+check "each change may be requested and needs an approval" 'approve|{engineer,soc_lead,admin}' "$(sql "SELECT effect, roles FROM operation_policies WHERE note LIKE '%management enabled%'")"
+call "$A" POST "/aws/operations/manage/$ACC/check" >/dev/null
+check "looking again makes nothing twice" '1|1' "$(sql "SELECT (SELECT count(*) FROM aws_change_connections), (SELECT count(*) FROM operation_policies)")"
+check "now stop needs an approval, nothing more" 'None' "$(why ec2.stop <<<"$(cat_of "$R")")"
+call "$A" DELETE "/aws/operations/policies/$(sql "SELECT id FROM operation_policies")" >/dev/null
+echo "Operations"
 check "without a policy everything is denied" 'olic' "$(why ec2.stop <<<"$(cat_of "$R")")"
 call "$A" POST /aws/operations/policies '{"effect":"allow","roles":["engineer","soc_lead","admin"],"actions":["ec2.start","ec2.stop","ec2.reboot"],"note":"test: power"}' >/dev/null
 C=$(cat_of "$R")
 check "running: stop is offered" 'None' "$(why ec2.stop <<<"$C")"
 check "running: reboot is offered" 'None' "$(why ec2.reboot <<<"$C")"
 check "running: start isn't, and says why" 'It is running; this needs it stopped' "$(why ec2.start <<<"$C")"
+
+TAG=$(json 'd["command"]' <<<"$M" | grep -oE "OpsX-Manage-[0-9a-f]+" | head -1 | cut -d- -f3)
 
 echo "OpsX's own server"
 C=$(cat_of "$SELF")
@@ -93,7 +117,7 @@ check "nothing was sent to AWS before the approval" '0' "$(aws_calls | grep -cE 
 check "a SOC lead approves" 'HTTP2' "$(call "$L" POST "/aws/operations/$OP/approve" '{"note":"ok"}')"
 O=$(finish "$OP")
 check "verified by reading AWS again" '"status":"succeeded"' "$O"
-check "sent once, with the change role, in this operation's session" "1 StopInstances OpsX-Operator-Routine opsx-op-$(json 'd["number"]' <<<"$O")" "$(aws_calls | grep StopInstances | sort | uniq -c | sed 's/^ *//')"
+check "sent once, with the change role, in this operation's session" "1 StopInstances OpsX-Operator-Routine-$TAG opsx-op-$(json 'd["number"]' <<<"$O")" "$(aws_calls | grep StopInstances | sort | uniq -c | sed 's/^ *//')"
 C=$(cat_of "$R")
 check "the page follows AWS: stopped" '"value":"stopped","live":true' "$C"
 check "stopped: start is offered" 'None' "$(why ec2.start <<<"$C")"
@@ -119,6 +143,15 @@ check "refused: the resource changed" 'changed after the preview' "$(finish "$OP
 check "and no second stop was sent" '1' "$(aws_calls | grep -c StopInstances)"
 aws_set "id=i-0a51000000a5e7&state=running"
 
+echo "Who changed what"
+SRV=$(json 'd["id"]' <<<"$(call "$A" POST /servers '{"name":"audit-01","address":"10.9.9.9","environment":"lab"}')")
+call "$L" PUT "/servers/$SRV" '{"name":"audit-01","address":"10.9.9.10","environment":"lab"}' >/dev/null
+call "$E" PUT "/servers/$SRV" '{"name":"hacked","address":"10.9.9.11"}' >/dev/null
+call "$E" DELETE "/servers/$SRV" >/dev/null; call "$E" DELETE "/servers/$SRV" >/dev/null
+sql "UPDATE servers SET environment = 'by-hand' WHERE id = '$SRV'" >/dev/null
+call "$A" POST /users '{"name":"Tom Test","username":"tom","role":"viewer"}' >/dev/null
+for t in audit_log activity_events record_changes; do check "$t can't be emptied or edited" 'append-only' "$(sql "TRUNCATE $t" 2>&1; true)$(sql "DELETE FROM $t" 2>&1; true)"; done
+
 echo "Record"
 AUD=$(call "$A" GET "/audit?limit=200")
 check "the request is in the audit log" 'operation.requested' "$AUD"
@@ -127,6 +160,37 @@ if [[ "$AUD" == *"$XID"* ]]; then check "the external ID isn't" absent present; 
 dc start worker >/dev/null 2>&1
 for _ in $(seq 1 45); do [ "$(sql "SELECT count(*) FROM activity_events WHERE resources @> '[{\"id\":\"i-0a51000000a5e7\"}]'")" -gt 3 ] && break; sleep 3; done
 check "change history holds the operations on this instance" 'operation.requested,operation.succeeded' "$(sql "SELECT string_agg(DISTINCT action, ',') FROM activity_events WHERE resources @> '[{\"id\":\"i-0a51000000a5e7\"}]'")"
+for _ in $(seq 1 40); do [ "$(sql "SELECT count(*) FROM activity_events WHERE source = 'record' AND resources @> '[{\"id\":\"$SRV\"}]'")" -gt 0 ] && break; sleep 3; done
+AC=$(call "$A" GET "/activity?kind=changes&resource=$SRV")
+one() { python3 -c "import json,sys; d=json.loads(sys.stdin.read().rsplit(' HTTP',1)[0]); r=[x for x in d['rows'] if $1]; print(json.dumps(r[0] if r else None))" <<<"$AC"; }
+ID=$(python3 -c "import json,sys; print(json.loads(sys.stdin.read())['id'])" <<<"$(one "x['action']=='server.updated' and x['actor']=='sam'")")
+D=$(call "$A" GET "/activity/$ID")
+check "an update names the person, their role then and where it came from" '"role":"soc_lead"' "$D"
+check "and the permanent user id" "$(sql "SELECT id FROM users WHERE username='sam'")" "$D"
+check "with the value before and after" '10.9.9.9 10.9.9.10' "$(json 'd["before"]["address"]+" "+d["after"]["address"]' <<<"$D")"
+check "a change made in the database names nobody" "Changed directly in the database" "$(one "x['source']=='record' and x['action']=='server.updated'")"
+check "refused tries are recorded, the same one once a minute" 'eve|2' "$(sql "SELECT actor_label, count(*) FROM audit_log WHERE action='request.denied' AND detail::text LIKE '%$SRV%' GROUP BY 1")"
+check "an engineer doesn't see sign-ins and refusals" '0' "$(call "$E" GET "/activity?kind=changes&q=request.denied" | json 'len(d["rows"])')"
+check "no password or hash reaches the records" '0' "$(sql "SELECT count(*) FROM activity_events e WHERE e::text ~* 'scrypt|argon|temporaryPassword|\"password_hash\": \"[^\[]'")"
+check "an operation's entries share one id, with the approver" '"decision": "approve"' "$(sql "SELECT evidence FROM activity_events WHERE action = 'operation.succeeded' AND evidence::text LIKE '%sam%' LIMIT 1")"
+CORR=$(sql "SELECT evidence->>'correlation_id' FROM activity_events WHERE action='operation.succeeded' ORDER BY id LIMIT 1")
+check "following that id shows request, approval and result" 'operation.approved,operation.requested,operation.succeeded' "$(sql "SELECT string_agg(DISTINCT action, ',' ORDER BY action) FROM activity_events WHERE evidence->>'correlation_id' = '$CORR' AND action LIKE 'operation.%'")"
+check "the export carries who, role and values" 'actor_user_id,actor_type,actor_role,origin' "$(curl -sS -b "$A" "$BASE/activity/export?kind=changes&format=csv" | head -1 | tr -d '"')"
+call "$A" POST /auth/logout '{}' >/dev/null; call "$A" POST /auth/login '{"username":"ada","password":"long-password-123"}' >/dev/null
+check "signing out is recorded" '1' "$(sql "SELECT count(*) FROM audit_log WHERE action='auth.logout'")"
+
+echo "Counts, reasons and measured hours"
+ALL=$(call "$A" GET "/aws/inventory?accountId=$ACC"); NET=$(call "$A" GET "/aws/inventory?accountId=$ACC&category=network")
+facet() { json 'sorted((f["category"],f["type"],f["region"],f["n"]) for f in d["facets"])'; }
+check "choosing a category doesn't change the other counts" "$(facet <<<"$ALL")" "$(facet <<<"$NET")"
+check "All is the sum of the categories and what is listed" 'True' "$(json 'sum(f["n"] for f in d["facets"])==len(d["rows"])' <<<"$ALL")"
+check "a category lists what its count says" 'True' "$(json 'sum(f["n"] for f in d["facets"] if f["category"]=="network")==len(d["rows"])>0' <<<"$NET")"
+PF=$(call "$A" GET /portfolio)
+check "every customer that isn't healthy says why, in exactly that state" 'True' "$(json 'all((c["overall"] in (None,"healthy")) == (c["why"] is None) and all(r["condition"]==c["overall"] for r in (c["why"] or {"reasons":[]})["reasons"]) for c in d) and any(c["why"] for c in d)' <<<"$PF")"
+SV=$(call "$A" GET /servers)
+check "a server nobody can ask about is unknown, never stopped" 'unknown unknown' "$(json '" ".join(next((s["status"]["power"],s["status"]["reach"]) for s in d if s["id"]=="'"$SRV"'"))' <<<"$SV")"
+VQ=$(call "$A" GET "/console/volume-quality?hours=24")
+check "volume shows each of the 24 hours, measured or with the reason it isn't" 'True' "$(json 'all(len(i["history"])==24 and all((h["detail"] is None)==bool(h["why"]) for h in i["history"]) for i in d["items"] if i["kind"]=="telemetry_volume")' <<<"$VQ")"
 check "the hash chain holds" 'intact' "$(dc exec -T api node dist/activity/verify-cli.js 2>&1 | tr '[:upper:]' '[:lower:]')"
 dc stop worker >/dev/null 2>&1
 

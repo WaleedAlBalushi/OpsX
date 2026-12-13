@@ -238,6 +238,32 @@ export function CustomersPage() {
   );
 }
 
+/** What makes this customer Broken, Degraded or Unknown, check by check. The rest can be fine and one of these still counts. */
+function WhyState({ state, why }: { state: string; why: NonNullable<PortfolioRow["why"]> }) {
+  const rest = why.total - why.reasons.reduce((n, r) => n + 1 + r.more, 0);
+  return (
+    <section aria-label={`Why ${STATE_WORD[state] ?? state}`} className={cn("rounded-xl border bg-card px-5 py-3.5 text-sm", state === "broken" ? "border-status-bad/40" : state === "degraded" ? "border-status-warn/40" : undefined)}>
+      <p className="font-medium text-foreground">
+        {STATE_WORD[state] ?? state} because of {why.total} of {why.checks} check{why.checks === 1 ? "" : "s"}. <span className="font-normal text-muted-foreground">A customer takes its worst current check; past, closed problems don't count.</span>
+      </p>
+      <ul className="mt-2 space-y-1.5">
+        {why.reasons.map((r) => (
+          <li key={`${r.area} ${r.what} ${r.to}`} className="flex items-start gap-2">
+            <StatusIcon tone={toneOf(r.condition)} className="mt-0.5" />
+            <span className="min-w-0">
+              <Link to={r.to} className="font-medium hover:underline">{r.area}: <span className={r.area === "Service" ? undefined : "font-mono text-[13px]"}>{r.what}</span></Link>
+              {r.more > 0 && <span className="text-foreground"> and {r.more} more</span>}
+              {r.since && <span className="text-muted-foreground"> · since {agoText(r.since)}</span>}
+              {r.explanation && <span className="block text-muted-foreground">{r.explanation}</span>}
+            </span>
+          </li>
+        ))}
+      </ul>
+      {rest > 0 && <p className="mt-1.5 pl-6 text-xs text-muted-foreground">and {rest} more, in Telemetry and Problems</p>}
+    </section>
+  );
+}
+
 function FilterChip({ on, onClick, children }: { on: boolean; onClick: () => void; children: ReactNode }) {
   return (
     <button
@@ -585,6 +611,7 @@ export function CustomerPage() {
           tabs={MODES[tab]!.map(([key, label]) => ({ label, to: `/customers/${id}/${tab}${key ? `?mode=${key}` : ""}`, active: mode === key }))}
         />
       )}
+      {tab === "" && me?.why && <WhyState state={me.overall ?? "unknown"} why={me.why} />}
       {tab === "" && <Overview customerId={id} />}
       {tab === "environment" && <CustomerEnvironment customerId={id} name={c.name} kind={kind} rid={rid} />}
       {tab === "telemetry" &&

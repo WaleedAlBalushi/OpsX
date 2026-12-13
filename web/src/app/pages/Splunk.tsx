@@ -9,7 +9,6 @@ import { healthMeaning } from "../../meaning";
 import { usePortfolio } from "../../portfolio";
 import { useScope } from "../../scope";
 import { useLoad } from "../../ui";
-import { TelemetrySiem } from "../../pages/Telemetry";
 import type { Env } from "../../pages/Environments";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -20,7 +19,7 @@ import { SplunkDiagnostics } from "./SplunkOps";
 import { EffectiveView, FileExplorer, type Target as ConfigTarget } from "./SplunkConfig";
 import { ChangesView } from "./SplunkConfigEdit";
 import { EmptyNote, ErrorBlock, FilterChips, LinkTabs, LoadingBlock, Meter, MoreLink, PageHeader, Section, StatStrip, V3Page, ViewTabs } from "../page";
-import { agoText, StatusBadge, StatusIcon, toneOf, type Tone } from "../status";
+import { agoText, StatusBadge, StatusIcon, toneOf, toneText, type Tone } from "../status";
 import { useCrumb } from "../crumbs";
 import { capAll, useReportFacts } from "../report/source";
 import { SplunkControl } from "./SplunkControl";
@@ -279,7 +278,7 @@ interface ServerData {
   processesError: string | null;
   indexes: Array<{ subject: string; size_mb: number | null; max_mb: number | null }>;
   health: { value: { condition: string; explanation: string; actual?: string; notGreen?: Array<{ name: string; health: string; reasons: string[] }> }; observed_at: string } | null;
-  metrics: { value: { hosts: Host[] }; observed_at: string } | null;
+  metrics: { value: { hosts: Host[]; queueFillPercent?: number | null; pipelineError?: string; forwarders?: Array<{ name: string; last: string }> }; observed_at: string } | null;
   history: {
     resources: Array<{ time: string; host: string; cpuPercent: number | null; memPercent: number | null }>;
     disks: Array<{ time: string; host: string; mount: string; availableMb: number | null; capacityMb: number | null }>;
@@ -310,7 +309,6 @@ type Metric = "cpu" | "memory" | "disk";
 const VIEWS = [
   { key: "overview", label: "Overview" },
   { key: "performance", label: "Performance" },
-  { key: "health", label: "Health & queues" },
   // Service status, start/stop/restart, splunkd.log, through the operations engine.
   { key: "control", label: "Control" },
   // splunkd.log diagnostics live here, with the server they read (was a shared tab).
@@ -347,7 +345,8 @@ export function SplunkWorkspace({ id, inCustomer }: { id: string; inCustomer?: {
   const navigate = useNavigate();
   const [params] = useSearchParams();
   const asked = params.get("tab") ?? params.get("view");
-  const view = VIEWS.some((v) => v.key === asked) ? asked! : "overview";
+  // "Health & queues" was a view of its own; its figures are in Performance, where an old link now lands.
+  const view = asked === "health" ? "performance" : VIEWS.some((v) => v.key === asked) ? asked! : "overview";
   const [hours, setHours] = useState<6 | 24 | 168>(24);
   const { data, error } = useLoad(() => api.get<ServerData>(`/infrastructure/${id}?hours=${hours}`), [id, hours]);
   useCrumb(
@@ -415,12 +414,7 @@ export function SplunkWorkspace({ id, inCustomer }: { id: string; inCustomer?: {
       />
       <LinkTabs label="Splunk views" variant={inCustomer ? "pills" : "tabs"} tabs={VIEWS.map((v) => ({ label: v.label, to: tabTo(v.key, v.key === "config" ? "" : undefined), active: v.key === view }))} />
       {view === "overview" && (env ? <EnvOverview e={env} here /> : envs.error ? <ErrorBlock error={envs.error} what="the environment summary" /> : <LoadingBlock rows={5} />)}
-      {view === "health" && (
-        <div className="legacy legacy-noverdict">
-          <TelemetrySiem only={id} />
-        </div>
-      )}
-      {view === "performance" && <Performance d={data} hours={hours} setHours={setHours} host={host} now={now} notGreen={notGreen} />}
+      {view === "performance" && <Performance d={data} hours={hours} setHours={setHours} host={host} now={now} notGreen={notGreen} telemetryTo={env?.customerId ? `/customers/${env.customerId}/telemetry` : "/telemetry"} />}
       {view === "control" && <SplunkControl splunkId={id} />}
       {view === "diagnostics" && <SplunkDiagnostics server={id} />}
       {view === "config" &&
@@ -458,6 +452,7 @@ function Performance({
   host,
   now,
   notGreen,
+  telemetryTo,
 }: {
   d: ServerData;
   hours: 6 | 24 | 168;
@@ -465,6 +460,7 @@ function Performance({
   host: string | undefined;
   now: Host | undefined;
   notGreen: Array<{ name: string; health: string; reasons: string[] }>;
+  telemetryTo: string;
 }) {
   const [metric, setMetric] = useState<Metric>("disk");
   const res = (d.history?.resources ?? []).filter((r) => r.host === host);
@@ -495,19 +491,29 @@ function Performance({
   const procs = [...(d.processes ?? [])].sort((a, b) => (b[keyed] ?? 0) - (a[keyed] ?? 0));
   const procTop = Math.max(1, ...procs.map((p) => p[keyed] ?? 0));
   const idxTop = Math.max(1, ...d.indexes.map((i) => i.size_mb ?? 0));
+  // The way in: the fullest indexing queue, and the forwarders that connected in the last 15 minutes.
+  const m = d.metrics?.value;
+  const queue = m?.queueFillPercent ?? null;
+  const readOld = !d.metrics || Date.now() - new Date(d.metrics.observed_at).getTime() > 15 * 60_000;
+  const fwds = m?.forwarders ?? [];
+  const fwdDown = fwds.filter((f) => Date.now() - new Date(f.last).getTime() > 15 * 60_000);
+  const root = rootDisk(now);
+  const diskUsed = root?.capacityMb && root.availableMb != null ? Math.round(((root.capacityMb - root.availableMb) / root.capacityMb) * 100) : null;
   return (
     <>
-      <Section title={`${d.name}: ${siemVerdict(condition, notGreen)}`} description="CPU, memory and disk as Splunk records them.">
+      <Section title={`${d.name}: ${siemVerdict(condition, notGreen)}`} description="CPU, memory, disk and the indexing queues, as Splunk records them.">
         <div className="space-y-4">
-          <dl className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <dl className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-5">
             {([
               ["CPU now", pct(now?.cpuPercent), undefined],
               ["Memory now", pct(memPct(now)), undefined],
-              [`Disk free ${mount}`, gb(rootDisk(now)?.availableMb), "searches stop below 5 GB"],
-            ] as Array<[string, string, string | undefined]>).map(([k, v, n]) => (
+              [`Disk free ${mount}`, gb(rootDisk(now)?.availableMb), `${diskUsed !== null ? `${diskUsed}% used · ` : ""}searches stop below 5 GB`],
+              ["Indexing queue", readOld ? "Unknown" : queue !== null ? `${queue}% full` : "not reported", readOld ? "no fresh reading" : queue !== null ? (queue >= 90 ? "blocked: Splunk can't index as fast as data arrives" : queue >= 60 ? "filling up" : "the fullest one, last 10 min") : m?.pipelineError ? "Splunk didn't let OpsX read it" : undefined, queue !== null && !readOld && queue >= 90 ? "bad" : queue !== null && !readOld && queue >= 60 ? "warn" : undefined],
+              ["Forwarders connected", readOld ? "Unknown" : fwds.length ? `${fwds.length - fwdDown.length} of ${fwds.length}` : "none seen", readOld ? "no fresh reading" : <Link to={telemetryTo} className="hover:text-foreground hover:underline">{fwdDown.length ? `${fwdDown.slice(0, 3).map((f) => f.name).join(", ")}${fwdDown.length > 3 ? ` and ${fwdDown.length - 3} more` : ""} silent` : fwds.length ? "in the last 15 min" : "data may arrive by HEC"} · Telemetry</Link>, !readOld && fwdDown.length ? "warn" : undefined],
+            ] as Array<[string, string, ReactNode, Tone?]>).map(([k, v, n, tone]) => (
               <div key={k} className="rounded-lg border px-3 py-2">
                 <dt className="text-xs text-muted-foreground">{k}</dt>
-                <dd className="font-heading text-xl font-medium tabular-nums text-foreground">{v}</dd>
+                <dd className={cn("font-heading text-xl font-medium tabular-nums", tone ? toneText(tone) : "text-foreground")}>{v}</dd>
                 {n && <dd className="text-xs text-muted-foreground">{n}</dd>}
               </div>
             ))}
@@ -677,6 +683,7 @@ export function EnvOverview({ e, here }: { e: Env; here?: boolean }) {
     .sort((x, y) => y.count - x.count)
     .slice(0, 3);
   const open = d.data?.issues.filter((i) => !i.closed_at) ?? [];
+  const recovered = d.data?.issues.filter((i) => i.closed_at) ?? [];
   const toTab = (t: string) => `${splunkHref(e.id, e.customerId)}?tab=${t}`;
   const problemsTo = e.customerId ? `/issues?customer=${e.customerId}` : "/issues";
   return (
@@ -697,7 +704,7 @@ export function EnvOverview({ e, here }: { e: Env; here?: boolean }) {
             ]}
           />
           {/* Status first: the open problems sit here, under the figures, instead of in a card at the bottom. */}
-          {(notGreen.length > 0 || open.length > 0 || !!d.error) && (
+          {(notGreen.length > 0 || open.length > 0 || recovered.length > 0 || !!d.error) && (
             <ul className="space-y-1.5 text-sm">
               {open.slice(0, capAll(4)).map((i) => (
                 <li key={i.id} className="flex items-start gap-2">
@@ -706,6 +713,12 @@ export function EnvOverview({ e, here }: { e: Env; here?: boolean }) {
                 </li>
               ))}
               {open.length > 4 && <li className="pl-6"><Link to={problemsTo} className="text-xs text-muted-foreground hover:underline">{open.length - 4} more open</Link></li>}
+              {recovered.slice(0, 3).map((i) => (
+                <li key={i.id} className="flex items-start gap-2 text-muted-foreground">
+                  <StatusIcon tone="ok" className="mt-0.5" />
+                  <Link to={`/issues/${i.id}`} className="hover:underline">Recovered in the last 24 h: {i.title}</Link>
+                </li>
+              ))}
               {notGreen.slice(0, 3).map((f) => (
                 <li key={f.name} className="flex items-start gap-2">
                   <StatusIcon tone={f.health === "red" ? "bad" : "warn"} className="mt-0.5" />

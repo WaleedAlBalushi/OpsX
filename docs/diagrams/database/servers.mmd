@@ -13,6 +13,7 @@ erDiagram
   connections ||--o{ server_file_access : "connection_id"
   servers ||--o| server_file_access : "server_id"
   users ||--o{ server_file_access : "updated_by"
+  servers ||--o| server_status : "server_id"
   users |o--o{ servers : "created_by"
   customers |o--o{ servers : "customer_id"
   connections |o--o{ splunk_config_access : "applier_connection_id"
@@ -55,6 +56,9 @@ erDiagram
     uuid server_id PK, FK
     uuid connection_id FK
     uuid updated_by FK
+  }
+  server_status {
+    uuid server_id PK, FK
   }
   servers {
     uuid id PK

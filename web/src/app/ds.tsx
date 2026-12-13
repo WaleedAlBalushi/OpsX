@@ -111,6 +111,11 @@ export function Posture({ c, env, problems, selected, onPick, pickLabel }: { c: 
           </span>
         ))}
       </div>
+      {c.why && c.why.reasons[0] && (
+        <p className="mb-2.5 truncate text-[12px] text-muted-foreground" title={c.why.reasons.map((r) => `${r.area}: ${r.what}. ${r.explanation}`).join("\n")}>
+          <span className={TEXT[c.overall ?? "unknown"]}>{WORD[c.overall ?? "unknown"] ?? "Unknown"}</span> because of {c.why.reasons[0].area === "Splunk" ? "Splunk " : ""}<span className="font-mono text-[11.5px] text-foreground">{c.why.reasons[0].what}</span>{c.why.total > 1 ? ` and ${c.why.total - 1} more` : ""}
+        </p>
+      )}
       <div className="flex h-1.5 overflow-hidden rounded-full bg-muted" title={`${c.checks.healthy} healthy, ${failing} failing, ${c.checks.unknown} unknown`}>
         <span className="bg-status-ok" style={{ width: `${(c.checks.healthy / Math.max(1, c.checks.total)) * 100}%` }} />
         <span className="bg-status-bad" style={{ width: `${(failing / Math.max(1, c.checks.total)) * 100}%` }} />

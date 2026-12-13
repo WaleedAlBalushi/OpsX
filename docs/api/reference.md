@@ -2,7 +2,7 @@
 
 > Generated from the controllers by `node docs/tools/api.mjs`. Don't edit by hand: change the code or the comment above the handler.
 
-431 routes in 58 controllers. The same routes as an OpenAPI 3.1 file: [openapi.json](openapi.json). Conventions, sign-in, errors and examples: [the API guide](README.md).
+433 routes in 58 controllers. The same routes as an OpenAPI 3.1 file: [openapi.json](openapi.json). Conventions, sign-in, errors and examples: [the API guide](README.md).
 
 How to read an entry:
 
@@ -24,7 +24,7 @@ How to read an entry:
 | [Cloud selector](#cloud-selector) | 2 |
 | [Servers, commands, integrations](#servers-commands-integrations) | 26 |
 | [Add connection](#add-connection) | 19 |
-| [Operations](#operations) | 41 |
+| [Operations](#operations) | 43 |
 | [Platform](#platform) | 3 |
 | [Recovery & Portability](#recovery--portability) | 50 |
 | [Search Studio](#search-studio) | 19 |
@@ -179,8 +179,8 @@ Removing an app stops new sign-ins and sends through mailboxes of that provider 
 
 The activity log, newest first, with filters (kind, category, result, customer, actor, time). Sign-ins and source IPs only for SOC leads and admins.
 
-- **Handler:** [`ActivityController.list`](../../server/src/activity/activity.controller.ts#L214)
-- **Who:** engineer, soc_lead, admin · **Scope:** refused to accounts limited to some customers
+- **Handler:** [`ActivityController.list`](../../server/src/activity/activity.controller.ts#L231)
+- **Who:** engineer, soc_lead, admin · **Scope:** returns only the user's customers
 - **Query:** `before`
 - **Returns:** 200 { rows: [{ id, occurred_at, evidence }], next }
 - **Errors:** 400 “Invalid audit id.”, “Invalid cursor.”, “Invalid id.”, “Invalid ….”, “Unknown approval filter.”, …
@@ -190,8 +190,8 @@ The activity log, newest first, with filters (kind, category, result, customer, 
 
 One activity entry with its before/after detail and related entries.
 
-- **Handler:** [`ActivityController.detail`](../../server/src/activity/activity.controller.ts#L389)
-- **Who:** engineer, soc_lead, admin · **Scope:** refused to accounts limited to some customers
+- **Handler:** [`ActivityController.detail`](../../server/src/activity/activity.controller.ts#L419)
+- **Who:** engineer, soc_lead, admin · **Scope:** returns only the user's customers
 - **Path:** `id`
 - **Returns:** 200 { related: [{ evidence }], id, category, occurred_at, aws_account_ref, resources: [{ id }], evidence }
 - **Errors:** 400 “Invalid id.” · 404
@@ -201,8 +201,8 @@ One activity entry with its before/after detail and related entries.
 
 The filtered activity log as CSV; cells that a spreadsheet would run as formulas are neutralised.
 
-- **Handler:** [`ActivityController.export`](../../server/src/activity/activity.controller.ts#L343)
-- **Who:** engineer, soc_lead, admin · **Scope:** refused to accounts limited to some customers
+- **Handler:** [`ActivityController.export`](../../server/src/activity/activity.controller.ts#L371)
+- **Who:** engineer, soc_lead, admin · **Scope:** returns only the user's customers
 - **Query:** `format`
 - **Returns:** 200 written by the handler (a file or a redirect)
 - **Errors:** 400 “Invalid audit id.”, “Invalid id.”, “Invalid ….”, “Unknown approval filter.”, “Unknown ….”, …
@@ -212,8 +212,8 @@ The filtered activity log as CSV; cells that a spreadsheet would run as formulas
 
 The filter values that exist in the log, with counts.
 
-- **Handler:** [`ActivityController.facets`](../../server/src/activity/activity.controller.ts#L259)
-- **Who:** engineer, soc_lead, admin · **Scope:** refused to accounts limited to some customers
+- **Handler:** [`ActivityController.facets`](../../server/src/activity/activity.controller.ts#L278)
+- **Who:** engineer, soc_lead, admin · **Scope:** returns only the user's customers
 - **Returns:** 200 { actors: [string], accounts: [string], regions: [string], customers: [{ id, name }] }
 - **Used by:** [ChangeHistory.tsx](../../web/src/app/pages/ChangeHistory.tsx), [Operations.tsx](../../web/src/app/pages/Operations.tsx) · covered by the smoke test
 
@@ -221,8 +221,8 @@ The filter values that exist in the log, with counts.
 
 Routine calls for the same filters, as one count per call (what the list hides with ?routine=hide).
 
-- **Handler:** [`ActivityController.routine`](../../server/src/activity/activity.controller.ts#L243)
-- **Who:** engineer, soc_lead, admin · **Scope:** refused to accounts limited to some customers
+- **Handler:** [`ActivityController.routine`](../../server/src/activity/activity.controller.ts#L261)
+- **Who:** engineer, soc_lead, admin · **Scope:** returns only the user's customers
 - **Returns:** 200 { total, calls: [{ what, action, n, last, resources }] }
 - **Errors:** 400 “Invalid audit id.”, “Invalid id.”, “Invalid ….”, “Unknown approval filter.”, “Unknown ….”, …
 - **Used by:** [Operations.tsx](../../web/src/app/pages/Operations.tsx)
@@ -231,19 +231,19 @@ Routine calls for the same filters, as one count per call (what the list hides w
 
 Walk the whole hash chain and say whether any entry was edited or removed.
 
-- **Handler:** [`ActivityController.verify`](../../server/src/activity/activity.controller.ts#L329)
+- **Handler:** [`ActivityController.verify`](../../server/src/activity/activity.controller.ts#L356)
 - **Who:** soc_lead, admin · **Scope:** refused to accounts limited to some customers
 - **Returns:** 200 { ok, checked, bad_id, head }
-- **Used by:** [Activity.tsx](../../web/src/pages/Activity.tsx) · covered by the smoke test
+- **Used by:** [ChangeHistory.tsx](../../web/src/app/pages/ChangeHistory.tsx), [Activity.tsx](../../web/src/pages/Activity.tsx) · covered by the smoke test
 
 ### GET /activity/visibility
 
 What the log can and can't see. A Region whose CloudTrail read is denied or never ran is a gap, not "no activity".
 
-- **Handler:** [`ActivityController.visibility`](../../server/src/activity/activity.controller.ts#L286)
+- **Handler:** [`ActivityController.visibility`](../../server/src/activity/activity.controller.ts#L310)
 - **Who:** engineer, soc_lead, admin · **Scope:** refused to accounts limited to some customers
 - **Returns:** 200 { opsx_since, retention_days, copied: [{ source, updated_at }], aws: [{ account, name, region, state, missing_action, error, last_success, checked_to }], limits: [string] }
-- **Used by:** [Operations.tsx](../../web/src/app/pages/Operations.tsx) · covered by the smoke test
+- **Used by:** [ChangeHistory.tsx](../../web/src/app/pages/ChangeHistory.tsx), [Operations.tsx](../../web/src/app/pages/Operations.tsx) · covered by the smoke test
 
 ### POST /change-history/evidence/preview
 
@@ -1014,7 +1014,7 @@ Telemetry · Blind spots: what OpsX expects but can't see, and when it wasn't ab
 
 Every customer's dedicated Splunk at a glance, from recorded results only.
 
-- **Handler:** [`ConsoleController.overview`](../../server/src/assurance/console.controller.ts#L90)
+- **Handler:** [`ConsoleController.overview`](../../server/src/assurance/console.controller.ts#L92)
 - **Who:** any signed-in user · **Scope:** refused to accounts limited to some customers
 - **Query:** `customerId`, `hours`
 - **Returns:** 200 { hours, summary: { customers, attention, situations, splunkProblems, environments, sourcesAffected, unverifiable }, lastCheck, matrix: [{ id, name, status, splunk, telemetry, siem, ingestion, infrastructure, active }], environments: [{ id, name, customerId, reachable, health, healthNote, lastRead, metricsAt, infrastructure: { … }, resources: { … } \\| null }], activity: [{ key, at, kind, title, condition, customer, to }] }
@@ -1025,10 +1025,10 @@ Every customer's dedicated Splunk at a glance, from recorded results only.
 
 Volume & Quality: "Are logs arriving in normal amounts, on time and usable?" From recorded check results.
 
-- **Handler:** [`ConsoleController.volumeQuality`](../../server/src/assurance/console.controller.ts#L320)
+- **Handler:** [`ConsoleController.volumeQuality`](../../server/src/assurance/console.controller.ts#L322)
 - **Who:** any signed-in user · **Scope:** refused to accounts limited to some customers
 - **Query:** `customerId`, `hours`
-- **Returns:** 200 { hours, items: [{ stale, history: [object], id, kind, subject, customer_id, customer, expected_value, condition, actual, explanation, evaluated_at }] }
+- **Returns:** 200 { hours, items: [{ stale, history: [object], gaps: [object], id, kind, subject, customer_id, customer, expected_value, condition, actual, explanation, evaluated_at }] }
 - **Errors:** 400 “Invalid id.”
 - **Used by:** [Telemetry.tsx](../../web/src/app/pages/Telemetry.tsx)
 
@@ -1135,7 +1135,7 @@ what drives a customer's ingestion. Measured from each Splunk's licence usage lo
 
 Customers · Assurance profile: "Is this customer getting what they were promised, area by area?"
 
-- **Handler:** [`ChartsController.profile`](../../server/src/assurance/charts.controller.ts#L1135)
+- **Handler:** [`ChartsController.profile`](../../server/src/assurance/charts.controller.ts#L1182)
 - **Who:** any signed-in user · **Scope:** refused to accounts limited to some customers
 - **Path:** `id`
 - **Returns:** 200 { customer: { id, name, status, timezone, owner_team }, areas: { service: { … }, telemetry: { … }, infrastructure: { … } }, steps: [{ name, state, detail }], items: [{ label, state, id, area, kind, subject, value, unit, connection_name, condition, evidence, actual, explanation, evaluated_at, stale, issue_id }], connections: [{ id, name, kind, status, health, health_explanation, last_discovery }], openIssues, areaDays: [{ area, day, healthy, total }], verifiedRecoveries }
@@ -1208,13 +1208,13 @@ Infrastructure: "Are the servers behind the service healthy?"
 
 Infrastructure · Server why?: 24 h of CPU, memory and disk, Splunk's health report and a conclusion.
 
-- **Handler:** [`ChartsController.server`](../../server/src/assurance/charts.controller.ts#L1039)
+- **Handler:** [`ChartsController.server`](../../server/src/assurance/charts.controller.ts#L1086)
 - **Who:** any signed-in user · **Scope:** refused to accounts limited to some customers
 - **Path:** `id`
 - **Query:** `hours`
 - **Returns:** 200 { id, name, hours, host, customerId, health: { kind, value, observed_at } \\| null, metrics: { kind, value, observed_at } \\| null, history: { resources: [{ … }], disks: [{ … }] } \\| null, historyError, processes: [{ process, cpuPercent, memMb }] \\| null, processesError, indexes: [{ subject, size_mb, max_mb, observed_at }], conclusion, issues: [object] }
 - **Errors:** 400 “Invalid id.” · 404
-- **Used by:** [nav.ts](../../web/src/app/nav.ts), [Ingestion.tsx](../../web/src/app/pages/Ingestion.tsx), [Splunk.tsx](../../web/src/app/pages/Splunk.tsx), [Telemetry.tsx](../../web/src/pages/Telemetry.tsx) · covered by the smoke test
+- **Used by:** [nav.ts](../../web/src/app/nav.ts), [Ingestion.tsx](../../web/src/app/pages/Ingestion.tsx), [Splunk.tsx](../../web/src/app/pages/Splunk.tsx) · covered by the smoke test
 
 ### GET /ingestion/fleet
 
@@ -1240,7 +1240,7 @@ Primary question of the Issues page: what is not Healthy right now, and why?
 
 Issues · Why?: one issue with its evidence history, investigation and timeline.
 
-- **Handler:** [`ChartsController.issue`](../../server/src/assurance/charts.controller.ts#L782)
+- **Handler:** [`ChartsController.issue`](../../server/src/assurance/charts.controller.ts#L829)
 - **Who:** any signed-in user · **Scope:** refused to accounts limited to some customers
 - **Path:** `id`
 - **Query:** `hours`
@@ -1286,7 +1286,7 @@ Run the matching playbook on an alarm again, now.
 
 Issues · Why?: events per 5 min for the last 3 h against the typical range of the 24 h before.
 
-- **Handler:** [`ChartsController.volume`](../../server/src/assurance/charts.controller.ts#L269)
+- **Handler:** [`ChartsController.volume`](../../server/src/assurance/charts.controller.ts#L314)
 - **Who:** any signed-in user · **Scope:** refused to accounts limited to some customers
 - **Path:** `id`
 - **Query:** `hours`
@@ -1438,9 +1438,9 @@ Dry run: replay a playbook on a real issue now and show every step's result, wit
 
 Customers · portfolio: one card per customer so engineers can go through them quickly — the three areas, today's licence use, open issues, 14 days of results and what setup step is missing.
 
-- **Handler:** [`ChartsController.portfolio`](../../server/src/assurance/charts.controller.ts#L610)
+- **Handler:** [`ChartsController.portfolio`](../../server/src/assurance/charts.controller.ts#L655)
 - **Who:** any signed-in user · **Scope:** refused to accounts limited to some customers
-- **Returns:** 200 [{ id, name, code, status, timezone, ownerTeam, connections, overall, areas: { telemetry, service, infrastructure }, checks: { total, healthy, unknown }, licence: { scope, index, approvedMib, usedMib, percent, condition, evaluatedAt } \\| null, problems: { open, broken }, issues: { open, broken, worst: { … } \\| null }, days: [{ day, value }], lastEvidence, next: { text, to } \\| null }]
+- **Returns:** 200 [{ id, name, code, status, timezone, ownerTeam, connections, overall, areas: { telemetry, service, infrastructure }, why: { total, checks, reasons: [object] } \\| null, checks: { total, healthy, unknown }, licence: { scope, index, approvedMib, usedMib, percent, condition, evaluatedAt } \\| null, problems: { open, broken }, issues: { open, broken, worst: { … } \\| null }, days: [{ day, value }], lastEvidence, next: { text, to } \\| null }]
 - **Used by:** [Palette.tsx](../../web/src/Palette.tsx), [AppShell.tsx](../../web/src/app/AppShell.tsx), [account-workspace.tsx](../../web/src/app/aws/account-workspace.tsx), [ds.tsx](../../web/src/app/ds.tsx) · covered by the smoke test
 
 ### GET /problems/summary
@@ -1726,7 +1726,7 @@ Telemetry · History: when each source was fine, late, silent or unverifiable.
 
 Telemetry · Ingestion & licence: MiB per customer day for 30 days, from Splunk's licence usage log.
 
-- **Handler:** [`ChartsController.licence`](../../server/src/assurance/charts.controller.ts#L933)
+- **Handler:** [`ChartsController.licence`](../../server/src/assurance/charts.controller.ts#L980)
 - **Who:** any signed-in user · **Scope:** refused to accounts limited to some customers
 - **Query:** `customerId`
 - **Returns:** 200 { customer: { id, name, timezone }, allowances: [{ itemId, index, hours: [object], why: { … } \\| null, whyError, approvedMib, timeZone, connection, error, days: [object], latest: { … } \\| null }] }
@@ -1766,7 +1766,7 @@ SIEM health · Scheduled searches: the scheduler of every Splunk, the approved s
 
 One monitored source: its recorded results, past gaps and measured events, for the source detail panel.
 
-- **Handler:** [`ChartsController.source`](../../server/src/assurance/charts.controller.ts#L286)
+- **Handler:** [`ChartsController.source`](../../server/src/assurance/charts.controller.ts#L331)
 - **Who:** any signed-in user · **Scope:** refused to accounts limited to some customers
 - **Path:** `itemId`
 - **Query:** `hours`
@@ -1778,7 +1778,7 @@ One monitored source: its recorded results, past gaps and measured events, for t
 
 One monitored source as an engineer thinks of it: a host, an index or a sourcetype of one customer, with every expectation OpsX has about it (a host has its host check plus one per expected log type), their latest results, hourly history, problems, delivery verifications and related sources. Stored results only, plus one bounded, cached, read-only volume search for the source itself.
 
-- **Handler:** [`ChartsController.sourceDetail`](../../server/src/assurance/charts.controller.ts#L338)
+- **Handler:** [`ChartsController.sourceDetail`](../../server/src/assurance/charts.controller.ts#L383)
 - **Who:** any signed-in user · **Scope:** refused to accounts limited to some customers
 - **Path:** `customerId`, `type`, `name`
 - **Query:** `hours`
@@ -1921,7 +1921,7 @@ The kinds and relations a person may record, with their meaning.
 
 Sign in with username and password. Five wrong passwords lock the account for 15 minutes; an unknown username gets the same answer.
 
-- **Handler:** [`AuthController.login`](../../server/src/auth/auth.controller.ts#L115)
+- **Handler:** [`AuthController.login`](../../server/src/auth/auth.controller.ts#L116)
 - **Who:** nobody needs to sign in
 - **Body:** `username`, `password`
 - **Returns:** 200 { stage }
@@ -1932,7 +1932,7 @@ Sign in with username and password. Five wrong passwords lock the account for 15
 
 End this session.
 
-- **Handler:** [`AuthController.logout`](../../server/src/auth/auth.controller.ts#L244)
+- **Handler:** [`AuthController.logout`](../../server/src/auth/auth.controller.ts#L245)
 - **Who:** nobody needs to sign in
 - **Returns:** 200 { ok }
 - **Used by:** [auth.tsx](../../web/src/auth.tsx)
@@ -1941,7 +1941,7 @@ End this session.
 
 Who is signed in, the role, the stage (a temporary password must be changed first) and whether the account is limited to some customers.
 
-- **Handler:** [`AuthController.me`](../../server/src/auth/auth.controller.ts#L191)
+- **Handler:** [`AuthController.me`](../../server/src/auth/auth.controller.ts#L192)
 - **Who:** any signed-in user (also while a temporary password is still set) · **Scope:** holds no customer data
 - **Returns:** 200 { user: { id, username, email, name, role }, stage, limited }
 - **Used by:** [auth.tsx](../../web/src/auth.tsx) · covered by the smoke test
@@ -1950,7 +1950,7 @@ Who is signed in, the role, the stage (a temporary password must be changed firs
 
 Change your own password. Every other session of the account ends.
 
-- **Handler:** [`AuthController.changePassword`](../../server/src/auth/auth.controller.ts#L199)
+- **Handler:** [`AuthController.changePassword`](../../server/src/auth/auth.controller.ts#L200)
 - **Who:** any signed-in user (also while a temporary password is still set) · **Scope:** holds no customer data
 - **Body:** `current`, `next`
 - **Returns:** 200 { stage }
@@ -1961,7 +1961,7 @@ Change your own password. Every other session of the account ends.
 
 Whether the first admin still has to be created, and whether this address needs the one-time link.
 
-- **Handler:** [`AuthController.setupStatus`](../../server/src/auth/auth.controller.ts#L65)
+- **Handler:** [`AuthController.setupStatus`](../../server/src/auth/auth.controller.ts#L66)
 - **Who:** nobody needs to sign in
 - **Returns:** 200 { needsSetup, linkNeeded }
 - **Used by:** [Auth.tsx](../../web/src/app/pages/Auth.tsx), [auth.tsx](../../web/src/auth.tsx), [opsxctl](../../cli/opsxctl) · covered by the smoke test
@@ -1970,7 +1970,7 @@ Whether the first admin still has to be created, and whether this address needs 
 
 Creates the first admin: on this machine or through a tunnel, or with the installer's one-time link. Refused for good once any user exists (checked under a table lock, so two requests can't both win).
 
-- **Handler:** [`AuthController.setup`](../../server/src/auth/auth.controller.ts#L76)
+- **Handler:** [`AuthController.setup`](../../server/src/auth/auth.controller.ts#L77)
 - **Who:** nobody needs to sign in
 - **Body:** `setupToken`, `password`, `name` (reqText 120)
 - **Returns:** 201 { ok }
@@ -2170,7 +2170,7 @@ Change a billing connection's request limit or refresh interval.
 
 Everything the Cost & Budgets page shows for one billing connection: AWS's numbers and OpsX's labelled comparisons.
 
-- **Handler:** [`AwsBillingController.cost`](../../server/src/aws/billing.controller.ts#L385)
+- **Handler:** [`AwsBillingController.cost`](../../server/src/aws/billing.controller.ts#L387)
 - **Who:** any signed-in user · **Scope:** refused to accounts limited to some customers
 - **Path:** `id`
 - **Returns:** 200 { reconcile: { figures: [{ … }], differences: [{ … }], components: { … } }, usage: [{ period, amount, quantity, quantityUnit, key, unit, estimated, costs, quantity_unit }], explanations: [{ awsAnomalies: [object], topUsage: [object], changesNear: [object], verdict, service, last7, prev7 }], billing: { id, name, account_id, last_refresh, parts, cap, used_today, refresh_hours }, summary: { unit, mtd, prevSame, prevMonth, daily: [{ … }], services: [{ … }], increases: [{ … }], window: { … } }, months: [{ period, amount, dimension, key, unit, estimated }], data, idle: [object] }
@@ -2192,7 +2192,7 @@ Test each billing API the connection needs.
 
 The financial view of one billing connection, from what the collector stored (no AWS call is made here). ?month=YYYY-MM picks the month for customer allocation (default: this month).
 
-- **Handler:** [`AwsBillingController.finance`](../../server/src/aws/billing.controller.ts#L271)
+- **Handler:** [`AwsBillingController.finance`](../../server/src/aws/billing.controller.ts#L273)
 - **Who:** any signed-in user · **Scope:** refused to accounts limited to some customers
 - **Path:** `id`
 - **Query:** `month`
@@ -2302,7 +2302,7 @@ Resource Explorer: every discovered resource, filtered. Records Resource Explore
 - **Handler:** [`AwsController.inventory`](../../server/src/aws/aws.controller.ts#L882)
 - **Who:** any signed-in user · **Scope:** refused to accounts limited to some customers
 - **Query:** `accountId`, `category`, `type`, `region`, `q`, `gone`
-- **Returns:** 200 { rows: [object], facets: [{ category, type, region, n }], limit, gaps: [{ title, account, region, collector, state, missing_action }] }
+- **Returns:** 200 { rows: [object], facets: [{ category, type, region, n }], limit, gaps: [{ title, category, account, region, collector, state, missing_action }] }
 - **Errors:** 400 “Invalid id.”
 - **Used by:** [admin-parts.tsx](../../web/src/app/aws/admin-parts.tsx), [Aws.tsx](../../web/src/app/pages/Aws.tsx), [AwsInventory.tsx](../../web/src/app/pages/AwsInventory.tsx) · covered by the smoke test
 
@@ -2310,7 +2310,7 @@ Resource Explorer: every discovered resource, filtered. Records Resource Explore
 
 One resource with its configuration, links (both directions, with the evidence of each) and recent changes.
 
-- **Handler:** [`AwsController.item`](../../server/src/aws/aws.controller.ts#L948)
+- **Handler:** [`AwsController.item`](../../server/src/aws/aws.controller.ts#L952)
 - **Who:** any signed-in user · **Scope:** refused to accounts limited to some customers
 - **Path:** `rowId`
 - **Returns:** 200 { resource: { account_id, type, resource_id, region }, links: [object], changes: [object] }
@@ -2321,7 +2321,7 @@ One resource with its configuration, links (both directions, with the evidence o
 
 Stored CloudWatch points of one instance.
 
-- **Handler:** [`AwsController.metrics`](../../server/src/aws/aws.controller.ts#L1010)
+- **Handler:** [`AwsController.metrics`](../../server/src/aws/aws.controller.ts#L1014)
 - **Who:** any signed-in user · **Scope:** refused to accounts limited to some customers
 - **Path:** `accountId`, `region`, `resourceId`
 - **Query:** `hours`
@@ -2375,7 +2375,7 @@ AWS Config history of one resource, on demand (one read-only call, cached 10 min
 
 Every discovered resource with what was last read about it. `fresh` = read in the last 20 min.
 
-- **Handler:** [`AwsController.resources`](../../server/src/aws/aws.controller.ts#L982)
+- **Handler:** [`AwsController.resources`](../../server/src/aws/aws.controller.ts#L986)
 - **Who:** any signed-in user · **Scope:** refused to accounts limited to some customers
 - **Query:** `type`, `customerId`
 - **Returns:** 200 [object]
@@ -2720,7 +2720,7 @@ Every registered server with its customer, channels and capabilities.
 
 - **Handler:** [`ServersController.list`](../../server/src/execution/servers.controller.ts#L102)
 - **Who:** any signed-in user · **Scope:** refused to accounts limited to some customers
-- **Returns:** 200 [{ customer_name, splunk_host, source, created_at, updated_at, routes: [{ bindingId, connectionId, connectionName, kind, explicit, usable, why, checkable, check }], capability: { key, available, why }, id, name, address, os, customer_id, environment, tags, aws_instance_id }]
+- **Returns:** 200 [{ customer_name, splunk_host, source, created_at, updated_at, routes: [{ bindingId, connectionId, connectionName, kind, explicit, usable, why, checkable, check }], capability: { key, available, why }, status: { power, power_why, power_at, reach, reach_why, reach_at, last_ok_at }, id, name, address, os, customer_id, environment, tags, aws_instance_id }]
 - **Used by:** [account-workspace.tsx](../../web/src/app/aws/account-workspace.tsx), [nav.ts](../../web/src/app/nav.ts), [AccessHub.tsx](../../web/src/app/pages/AccessHub.tsx), [ServerFiles.tsx](../../web/src/app/pages/ServerFiles.tsx) · covered by the smoke test
 
 ### POST /servers
@@ -2752,7 +2752,7 @@ One server with its bindings, capabilities and recent runs.
 - **Handler:** [`ServersController.get`](../../server/src/execution/servers.controller.ts#L143)
 - **Who:** any signed-in user · **Scope:** refused to accounts limited to some customers
 - **Path:** `id`
-- **Returns:** 200 { customer_name, splunk_host, source, created_at, updated_at, routes: [{ bindingId, connectionId, connectionName, kind, explicit, usable, why, checkable, check: { … } \\| null }], capability: { key, available, why }, id, name, address, os, customer_id, environment, tags, aws_instance_id }
+- **Returns:** 200 { customer_name, splunk_host, source, created_at, updated_at, routes: [{ bindingId, connectionId, connectionName, kind, explicit, usable, why, checkable, check: { … } \\| null }], capability: { key, available, why }, status: { power, power_why, power_at, reach, reach_why, reach_at, last_ok_at }, id, name, address, os, customer_id, environment, tags, aws_instance_id }
 - **Errors:** 400 “Invalid id.” · 404
 - **Used by:** [nav.ts](../../web/src/app/nav.ts), [ConfigLinks.tsx](../../web/src/app/pages/ConfigLinks.tsx), [Connections.tsx](../../web/src/app/pages/Connections.tsx), [Customers.tsx](../../web/src/app/pages/Customers.tsx) · covered by the smoke test
 
@@ -2984,7 +2984,7 @@ The one button. An unused command of yours is reused, so clicking twice makes no
 
 What is connected: one entry per server or AWS account with its capabilities.
 
-- **Handler:** [`EnvironmentsController.list`](../../server/src/onboarding/environments.controller.ts#L29)
+- **Handler:** [`EnvironmentsController.list`](../../server/src/onboarding/environments.controller.ts#L31)
 - **Who:** viewer, engineer, soc_lead, admin · **Scope:** returns only the user's customers
 - **Returns:** 200 { environments: [{ key, type, id, name, customer: { … } \\| null, environment, identity: [string], via, integrations: [string], capabilities: [object], connections: [object], enrollment: { … } \\| null, status, why }], platform: [string], unused: [string] }
 - **Used by:** [Connections.tsx](../../web/src/app/pages/Connections.tsx) · covered by the smoke test
@@ -2993,7 +2993,7 @@ What is connected: one entry per server or AWS account with its capabilities.
 
 check: asks the agent now (engineers). on / off: whether OpsX may use it at all (admins). Nothing is uninstalled.
 
-- **Handler:** [`EnvironmentsController.capability`](../../server/src/onboarding/environments.controller.ts#L36)
+- **Handler:** [`EnvironmentsController.capability`](../../server/src/onboarding/environments.controller.ts#L38)
 - **Who:** engineer, soc_lead, admin · **Scope:** refused to accounts limited to some customers
 - **Path:** `id`, `cap`
 - **Body:** `action`
@@ -3005,7 +3005,7 @@ check: asks the agent now (engineers). on / off: whether OpsX may use it at all 
 
 What disconnecting this server would remove from OpsX, what stays, and what must be settled first.
 
-- **Handler:** [`EnvironmentsController.plan`](../../server/src/onboarding/environments.controller.ts#L116)
+- **Handler:** [`EnvironmentsController.plan`](../../server/src/onboarding/environments.controller.ts#L126)
 - **Who:** admin · **Scope:** refused to accounts limited to some customers
 - **Path:** `id`
 - **Returns:** 200 { seen, name, enrollments: [{ id, name, provider }], servers: [{ id, name }], setUps: [{ kind, label, key, name }], connections: [{ id, name, kind }], kept: [{ name, why }], also: [{ what, count }], blockers: [string], outside: { servers: [string], splunk: [string], aws: [string] } }
@@ -3016,7 +3016,7 @@ What disconnecting this server would remove from OpsX, what stays, and what must
 
 Disconnect a server from OpsX after the admin's password, if nothing changed since the plan. Nothing changes on the server.
 
-- **Handler:** [`EnvironmentsController.disconnect`](../../server/src/onboarding/environments.controller.ts#L127)
+- **Handler:** [`EnvironmentsController.disconnect`](../../server/src/onboarding/environments.controller.ts#L137)
 - **Who:** admin · **Scope:** refused to accounts limited to some customers
 - **Path:** `id`
 - **Returns:** 201 { ok, outside: { servers: [string], splunk: [string], aws: [string] }, removed: { servers, connections, setUps } }
@@ -3027,7 +3027,7 @@ Disconnect a server from OpsX after the admin's password, if nothing changed sin
 
 Moves a server, with its SIEM connections, to a customer, a new customer, or shared.
 
-- **Handler:** [`EnvironmentsController.owner`](../../server/src/onboarding/environments.controller.ts#L102)
+- **Handler:** [`EnvironmentsController.owner`](../../server/src/onboarding/environments.controller.ts#L112)
 - **Who:** admin · **Scope:** refused to accounts limited to some customers
 - **Path:** `id`
 - **Returns:** 201 { ok, customer }
@@ -3052,6 +3052,8 @@ Moves a server, with its SIEM connections, to a customer, a new customer, or sha
 | [`POST /aws/operations/connections/:id/enabled`](#post-awsoperationsconnectionsidenabled) | Switch a change role on or off. | admin |
 | [`POST /aws/operations/connections/:id/test`](#post-awsoperationsconnectionsidtest) | Test: assume the role, confirm the account, and ask AWS (DryRun: nothing happens) whether each action is allowed. | admin |
 | [`GET /aws/operations/iam`](#get-awsoperationsiam) | The IAM policies to create a change role with: generated from the catalog, limited to the account's Regions. | admin |
+| [`GET /aws/operations/manage/:accountRef`](#get-awsoperationsmanageaccountref) | Management of an account OpsX reads: the one command that creates its roles there, and what works already. | admin |
+| [`POST /aws/operations/manage/:accountRef/check`](#post-awsoperationsmanageaccountrefcheck) | Look for the roles the command made and put them to use: checks with DryRun, registers, lets changes be requested. | admin |
 | [`GET /aws/operations/policies`](#get-awsoperationspolicies) | Who may request which action, where. Without a policy everything is denied. | engineer, soc_lead, admin |
 | [`POST /aws/operations/policies`](#post-awsoperationspolicies) | Add an operation policy (allow or deny). | admin |
 | [`DELETE /aws/operations/policies/:id`](#delete-awsoperationspoliciesid) | Remove an operation policy. | admin |
@@ -3084,7 +3086,7 @@ Moves a server, with its SIEM connections, to a customer, a new customer, or sha
 
 Operations (AWS and Splunk) with their state, newest first.
 
-- **Handler:** [`OperationsController.list`](../../server/src/operations/operations.controller.ts#L345)
+- **Handler:** [`OperationsController.list`](../../server/src/operations/operations.controller.ts#L337)
 - **Who:** engineer, soc_lead, admin · **Scope:** refused to accounts limited to some customers
 - **Query:** `status`, `resourceRow`
 - **Returns:** 200 [object]
@@ -3095,7 +3097,7 @@ Operations (AWS and Splunk) with their state, newest first.
 
 Request an operation from its preview. It runs only after the policy's approvals, and only if the target hasn't changed since.
 
-- **Handler:** [`OperationsController.create`](../../server/src/operations/operations.controller.ts#L241)
+- **Handler:** [`OperationsController.create`](../../server/src/operations/operations.controller.ts#L233)
 - **Who:** engineer, soc_lead, admin · **Scope:** refused to accounts limited to some customers
 - **Body:** `idempotencyKey`, `stack`, `resourceRow`, `note` (text { optional: true, max: 1000 }), `changeRef`, `action`, `input`, `stateHash`
 - **Returns:** 201 { decisions: [object], override: { allowed, reason, environment } \\| null, target_kind, action, resource_id, resource_row, requested_by, status, risk }
@@ -3106,7 +3108,7 @@ Request an operation from its preview. It runs only after the policy's approvals
 
 One operation: request, risk, approvals, steps, result and what was read back.
 
-- **Handler:** [`OperationsController.detail`](../../server/src/operations/operations.controller.ts#L846)
+- **Handler:** [`OperationsController.detail`](../../server/src/operations/operations.controller.ts#L675)
 - **Who:** engineer, soc_lead, admin · **Scope:** refused to accounts limited to some customers
 - **Path:** `id`
 - **Returns:** 200 { decisions: [object], override: { allowed, reason, environment } \\| null, target_kind, action, resource_id, resource_row, requested_by, status, risk }
@@ -3117,7 +3119,7 @@ One operation: request, risk, approvals, steps, result and what was read back.
 
 Approve an operation. Nobody approves their own; a critical one needs two people, each with their password.
 
-- **Handler:** [`OperationsController.approve`](../../server/src/operations/operations.controller.ts#L898)
+- **Handler:** [`OperationsController.approve`](../../server/src/operations/operations.controller.ts#L727)
 - **Who:** soc_lead, admin · **Scope:** refused to accounts limited to some customers
 - **Path:** `id`
 - **Body:** `note` (text { optional: true, max: 1000 }), `password`
@@ -3129,7 +3131,7 @@ Approve an operation. Nobody approves their own; a critical one needs two people
 
 Cancel an operation that hasn't started.
 
-- **Handler:** [`OperationsController.cancel`](../../server/src/operations/operations.controller.ts#L999)
+- **Handler:** [`OperationsController.cancel`](../../server/src/operations/operations.controller.ts#L828)
 - **Who:** engineer, soc_lead, admin · **Scope:** refused to accounts limited to some customers
 - **Path:** `id`
 - **Returns:** 201 { decisions: [object], override: { allowed, reason, environment } \\| null, target_kind, action, resource_id, resource_row, requested_by, status, risk }
@@ -3140,7 +3142,7 @@ Cancel an operation that hasn't started.
 
 An admin authorizes their own operation (permitted environments only). Recorded as an override, not an approval.
 
-- **Handler:** [`OperationsController.adminOverride`](../../server/src/operations/operations.controller.ts#L869)
+- **Handler:** [`OperationsController.adminOverride`](../../server/src/operations/operations.controller.ts#L698)
 - **Who:** admin · **Scope:** refused to accounts limited to some customers
 - **Path:** `id`
 - **Body:** `confirm`, `reason` (text { max: 1000 })
@@ -3152,7 +3154,7 @@ An admin authorizes their own operation (permitted environments only). Recorded 
 
 Reject a waiting operation with a reason.
 
-- **Handler:** [`OperationsController.reject`](../../server/src/operations/operations.controller.ts#L905)
+- **Handler:** [`OperationsController.reject`](../../server/src/operations/operations.controller.ts#L734)
 - **Who:** soc_lead, admin · **Scope:** refused to accounts limited to some customers
 - **Path:** `id`
 - **Body:** `note` (text { optional: true, max: 1000 }), `password`
@@ -3164,7 +3166,7 @@ Reject a waiting operation with a reason.
 
 Which actions this person may run on one resource now, and why not. With live=1 an instance's state is read from AWS first (read-only); if that fails, the stored state is used and the answer says so.
 
-- **Handler:** [`OperationsController.catalog`](../../server/src/operations/operations.controller.ts#L175)
+- **Handler:** [`OperationsController.catalog`](../../server/src/operations/operations.controller.ts#L167)
 - **Who:** engineer, soc_lead, admin · **Scope:** refused to accounts limited to some customers
 - **Query:** `resourceRow`, `live`
 - **Returns:** 200 { paused, busy: { id, number, status, action } \\| null, self, state: { value, live, error }, actions: [{ id, label, tier, fields: [object], risk, connection, policy: { … }, unavailable }] }
@@ -3175,7 +3177,7 @@ Which actions this person may run on one resource now, and why not. With live=1 
 
 The AWS change roles per account and tier, without their ARNs.
 
-- **Handler:** [`OperationsController.connections`](../../server/src/operations/operations.controller.ts#L491)
+- **Handler:** [`OperationsController.connections`](../../server/src/operations/operations.controller.ts#L483)
 - **Who:** engineer, soc_lead, admin · **Scope:** refused to accounts limited to some customers
 - **Returns:** 200 [{ id, connection_id, name, account_ref, tier, enabled, doctor, doctor_at }]
 - **Used by:** [account-workspace.tsx](../../web/src/app/aws/account-workspace.tsx), [AwsControl.tsx](../../web/src/pages/AwsControl.tsx) · covered by the smoke test
@@ -3184,7 +3186,7 @@ The AWS change roles per account and tier, without their ARNs.
 
 Register a change role for an account and tier.
 
-- **Handler:** [`OperationsController.addConnection`](../../server/src/operations/operations.controller.ts#L529)
+- **Handler:** [`OperationsController.addConnection`](../../server/src/operations/operations.controller.ts#L550)
 - **Who:** admin · **Scope:** refused to accounts limited to some customers
 - **Body:** `accountRef`, `roleArn` (text { max: 2048 }), `tier`, `externalId` (text { max: 1224 })
 - **Returns:** 201 { id }
@@ -3195,7 +3197,7 @@ Register a change role for an account and tier.
 
 Remove a change role from OpsX.
 
-- **Handler:** [`OperationsController.removeConnection`](../../server/src/operations/operations.controller.ts#L808)
+- **Handler:** [`OperationsController.removeConnection`](../../server/src/operations/operations.controller.ts#L637)
 - **Who:** admin · **Scope:** refused to accounts limited to some customers
 - **Path:** `id`
 - **Returns:** 200 { ok }
@@ -3206,7 +3208,7 @@ Remove a change role from OpsX.
 
 Switch a change role on or off.
 
-- **Handler:** [`OperationsController.enableConnection`](../../server/src/operations/operations.controller.ts#L783)
+- **Handler:** [`OperationsController.enableConnection`](../../server/src/operations/operations.controller.ts#L612)
 - **Who:** admin · **Scope:** refused to accounts limited to some customers
 - **Path:** `id`
 - **Body:** `enabled`
@@ -3218,7 +3220,7 @@ Switch a change role on or off.
 
 Test: assume the role, confirm the account, and ask AWS (DryRun: nothing happens) whether each action is allowed.
 
-- **Handler:** [`OperationsController.testConnection`](../../server/src/operations/operations.controller.ts#L590)
+- **Handler:** [`OperationsController.testConnection`](../../server/src/operations/operations.controller.ts#L595)
 - **Who:** admin · **Scope:** refused to accounts limited to some customers
 - **Path:** `id`
 - **Returns:** 201 { status, checks: [{ name, state, detail }] }
@@ -3227,20 +3229,43 @@ Test: assume the role, confirm the account, and ask AWS (DryRun: nothing happens
 
 ### GET /aws/operations/iam
 
-The IAM policies to create a change role with: generated from the catalog, limited to the account's Regions.
+The IAM policies to create a change role with: generated from the catalog, limited to the account's Regions. The principal is the role AWS itself says OpsX runs as; without one there is no policy to show (a guess would be refused).
 
-- **Handler:** [`OperationsController.iam`](../../server/src/operations/operations.controller.ts#L498)
+- **Handler:** [`OperationsController.iam`](../../server/src/operations/operations.controller.ts#L491)
 - **Who:** admin · **Scope:** refused to accounts limited to some customers
 - **Query:** `accountRef`, `tier`
 - **Returns:** 200 { tier, role_name, external_id, permissions: { Version, Statement: [{ … } or { … } or { … }] }, trust: { Version, Statement: [{ … }] }, deploy_role: { trust: { … }, permissions: { … }, name } \\| null, note }
-- **Errors:** 400 “Invalid id.”, “Tier is routine, modify or build.” · 404
+- **Errors:** 400 “Invalid id.”, “Tier is routine, modify or build.” · 404 · 409 “OpsX doesn't know this account's number yet. Test its read connection first.”
 - **Used by:** [AwsControl.tsx](../../web/src/pages/AwsControl.tsx) · covered by the smoke test
+
+### GET /aws/operations/manage/:accountRef
+
+Management of an account OpsX reads: the one command that creates its roles there, and what works already.
+
+- **Handler:** [`OperationsController.manage`](../../server/src/operations/operations.controller.ts#L521)
+- **Who:** admin · **Scope:** refused to accounts limited to some customers
+- **Path:** `accountRef`
+- **Query:** `modify`
+- **Returns:** 200 { account, regions: [string], tiers: [{ tier, enabled, doctor, doctor_at }], blocked, command, other_account: { account, role, resource } \\| null, actions: [{ id, title, tier }] }
+- **Errors:** 400 “Invalid id.” · 404
+- **Used by:** [enable-management.tsx](../../web/src/app/aws/enable-management.tsx)
+
+### POST /aws/operations/manage/:accountRef/check
+
+Look for the roles the command made and put them to use: checks with DryRun, registers, lets changes be requested.
+
+- **Handler:** [`OperationsController.manageCheck`](../../server/src/operations/operations.controller.ts#L540)
+- **Who:** admin · **Scope:** refused to accounts limited to some customers
+- **Path:** `accountRef`
+- **Returns:** 201 { ready: ["routine" \\| "modify"], detail }
+- **Errors:** 400 “Invalid id.” · 404
+- **Used by:** [enable-management.tsx](../../web/src/app/aws/enable-management.tsx)
 
 ### GET /aws/operations/policies
 
 Who may request which action, where. Without a policy everything is denied.
 
-- **Handler:** [`OperationsController.policies`](../../server/src/operations/operations.controller.ts#L406)
+- **Handler:** [`OperationsController.policies`](../../server/src/operations/operations.controller.ts#L398)
 - **Who:** engineer, soc_lead, admin · **Scope:** refused to accounts limited to some customers
 - **Returns:** 200 [object]
 - **Used by:** [AwsControl.tsx](../../web/src/pages/AwsControl.tsx) · covered by the smoke test
@@ -3249,7 +3274,7 @@ Who may request which action, where. Without a policy everything is denied.
 
 Add an operation policy (allow or deny).
 
-- **Handler:** [`OperationsController.addPolicy`](../../server/src/operations/operations.controller.ts#L417)
+- **Handler:** [`OperationsController.addPolicy`](../../server/src/operations/operations.controller.ts#L409)
 - **Who:** admin · **Scope:** refused to accounts limited to some customers
 - **Body:** `effect`, `roles`, `actions`, `accountRef`, `customerId`, `note` (text { max: 500 })
 - **Returns:** 201 { id } \\| null
@@ -3260,7 +3285,7 @@ Add an operation policy (allow or deny).
 
 Remove an operation policy.
 
-- **Handler:** [`OperationsController.removePolicy`](../../server/src/operations/operations.controller.ts#L471)
+- **Handler:** [`OperationsController.removePolicy`](../../server/src/operations/operations.controller.ts#L463)
 - **Who:** admin · **Scope:** refused to accounts limited to some customers
 - **Path:** `id`
 - **Returns:** 200 { ok }
@@ -3271,7 +3296,7 @@ Remove an operation policy.
 
 What an operation would do: current state, changes, impact, risk and approvals. Nothing is changed.
 
-- **Handler:** [`OperationsController.preview`](../../server/src/operations/operations.controller.ts#L227)
+- **Handler:** [`OperationsController.preview`](../../server/src/operations/operations.controller.ts#L219)
 - **Who:** engineer, soc_lead, admin · **Scope:** refused to accounts limited to some customers
 - **Body:** `stack`, `resourceRow`, `action`, `input`
 - **Returns:** 201 { policy: { decision, approvals, rule, reason }, changes: [{ field, from, to }], warnings: [string], cost, impact: { dependents: [{ … }], uses: [{ … }], monitored: [{ … }], customer, self, selfLinked, unknown: [string] } \\| null, action, label, risk, tier, input, live, state_hash, precondition }
@@ -3282,7 +3307,7 @@ What an operation would do: current state, changes, impact, risk and approvals. 
 
 Whether operations are paused, and by whom.
 
-- **Handler:** [`OperationsController.settings`](../../server/src/operations/operations.controller.ts#L364)
+- **Handler:** [`OperationsController.settings`](../../server/src/operations/operations.controller.ts#L356)
 - **Who:** engineer, soc_lead, admin · **Scope:** refused to accounts limited to some customers
 - **Returns:** 200 object \\| null
 - **Used by:** [account-workspace.tsx](../../web/src/app/aws/account-workspace.tsx), [AwsControl.tsx](../../web/src/pages/AwsControl.tsx) · covered by the smoke test
@@ -3291,7 +3316,7 @@ Whether operations are paused, and by whom.
 
 Pause or resume all operations (the kill switch; connections being made pause too).
 
-- **Handler:** [`OperationsController.setSettings`](../../server/src/operations/operations.controller.ts#L386)
+- **Handler:** [`OperationsController.setSettings`](../../server/src/operations/operations.controller.ts#L378)
 - **Who:** admin · **Scope:** refused to accounts limited to some customers
 - **Body:** `paused`, `note` (text { optional: true, max: 500 })
 - **Returns:** 201 object \\| null
@@ -3302,7 +3327,7 @@ Pause or resume all operations (the kill switch; connections being made pause to
 
 Where an admin may authorize their own operations (ADR-0013). Production can't be listed.
 
-- **Handler:** [`OperationsController.setOverride`](../../server/src/operations/operations.controller.ts#L373)
+- **Handler:** [`OperationsController.setOverride`](../../server/src/operations/operations.controller.ts#L365)
 - **Who:** admin · **Scope:** refused to accounts limited to some customers
 - **Body:** `environments`
 - **Returns:** 201 object \\| null

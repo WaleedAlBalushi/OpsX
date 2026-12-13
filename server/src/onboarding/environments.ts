@@ -18,7 +18,7 @@ export interface Environment {
   enrollment: { id: string; state: string } | null; status: "ok" | "warn" | "unknown"; why: string;
 }
 
-export const CAP_LABEL: Record<string, string> = { siem: "Search and health", files: "Files", discover: "Discovery and recovery", splunk_config_read: "Splunk configuration (read)", splunk_control: "Splunk service control", splunk_config_apply: "Splunk configuration changes" };
+export const CAP_LABEL: Record<string, string> = { siem: "Search and health", files: "Files", discover: "Discovery and recovery", splunk_config_read: "Splunk configuration (read)", splunk_control: "Splunk service control", splunk_config_apply: "Splunk configuration changes", commands: "Diagnostic commands" };
 const ORDER = Object.keys(CAP_LABEL);
 const ofConn = (k: ConnRow): Capability => ({
   id: "siem", label: CAP_LABEL.siem!, connection: k.id, checkedAt: k.last_test_at,

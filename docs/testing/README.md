@@ -28,7 +28,8 @@ flowchart TB
 | Server unit tests | `cd server && npx vitest run` | Node 22 | The rules: checks, grouping, policy, planning, parsing, signing |
 | Web unit tests | `cd web && npm test` | Node 22 | Navigation, problems, table logic, report paging, configuration parsing |
 | Smoke test | `bash deploy/smoke-test.sh` | Docker, about 10 min | A fresh install works from empty over the real API: sign-in, roles, isolation, every main feature |
-| EC2 operations | `bash deploy/test-ec2-operations.sh` | Docker, about 5 min | Start, stop and reboot from the button to the audit log, against a stand-in that changes state: live state, roles, approval, change role, one write, read-back, OpsX's own server refused |
+| Diagnostic commands | `bash deploy/diagnostics/test-diag.sh --container` | Docker, under a minute | What the server's list allows and refuses, the drop from root, secrets in logs |
+| EC2 operations, audit, counts | `bash deploy/test-ec2-operations.sh` | Docker, about 6 min | Enabling management, the audit trail and its protection, filter counts, health reasons. Start, stop and reboot from the button to the audit log, against a stand-in that changes state: live state, roles, approval, change role, one write, read-back, OpsX's own server refused |
 | Recovery flow | `bash deploy/recovery/test-opsx-flow.sh` | Docker | Backups end to end through OpsX against an S3 gateway |
 | Recovery agent | `bash deploy/recovery/test-recover.sh`, `test-s3.sh` | Docker | The agent: refusals, dumps, incremental, interruption |
 | Splunk control wrapper | `bash deploy/splunk-control/test-opsx-splunkctl.sh` | bash | Only fixed words are accepted |

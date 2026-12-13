@@ -3,7 +3,7 @@
 // the connection is configured with, and says which role it plays, so a reader connection never needs rights on the
 // diagnostic document (or the other way round).
 
-export type DocKind = "diagnostic" | "control" | "reader" | "applier" | "files" | "recovery";
+export type DocKind = "diagnostic" | "commands" | "control" | "reader" | "applier" | "files" | "recovery";
 
 export interface KnownDocument {
   name: string;
@@ -21,6 +21,13 @@ export const KNOWN_DOCUMENTS: KnownDocument[] = [
   {
     name: "OpsX-Diagnostic", kind: "diagnostic", label: "allow-listed diagnostic commands as opsx-diag", run: null,
     accepts: ["'uname' '-s'"], refuses: ["'uname' '-s'; id", "$(id)"], source: "docs/operations/remote-commands.md",
+  },
+  {
+    // Set up by Add connection (ADR-0027). The older OpsX-Diagnostic above stays valid where someone made it by hand.
+    name: "OpsX-Commands", kind: "commands", label: "read-only diagnostic commands from the server's own list (as the unprivileged user opsx-diag)",
+    run: "/usr/local/bin/opsx-diag {{ commandLine }}",
+    accepts: ["'uname' '-s'", "'df' '-h'", "'journalctl' '-u' 'nginx.service' '-n' '50' '--no-pager'"], refuses: ["uname -s", "'uname' '-s'; id", "'uname' '$(id)'", "'cat' '/etc/passwd' | sh"],
+    source: "deploy/diagnostics/OpsX-Commands.ssm.json",
   },
   {
     name: "OpsX-SplunkControl", kind: "control", label: "the Splunk control wrapper (status, start, stop, restart, logs)",
@@ -99,7 +106,7 @@ export function inspectDocument(name: string, content: string): Inspection {
   const expected = knownDocument(name);
   const runOf = (d: KnownDocument) => (p ? p.runs.some((r) => r.trim() === d.run) : content.includes(d.run!));
   // The apply program's path starts with the reader's: compare whole run lines, apply first.
-  const order: DocKind[] = ["applier", "reader", "control", "files", "recovery"];
+  const order: DocKind[] = ["applier", "reader", "control", "files", "recovery", "commands"];
   let found: KnownDocument | null = null;
   for (const k of order) {
     const d = KNOWN_DOCUMENTS.find((x) => x.kind === k)!;

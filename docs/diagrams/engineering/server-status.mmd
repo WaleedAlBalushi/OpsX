@@ -1,0 +1,25 @@
+%% Purpose: how a server's power and connection are decided as two separate answers.
+flowchart TB
+  aws["AWS inventory<br/>instance state, read every 15 min"]
+  ssm["Systems Manager<br/>agent online, every 5 min"]
+  ssh["SSH<br/>sign-in with the pinned key, every 5 min"]
+  fresh{"AWS read<br/>within 45 min?"}
+  reach{"Answered<br/>within 20 min?"}
+  pw["Power<br/>Running · Starting · Stopping · Stopped"]
+  run["Power: Running<br/>it answered, so it runs"]
+  unkp["Power: Unknown<br/>never guessed from silence"]
+  ok["Connection: Reachable"]
+  bad["Connection: Unreachable<br/>with the last time it answered"]
+  unk["Connection: Unknown<br/>no way in, or OpsX couldn't ask"]
+  aws --> fresh
+  fresh -->|"yes"| pw
+  fresh -->|"no, or not in AWS"| reach
+  ssm --> reach
+  ssh --> reach
+  reach -->|"yes"| ok
+  ok -.->|"proves"| run
+  reach -->|"no"| bad
+  bad -.->|"proves nothing about"| unkp
+  reach -->|"not asked"| unk
+  classDef u fill:#f2f4f7,stroke:#667085
+  class unkp,unk u

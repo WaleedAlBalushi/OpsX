@@ -60,3 +60,30 @@ SELECT i.id, 'a5000000-0000-4000-8000-000000000001',
   now() - make_interval(hours => g, mins => 3)
 FROM p6_items i CROSS JOIN generate_series(0, 25) g;
 COMMIT;
+
+-- 3.2.0: categories as the collectors write them, the hours a volume check measured (with a gap and an hour of silence),
+-- and what the status round found on each server.
+UPDATE aws_resources SET category = CASE
+  WHEN type ~ '^(ec2_instance|lambda|autoscaling|auto_scaling|ami|ecs|eks)' THEN 'compute'
+  WHEN type ~ '^(ebs|s3|efs|snapshot|backup)' THEN 'storage' WHEN type ~ '^(rds|dynamodb)' THEN 'database'
+  WHEN type ~ '(vpc|subnet|route|gateway|security_group|acl|eni|network|elastic_ip|eip|load_balancer|target_group|peering)' THEN 'network'
+  WHEN type ~ '^iam' THEN 'identity' WHEN type ~ '(finding|trail|kms|waf|guard|config)' THEN 'security' WHEN type ~ '(alarm|health)' THEN 'monitoring' ELSE 'other' END
+WHERE COALESCE(category, '') = '';
+INSERT INTO discovered_facts (connection_id, kind, subject, value, source)
+SELECT '5b000000-0000-4000-8000-0000000000a1', 'index_activity', 'wineventlog', '{"events24h": 24000}'::jsonb, 'volume fixture'
+WHERE NOT EXISTS (SELECT 1 FROM discovered_facts WHERE kind = 'index_activity' AND subject = 'wineventlog');
+INSERT INTO customer_indexes (connection_id, index_name, customer_id) VALUES ('5b000000-0000-4000-8000-0000000000a1', 'wineventlog', 'a5000000-0000-4000-8000-000000000001') ON CONFLICT DO NOTHING;
+INSERT INTO baseline_items (customer_id, area, kind, subject, expected_value, unit, provenance, provenance_note, status, version, decided_at)
+VALUES ('a5000000-0000-4000-8000-000000000001', 'telemetry', 'telemetry_volume', 'wineventlog', 50, 'percent', 'learned', 'volume fixture', 'approved', 1, now() - interval '20 days'),
+  ('a5000000-0000-4000-8000-000000000001', 'telemetry', 'telemetry_quality', 'wineventlog', 10, 'minutes', 'learned', 'volume fixture', 'approved', 1, now() - interval '20 days') ON CONFLICT DO NOTHING;
+INSERT INTO volume_hours (connection_id, index_name, hour, events, measured_at)
+SELECT k.id, b.subject, h, CASE WHEN h = date_trunc('hour', NOW()) - interval '9 hours' THEN 0 ELSE 900 + (extract(hour FROM h)::int * 37) % 400 END,
+  CASE WHEN h BETWEEN date_trunc('hour', NOW()) - interval '16 hours' AND date_trunc('hour', NOW()) - interval '14 hours' THEN NOW() ELSE h + interval '70 minutes' END
+FROM baseline_items b JOIN connections k ON k.customer_id = b.customer_id AND k.kind = 'splunk'
+CROSS JOIN generate_series(date_trunc('hour', NOW()) - interval '9 days', date_trunc('hour', NOW()) - interval '1 hour', interval '1 hour') AS h
+WHERE b.kind = 'telemetry_volume' AND h NOT BETWEEN date_trunc('hour', NOW()) - interval '6 hours' AND date_trunc('hour', NOW()) - interval '4 hours'
+ON CONFLICT DO NOTHING;
+INSERT INTO server_status (server_id, reach, via, detail, checked_at, last_ok_at)
+SELECT id, CASE WHEN name LIKE 'cedar%' THEN 'unreachable' ELSE 'reachable' END, 'AWS Systems Manager',
+  CASE WHEN name LIKE 'cedar%' THEN 'Its agent is not answering AWS.' ELSE 'Its agent is online.' END, NOW() + interval '2 hours', CASE WHEN name LIKE 'cedar%' THEN NOW() - interval '3 hours' ELSE NOW() END
+FROM servers WHERE deleted_at IS NULL ON CONFLICT DO NOTHING;

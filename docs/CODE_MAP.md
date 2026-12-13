@@ -17,7 +17,7 @@ Which files belong to a task, and the steps for common changes. **Read this befo
 | A check, threshold or status | `assurance/checks.ts`, `baseline.ts`, `runner.ts` | — | [Engineering logic](engineering/README.md) |
 | Grouping, probable cause | `assurance/situations.ts`, `correlate.ts`, `known.ts` | `app/pages/Investigations.tsx`, `InvestigationDetail.tsx` | same |
 | Automatic investigation | `assurance/playbooks.ts`, `pipeline.ts`, `investigate.ts` | `app/pages/ProblemPanel.tsx` | same |
-| Telemetry pages | `assurance/workspaces.controller.ts`, `charts.controller.ts` | `app/pages/Telemetry.tsx`, `TelemetrySources.tsx`, `SourceDetail.tsx`, `app/matrix.tsx` | same |
+| Telemetry pages | `assurance/workspaces.controller.ts`, `charts.controller.ts`, `volume-hours.ts` | `app/pages/Telemetry.tsx`, `TelemetrySources.tsx`, `SourceDetail.tsx`, `app/matrix.tsx` | same |
 | Delivery check | `assurance/delivery.ts`, `delivery.controller.ts` | `app/pages/Delivery.tsx` | same |
 | Ingestion, allowance | `assurance/customer-ingestion.controller.ts`, `customer-usage.ts` | `app/pages/Ingestion.tsx`, `CustomerAllowance.tsx` | [ADR-0025](decisions/ADR-0025-customer-allowance.md) |
 | A Splunk read | `connectors/splunk-reads.ts`, `splunk.ts` | — | [Splunk](integrations/splunk.md) |
@@ -25,11 +25,14 @@ Which files belong to a task, and the steps for common changes. **Read this befo
 | Splunk configuration | `splunk-config/*`, `deploy/splunk-config` | `app/pages/SplunkConfig*.tsx`, `app/conf-text.ts` | same |
 | Splunk service | `operations/splunk-control*.ts`, `deploy/splunk-control` | `app/pages/SplunkControl.tsx` | [Operations](automation/operations.md) |
 | Server files | `server-files/*`, `deploy/server-files` | `app/pages/ServerFiles.tsx` | [SSH and SSM](integrations/ssh-and-ssm.md) |
+| Diagnostic commands | `execution/*`, `onboarding/servers.ts` (`verifyCommands`), `deploy/diagnostics` | `app/pages/ServersAccess.tsx` | [Guide](operations/remote-commands.md) |
+| Server status: power, connection | `execution/status.ts` | `app/pages/ServerWorkspace.tsx` | [Engineering logic](engineering/README.md#10-servers-and-infrastructure) |
+| AWS management roles | `operations/manage.ts`, `onboarding/aws-kit.ts` (`manageTemplate`, `manageCommand`) | `app/aws/enable-management.tsx` | [AWS Control Center](operations/aws-control-center.md) |
 | AWS read | `aws/collectors/*`, `discovery.ts`, `scheduler.ts` | `app/pages/Aws*.tsx`, `app/aws/*` | [AWS](integrations/aws.md) |
 | AWS security, cost | `aws/exposure.ts`, `finding-guide.ts`; `billing.ts`, `finance.ts` | `app/aws/findings.tsx`, `app/pages/AwsCost.tsx` | same |
 | An action that changes something | `operations/catalog.ts`, `actions-*.ts`, `policy.ts`, `run.ts` | `pages/AwsControl.tsx` | [Operations](automation/operations.md) |
 | Change requests | `assurance/change*.ts` | `pages/Change*.tsx`, `app/pages/Operations.tsx` | [Change requests](automation/change-management.md) |
-| Change history, send to manager | `change-recorder.ts`, `activity/*` | `app/pages/ChangeHistory.tsx`, `app/send-to-manager.tsx` | [Change history](automation/change-tracking.md) |
+| Change history, audit, send to manager | `request-context.ts`, `change-recorder.ts`, `audit.ts`, `activity/*` | `app/pages/ChangeHistory.tsx`, `app/send-to-manager.tsx` | [Audit](security/audit.md), [change history](automation/change-tracking.md) |
 | Workflows | `workflows/*`, `execution/*` | `pages/WorkflowStudio.tsx`, `WorkflowParts.tsx`, `app/pages/Workflows.tsx` | [Workflow Studio](automation/workflow-studio.md) |
 | Add connection | `onboarding/*`, `deploy/connect` | `app/pages/Connect.tsx`, `Connections.tsx` | [Connect](operations/connect-environment.md) |
 | Backups | `recovery/*`, `deploy/recovery` | `app/pages/Recovery*.tsx`, `app/recovery/*` | [Recovery](recovery/README.md) |
@@ -62,7 +65,7 @@ Skills: `opsx-connector`, `anti-hallucination` (check the SDK types in `node_mod
 
 ### 5.3 Add an API route
 1. Method on the owning controller (or a new `*.controller.ts`, then add it to `main.ts`).
-2. `@Roles(...)` for writes; validate input with `validate.ts`; audit writes with `audit.ts`.
+2. `@Roles(...)` for writes; validate input with `validate.ts`; a write is audited by itself; call `audit()` when you can say it better, then run `node docs/tools/audit.mjs`.
 3. Smoke check in `deploy/smoke-test.sh`. Skill: `code-patterns` only if no repo pattern fits.
 
 ### 5.4 Add a page or a tab
@@ -77,6 +80,8 @@ Skills: `opsx-connector`, `anti-hallucination` (check the SDK types in `node_mod
 
 ### 5.5 Database change
 New file `server/migrations/<latest + 1>_name.sql` (never edit an applied one). Skill: `opsx-migration`.
+A table that holds **configuration** gets its `record_change` trigger in the same file and its name in `RECORDED_TABLES`
+(`server/src/request-context.ts`); a table of measurements gets a reason in `docs/tools/audit-decisions.json`. `node docs/tools/audit.mjs` checks it.
 
 ### 5.6 New connection kind
 1. Migration: `ALTER TYPE connection_kind ADD VALUE IF NOT EXISTS '<kind>';` (it is a Postgres enum: forgetting it

@@ -67,10 +67,12 @@ function world(over: Record<string, unknown> = {}) {
   const env = { ...process.env, HOME: dir, FAKE_STATE: dir, PATH: `${join(dir, "bin")}:${process.env.PATH}`, AWS_EXECUTION_ENV: "CloudShell", AWS_REGION: "eu-north-1" };
   // The paste itself: unpacks, then stops at once because this place is "Azure Cloud Shell".
   const paste = (cmd = command(), extra: Record<string, string> = { ACC_CLOUD: "AZUREPUBLICCLOUD", AWS_EXECUTION_ENV: "" }) => spawnSync("bash", [], { input: cmd, env: { ...env, ...extra }, cwd: dir, encoding: "utf8" });
+  // Two questions every path may ask: Enter takes their default (commands yes, managing EC2 no).
+  const DEFAULTS: Array<[string, string]> = [["run read-only diagnostic commands", ""], ["manage EC2 here", ""]];
   const run = (answers: Array<[string, string]>, ...args: string[]) => {
     const f = join(dir, "opsx-connect/params.json");
     writeFileSync(f, JSON.stringify({ ...(JSON.parse(readFileSync(f, "utf8")) as object), poll: 0, wait: 2 })); // no waiting in tests
-    const r = spawnSync("python3", ["-c", DRIVER, "python3", join(dir, "opsx-connect/connect.py"), ...args], { env: { ...env, ANSWERS: JSON.stringify(answers) }, cwd: dir, encoding: "utf8", timeout: 60_000 });
+    const r = spawnSync("python3", ["-c", DRIVER, "python3", join(dir, "opsx-connect/connect.py"), ...args], { env: { ...env, ANSWERS: JSON.stringify([...answers, ...DEFAULTS.filter(([q]) => !answers.some(([a]) => a === q))]) }, cwd: dir, encoding: "utf8", timeout: 60_000 });
     return { code: r.status, out: r.stdout + r.stderr };
   };
   const state = () => JSON.parse(readFileSync(join(dir, "world.json"), "utf8")) as Record<string, any>;
@@ -134,12 +136,12 @@ describe("the script in an AWS account", () => {
     const r = w.run(YES);
     expect(r.code, r.out).toBe(0);
     const s = w.state();
-    expect(s.stack).toEqual(expect.arrayContaining(["Cost=no", "Control=yes", "Change=yes", expect.stringMatching(/^Principal=arn:aws:iam::123456789012:role\/OpsX-Server-/)]));
+    expect(s.stack).toEqual(expect.arrayContaining(["Cost=no", "Control=yes", "Change=yes", "Commands=yes", expect.stringMatching(/^Principal=arn:aws:iam::123456789012:role\/OpsX-Server-/)]));
     expect(s.tagged).toEqual([S1, S2]); // not the OpsX server, not "web"
     expect(s.instances[0].profile).toMatch(/^OpsX-Server-/); // OpsX had no role
     expect(s.instances[1].profile).toMatch(/^OpsX-Managed-/); // splunk-01 wasn't in Systems Manager
     expect(s.instances[2].profile).toBe("Own"); // splunk-02 was: its role is left alone
-    expect(Object.keys(s.docs).sort()).toEqual(["OpsX-FileRead", "OpsX-Install-Files", "OpsX-Install-Recovery", "OpsX-Install-Splunk", "OpsX-Install-SplunkChange", "OpsX-RecoveryExport", "OpsX-SplunkConfig", "OpsX-SplunkConfigApply", "OpsX-SplunkControl"]);
+    expect(Object.keys(s.docs).sort()).toEqual(["OpsX-Commands", "OpsX-FileRead", "OpsX-Install-Diagnostic", "OpsX-Install-Files", "OpsX-Install-Recovery", "OpsX-Install-Splunk", "OpsX-Install-SplunkChange", "OpsX-RecoveryExport", "OpsX-SplunkConfig", "OpsX-SplunkConfigApply", "OpsX-SplunkControl"]);
     expect(s.linked).toEqual([S1, S2]);
     expect(s.rules["sg-splunk-01"]).toEqual([{ IpProtocol: "tcp", FromPort: 8089, ToPort: 8089, UserIdGroupPairs: [{ GroupId: "sg-opsx", Description: "OpsX reads Splunk" }] }]);
     // Every report carries the command's enrollment code as a MAC; with another code OpsX doesn't read it.
@@ -157,6 +159,30 @@ describe("the script in an AWS account", () => {
     expect(again.code, again.out).toBe(0);
     expect(w.calls().filter((c) => /create-document|update-document|create-role|associate-|authorize-/.test(c))).toEqual([]);
     expect(w.calls().filter((c) => c.includes("start-session"))).toEqual([expect.stringContaining(S2)]);
+  });
+  it("gives OpsX a separate management role only after its own yes, and keeps it apart from reading", () => {
+    const w = world();
+    w.paste();
+    const r = w.run([...YES, ["manage EC2 here", "y"]]);
+    expect(r.code, r.out).toBe(0);
+    expect(r.out.slice(r.out.indexOf("This will create or update"), r.out.indexOf("OpsX's role:"))).toContain("a separate role to start, stop and reboot instances, tag and snapshot");
+    const s = w.state();
+    expect(s.mstack).toEqual([expect.stringMatching(/^Principal=arn:aws:iam::123456789012:role\/OpsX-Server-/), "Regions=eu-north-1", "Modify=no"]);
+    expect(JSON.parse(s.mtemplate)).toEqual(JSON.parse(JSON.stringify(kit.manageTemplate())));
+    expect(kit.readReport((s.reports as string[]).at(-1)!.slice(64))).toMatchObject({ stage: "done", commands: true, manage: true });
+    // Run again without it: the role that is there is kept, with the larger one an admin allowed meanwhile.
+    writeFileSync(join(w.dir, "world.json"), JSON.stringify({ ...s, mtemplate: "{}", mstack: [s.mstack[0], "Regions=eu-north-1,us-east-1", "Modify=yes"] }));
+    w.paste(command({ principal: `arn:aws:iam::${ACCOUNT}:role/OpsX-Server-${kit.instanceTag()}`, envs: { [ACCOUNT]: "lab" }, servers: [[S1, [], "l", 1 | 2 | 8 | 16, null], [S2, [], "l", 1 | 2 | 8 | 16, null]] }));
+    const u = w.run([["Apply these changes?", "y"]]);
+    expect(u.out).toContain("Management roles (stack OpsX-Manage-");
+    expect(w.state().mstack).toEqual([s.mstack[0], "Regions=eu-north-1,us-east-1", "Modify=yes"]);
+  });
+  it("says no to diagnostic commands: no document, no right and no program for them", () => {
+    const w = world();
+    w.paste();
+    expect(w.run([...YES, ["run read-only diagnostic commands", "n"]]).code).toBe(0);
+    expect(w.state().stack).toContain("Commands=no");
+    expect(Object.keys(w.state().docs).filter((d) => /Command|Diagnostic/.test(d))).toEqual([]);
   });
   it("gets over an AWS that doesn't know the new role yet, and leaves a late server to OpsX", () => {
     const w = world({ failDeploy: true, online: [], splunk: [S2] });
@@ -324,7 +350,7 @@ def install(names, via_aws, key, control):
 c.install_local = install
 c.sign_in = lambda: "OPSXLINK1.new"
 c.run = lambda cmd: "port 22\n" if "sshd" in cmd[0] else "10.0.0.7"
-flags = 1 | 4 | 8 | (0 if case == "splunk-fails" else 2)
+flags = 1 | 4 | 8 | 16 | (0 if case == "splunk-fails" else 2)
 c.P["servers"] = [] if case == "unknown" else [[None, ["B" * 16], "l", flags, HELD]]
 if case == "outdated":
     with open(c.INSTALLED["OpsX-Install-Recovery"]["recover.py"], "ab") as f:
@@ -357,7 +383,7 @@ print("INSTALLS " + json.dumps(installs))
     w.paste();
     const r = onServer(w, "outdated");
     expect(r.out).toContain("Discovery and backup agent: older files → this version");
-    expect(r.out).toContain("Up to date: File reader, Splunk tools, SSH access (OpsX's key stays), Splunk sign-in");
+    expect(r.out).toContain("Up to date: File reader, Splunk tools, Diagnostic commands, SSH access (OpsX's key stays), Splunk sign-in");
     expect(r.asked).toEqual(["Apply these changes?"]);
     expect(r.installs).toEqual([[["OpsX-Install-Recovery"], false, true]]);
     expect(r.out).toContain("Checked: everything is current.");
@@ -369,7 +395,7 @@ print("INSTALLS " + json.dumps(installs))
     for (const which of ["splunk-fails", "lost-key"]) {
       const r = onServer(w, which);
       expect(r.asked, which).toEqual(["Apply these changes?"]);
-      expect(r.installs, which).toEqual([[["OpsX-Install-Recovery", "OpsX-Install-Files", "OpsX-Install-Splunk"], true, true]]);
+      expect(r.installs, which).toEqual([[["OpsX-Install-Recovery", "OpsX-Install-Files", "OpsX-Install-Splunk", "OpsX-Install-Diagnostic"], true, true]]);
       expect(r.out).toContain(which === "lost-key" ? "OpsX's key isn't on this server" : "OpsX's connection to it fails → sign in once");
       expect(r.answer, which).toMatchObject({ update: true, sshKept: false, splunk: which === "splunk-fails" ? "OPSXLINK1.new" : null });
     }
@@ -378,7 +404,7 @@ print("INSTALLS " + json.dumps(installs))
     const w = world();
     w.paste();
     const r = onServer(w, "unknown");
-    expect(r.asked).toEqual(["Continue?", "environment", expect.stringContaining("start, stop or restart")]);
+    expect(r.asked).toEqual(["Continue?", "environment", expect.stringContaining("start, stop or restart"), expect.stringContaining("read-only diagnostic commands")]);
     expect(r.answer).toMatchObject({ update: false, sshKept: false });
   });
 });
@@ -522,15 +548,39 @@ describe("what it would create", () => {
       expect(JSON.stringify(r.Properties.Policies).replace(/\s/g, "").length).toBeLessThan(10_240); // AWS limit for inline role policies
       for (const p of r.Properties.Policies.map((x) => x["Fn::If"]?.[1] ?? x)) for (const s of p.PolicyDocument.Statement) for (const a of [s.Action].flat()) expect(a).toMatch(/^[a-z0-9-]+:[A-Za-z][A-Za-z0-9*]+$/);
     }
-    const [base, control, change] = t.Resources.ServersRole!.Properties.Policies;
+    const [base, control, change, commands] = t.Resources.ServersRole!.Properties.Policies;
     expect(JSON.stringify(base)).toContain("ssm:resourceTag/opsx-enroll");
-    expect(JSON.stringify([base, control, change])).not.toMatch(/AWS-RunShellScript|ssm:(Create|Update|Delete)/);
+    expect(JSON.stringify([base, control, change, commands])).not.toMatch(/AWS-RunShellScript|ssm:(Create|Update|Delete)/);
     expect(JSON.stringify(base)).not.toMatch(/SplunkControl|SplunkConfigApply|SplunkChange/);
     expect(control["Fn::If"][0]).toBe("Control");
     expect(JSON.stringify(control)).not.toMatch(/Install|ConfigApply/); // the control document and nothing else
     expect(change["Fn::If"][0]).toBe("Change");
     expect(JSON.stringify(change)).not.toContain("SplunkControl");
+    // Diagnostic commands: their own answer, and no right on anything but their document and its installer.
+    expect(JSON.stringify(base)).not.toContain("OpsX-Commands");
+    expect(commands["Fn::If"][0]).toBe("Commands");
+    expect(JSON.stringify(commands)).toMatch(/document\/OpsX-Commands.*document\/OpsX-Install-Diagnostic/);
     expect(t.Resources.CostRole!.Condition).toBe("Cost");
+  });
+  it("makes management roles a person can trust: a real principal, this OpsX's id, given Regions, no wildcard service", () => {
+    const t = kit.manageTemplate() as { Resources: Record<string, { Condition?: string; Properties: any }> };
+    const r = t.Resources.RoutineRole!.Properties;
+    expect(r.RoleName).toBe(`OpsX-Operator-Routine-${kit.instanceTag()}`);
+    expect(r.AssumeRolePolicyDocument.Statement[0]).toMatchObject({ Principal: { AWS: { Ref: "Principal" } }, Condition: { StringEquals: { "sts:ExternalId": kit.externalId() } } });
+    const actions = (r.Policies[0].PolicyDocument.Statement as Array<{ Action: string[]; Condition: unknown }>).flatMap((x) => x.Action);
+    expect(actions).toEqual(expect.arrayContaining(["ec2:StartInstances", "ec2:StopInstances", "ec2:RebootInstances", "ec2:CreateTags", "ec2:CreateSnapshot"]));
+    expect(actions.filter((x) => /\*|^iam:|Terminate/.test(x))).toEqual([]);
+    for (const x of r.Policies[0].PolicyDocument.Statement) expect(x.Condition.StringEquals["aws:RequestedRegion"]).toEqual({ Ref: "Regions" });
+    expect(t.Resources.ModifyRole!.Condition).toBe("Modify");
+    const base = { account: ACCOUNT, principal: `arn:aws:iam::${ACCOUNT}:role/OpsX-Server-x`, regions: ["eu-north-1", "us-east-1"], modify: false };
+    const c = kit.manageCommand(base);
+    expect(c).not.toContain("\n"); // one line to paste
+    expect(c.length).toBeLessThan(kit.COMMAND_LIMIT);
+    expect(c).toContain("put-role-policy --role-name OpsX-Server-x");
+    expect(kit.manageCommand({ ...base, principal: "arn:aws:iam::222222222222:role/OpsX" })).not.toContain("put-role-policy");
+    // What used to reach the trust policy: words instead of a role.
+    for (const bad of ["OpsX's own role (instance profile)", "arn:aws:iam::<OPSX_ACCOUNT>:role/<OPSX_ROLE>", "arn:aws:sts::123456789012:assumed-role/x/y", `${base.principal}; rm -rf /`]) expect(() => kit.manageCommand({ ...base, principal: bad }), bad).toThrow();
+    expect(spawnSync("bash", ["-n"], { input: c, encoding: "utf8" }).stderr).toBe("");
   });
 });
 
@@ -544,7 +594,7 @@ describe("what comes back", () => {
     const body = { kind: "server", name: "web-01", os: "Ubuntu", ips: ["10.1.1.1", "$(id)"], port: 22, keys: ["SHA256:" + "A".repeat(43), "x"], ec2: null, splunk: "evil", hasSplunk: true, env: "lab", s: SESSION };
     const raw = execFileSync("python3", ["-c", "import base64,gzip,sys;print(base64.urlsafe_b64encode(gzip.compress(sys.stdin.buffer.read())).decode().rstrip('='))"], { input: JSON.stringify(body), encoding: "utf8" }).trim();
     const line = `OPSXHOST1.${raw}.${kit.macOf(token(), raw)}`;
-    expect(link.readAnswer(line, SESSION, [token()])).toEqual({ kind: "server", name: "web-01", os: "Ubuntu", ips: ["10.1.1.1"], port: 22, keys: ["SHA256:" + "A".repeat(43)], ec2: null, splunk: null, hasSplunk: true, control: false, environment: "lab", update: false, sshKept: false });
+    expect(link.readAnswer(line, SESSION, [token()])).toEqual({ kind: "server", name: "web-01", os: "Ubuntu", ips: ["10.1.1.1"], port: 22, keys: ["SHA256:" + "A".repeat(43)], ec2: null, splunk: null, hasSplunk: true, control: false, commands: false, environment: "lab", update: false, sshKept: false });
     expect(() => link.readAnswer(line, SESSION, [kit.enrollToken(SESSION, IAT - 1)])).toThrow(/last hour/);
     expect(() => link.readAnswer(line, SESSION, [])).toThrow(/last hour/);
     expect(() => link.readAnswer(`OPSXHOST1.${raw}`, SESSION, [token()])).toThrow(/missing/);

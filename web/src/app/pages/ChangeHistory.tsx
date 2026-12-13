@@ -60,6 +60,8 @@ const KINDS: Array<[string, string]> = [
   ["aws_config", "AWS configuration"],
   ["aws_call", "AWS API calls"],
 ];
+const ORIGIN: Record<string, string> = { web: "the web app", api: "the API (opsxctl or a script)", operator: "an approved operation", onboarding: "Add connection", workflow: "a workflow run", collector: "the AWS collector", "outside OpsX": "outside OpsX", Splunk: "Splunk itself" };
+const originWord = (o: string) => ORIGIN[o] ?? (o.startsWith("worker:") ? `a background job (${o.slice(7).replace(/-/g, " ")})` : o);
 const PERIODS = [
   { d: 1, label: "Last 24 hours" },
   { d: 7, label: "Last 7 days" },
@@ -67,13 +69,21 @@ const PERIODS = [
   { d: 90, label: "Last 90 days" },
   { d: 365, label: "Last 365 days" },
 ];
-const SOURCE_WORD: Record<string, string> = { opsx: "OpsX", aws_cloudtrail: "AWS API call", aws_change: "AWS change seen", workflow: "Workflow run", change_verify: "Change check" };
-const KEYS = ["q", "days", "category", "result", "actor", "customer", "resource", "platform", "audit"] as const;
+const ROLE: Record<string, string> = { viewer: "viewer", engineer: "engineer", soc_lead: "SOC lead", admin: "admin" };
+const SOURCE_WORD: Record<string, string> = { opsx: "OpsX", aws_cloudtrail: "AWS API call", aws_change: "AWS change seen", workflow: "Workflow run", change_verify: "Change check", record: "Configuration record", splunk_change: "Splunk's change tracker" };
+const KEYS = ["q", "days", "category", "result", "actor", "customer", "resource", "platform", "audit", "by", "correlation"] as const;
 const dayOf = (iso: string) => new Date(iso).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", year: "numeric" });
 const timeOf = (iso: string) => new Date(iso).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
-const who = (a: string | null) => (a ? (a.match(/assumed-role\/([^/]+)\/(.+)$/)?.slice(1).join(" / ") ?? (a.startsWith("arn:") ? a.split(":").pop() : a) ?? a) : "Not recorded by this source");
+const who = (a: string | null) => (a ? (a.match(/assumed-role\/([^/]+)\/(.+)$/)?.slice(1).join(" / ") ?? (a.startsWith("arn:") ? a.split(":").pop() : a.startsWith("system:") ? `OpsX itself (${a.slice(7).replace(/^worker:/, "").replace(/-/g, " ")})` : a) ?? a) : "Unknown person");
 const resLabel = (r: Ev["resources"][number]) => r.name || (r.type && /^[0-9a-f-]{36}$/i.test(r.id) ? r.type.replace(/_/g, " ") : r.id);
-const labelOf = (e: Pick<Ev, "platform" | "action">) => (e.platform === "aws" && e.action.includes(":") ? `${e.action.split(":")[1]} · ${e.action.split(":")[0]}` : human(e.action.replace(/\.failed$/, "")));
+/** The names of what changed; an unnamed one only repeats the kind of thing the action already says. */
+const named = (e: Pick<Ev, "resources" | "action">) => e.action === "request.denied" ? [] : e.resources.map(resLabel).filter((l) => l !== e.action.split(".")[0]!.replace(/_/g, " "));
+const labelOf = (e: Pick<Ev, "platform" | "action"> & { evidence?: Ev["evidence"] }) => {
+  // A refused request: what was tried is the point.
+  const tried = e.action === "request.denied" ? (e.evidence?.detail as { method?: string; route?: string } | undefined) : undefined;
+  if (tried?.route) return `Refused: ${tried.method} ${tried.route.replace(/^\/?(api\/)?/, "/")}`;
+  return e.platform === "aws" && e.action.includes(":") ? `${e.action.split(":")[1]} · ${e.action.split(":")[0]}` : human(e.action === "operation.failed" ? e.action : e.action.replace(/\.failed$/, ""));
+};
 
 function params(sp: URLSearchParams): URLSearchParams {
   const p = new URLSearchParams({ kind: "changes", routine: "hide" });
@@ -199,9 +209,11 @@ function Changes() {
         {sel("Period", "days", PERIODS.map((x) => [x.d === 7 ? "" : String(x.d), x.label]))}
         {sel("Kind", "category", KINDS)}
         {sel("Result", "result", [["", "Any result"], ["succeeded", "Succeeded"], ["failed", "Failed"], ["partial", "Partly done"], ["pending", "Waiting"], ["cancelled", "Cancelled"], ["unknown", "Unknown"]])}
-        {sel("Where", "platform", [["", "OpsX and AWS"], ["opsx", "OpsX"], ["aws", "AWS"]])}
+        {sel("Where", "platform", [["", "OpsX, AWS and Splunk"], ["opsx", "OpsX"], ["aws", "AWS"], ["splunk", "Splunk"]])}
+        {sel("By", "by", [["", "People and systems"], ["user", "People"], ["system", "OpsX itself"], ["outside", "Nobody OpsX knows"]])}
         {f && f.actors.length > 0 && sel("Who", "actor", [["", "Anyone"], ...f.actors.map((a) => [a, who(a)] as [string, string])])}
         {sp.get("resource") && <Button type="button" size="sm" variant="outline" className="h-9" onClick={() => set("resource", "")}>Resource {sp.get("resource")} ✕</Button>}
+        {sp.get("correlation") && <Button type="button" size="sm" variant="outline" className="h-9" onClick={() => set("correlation", "")}>Everything of one action ✕</Button>}
         {active && (
           <Button type="button" size="sm" variant="ghost" className="h-9" onClick={() => { setQ(""); const keep = new URLSearchParams(); if (sp.get("customer")) keep.set("customer", sp.get("customer")!); setSp(keep, { replace: true }); }}>
             Clear filters
@@ -232,13 +244,13 @@ function Changes() {
                   type="button"
                   aria-expanded={open === e.id}
                   onClick={() => setOpen(open === e.id ? null : e.id)}
-                  className={cn("grid w-full grid-cols-[48px_minmax(0,auto)_minmax(0,1fr)_16px] items-start gap-3 px-5 py-2.5 text-left text-sm hover:bg-accent", open === e.id && "bg-accent")}
+                  className={cn("grid w-full grid-cols-[48px_minmax(0,auto)_minmax(0,1fr)_16px] sm:grid-cols-[48px_104px_minmax(0,1fr)_16px] items-start gap-3 px-5 py-2.5 text-left text-sm hover:bg-accent", open === e.id && "bg-accent")}
                 >
                   <span className="pt-0.5 font-mono text-xs text-muted-foreground tabular-nums">{timeOf(e.occurred_at)}</span>
-                  <StatusBadge tone={RESULT_TONE[e.result] ?? "unk"} label={e.result} />
+                  <span><StatusBadge tone={RESULT_TONE[e.result] ?? "unk"} label={e.result} /></span>
                   <span className="min-w-0">
                     <span className="font-medium text-foreground">{labelOf(e)}</span>
-                    {e.resources.length > 0 && <span className="ml-1.5 font-mono text-xs text-muted-foreground [overflow-wrap:anywhere]">{e.resources.slice(0, 2).map(resLabel).join(", ")}</span>}
+                    {named(e).length > 0 && <span className="ml-1.5 font-mono text-xs text-muted-foreground [overflow-wrap:anywhere]">{named(e).slice(0, 2).join(", ")}</span>}
                     <span className="block truncate text-xs text-muted-foreground">
                       {who(e.actor)} · {SOURCE_WORD[e.source] ?? e.source}
                       {e.customer && ` · ${e.customer}`}
@@ -256,8 +268,63 @@ function Changes() {
         </Section>
       ))}
       {next && <Button variant="outline" size="sm" className="self-start" disabled={loadingMore} onClick={() => void loadMore()}>{loadingMore ? "Loading…" : "Show older changes"}</Button>}
-      {rows.length > 0 && <p className="text-xs text-muted-foreground">Times in {localZone()}. Records are append-only and hash-chained; nobody can edit or remove one.</p>}
+      <Visibility lead={lead} />
+      {rows.length > 0 && <p className="text-xs text-muted-foreground">Times in {localZone()}. Records can't be edited, are hash-chained so a missing one shows, and are kept for a year.</p>}
     </>
+  );
+}
+
+interface Seen {
+  opsx_since: string | null;
+  retention_days: number;
+  aws: Array<{ name: string; region: string; state: string | null; missing_action: string | null; error: string | null; checked_to: string | null }>;
+  limits: string[];
+}
+/** What this history can and can't know, next to the history itself: a source OpsX can't read is a gap, not "no change". */
+function Visibility({ lead }: { lead: boolean }) {
+  const [open, setOpen] = useState(false);
+  const [check, setCheck] = useState<{ ok: boolean; checked: number } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<unknown>(null);
+  const d = useLoad(() => (open ? api.get<Seen>("/activity/visibility") : Promise.resolve(null)), [open]);
+  const blind = d.data?.aws.filter((a) => a.state !== "complete") ?? [];
+  const verify = async () => {
+    setBusy(true);
+    setErr(null);
+    try {
+      setCheck(await api.get<{ ok: boolean; checked: number }>("/activity/verify"));
+    } catch (e) {
+      setErr(e);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <details className="rounded-xl border bg-card px-5 py-3 text-sm" onToggle={(e) => setOpen((e.target as HTMLDetailsElement).open)}>
+      <summary className="cursor-pointer font-medium">What OpsX can and can't see</summary>
+      <div className="mt-3 space-y-3 text-muted-foreground">
+        <ErrorBlock error={d.error ?? err} what="what this history covers" />
+        {d.data && (
+          <>
+            {blind.length > 0 && (
+              <div>
+                <p className="text-foreground">AWS changes aren't seen in:</p>
+                <ul className="list-disc pl-5">
+                  {blind.slice(0, 8).map((a) => <li key={`${a.name} ${a.region}`}>{a.name}, {a.region}: {a.missing_action ? `needs ${a.missing_action}` : (a.error ?? "not read yet")}</li>)}
+                </ul>
+              </div>
+            )}
+            <ul className="list-disc space-y-1 pl-5">{d.data.limits.map((l) => <li key={l}>{l}</li>)}</ul>
+          </>
+        )}
+        {lead && (
+          <p className="flex flex-wrap items-center gap-3">
+            <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => void verify()}><ShieldCheck /> {busy ? "Checking…" : "Check that no record was changed"}</Button>
+            {check && <span className={check.ok ? "text-status-ok" : "text-status-bad"}>{check.ok ? `All ${check.checked.toLocaleString("en-US")} records are intact.` : "A record was edited or removed. Run opsxctl activity-verify on the server."}</span>}
+          </p>
+        )}
+      </div>
+    </details>
   );
 }
 
@@ -267,6 +334,13 @@ function ChangeDetail({ id, lead }: { id: string; lead: boolean }) {
   const ev = (e?.evidence ?? {}) as Record<string, unknown>;
   const detail = ev.detail as Record<string, unknown> | undefined;
   const error = typeof detail?.error === "string" ? detail.error : null;
+  const note = typeof ev.note === "string" ? ev.note : null;
+  // How an operation was authorized: by whom, with what decision, or by which rule (the operator records it).
+  const approvals = Array.isArray(detail?.approvals) ? (detail.approvals as Array<{ by?: string; role?: string; decision?: string }>) : [];
+  const authorization = approvals.length
+    ? approvals.map((x) => `${x.decision === "override" ? "Admin Override" : x.decision === "reject" ? "Rejected" : "Approved"} by ${x.by}`).join(" · ")
+    : detail?.authorization === "policy" ? "Allowed by an operation policy, no approval needed" : typeof detail?.authorization === "string" ? human(detail.authorization) : null;
+  const chain = typeof ev.correlation_id === "string" ? ev.correlation_id : null;
   return (
     <div className="v3-fade border-t bg-card/60 px-5 py-4">
       <ErrorBlock error={d.error} what="this change" />
@@ -274,13 +348,15 @@ function ChangeDetail({ id, lead }: { id: string; lead: boolean }) {
       {e && (
         <div className="flex flex-col gap-4">
           <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-1 text-[13px] sm:grid-cols-[auto_1fr_auto_1fr]">
-            <dt className="text-muted-foreground">Who</dt><dd>{who(e.actor)}{e.actor_type && e.actor_type !== "user" ? ` (${e.actor_type})` : ""}</dd>
+            <dt className="text-muted-foreground">Who</dt><dd>{who(e.actor)}{typeof ev.role === "string" ? ` (${ROLE[ev.role] ?? ev.role} at the time)` : e.actor_type && !["user", "system", "unknown"].includes(e.actor_type) ? ` (${e.actor_type})` : ""}{e.actor_user_id && <span className="block font-mono text-[11px] text-muted-foreground" title="The user's permanent id: it stays the same when the name changes">{e.actor_user_id}</span>}</dd>
             <dt className="text-muted-foreground">When</dt><dd>{when(e.occurred_at)}</dd>
             <dt className="text-muted-foreground">Where</dt><dd>{e.platform === "aws" ? `AWS${e.aws_account ? ` ${e.aws_account}` : ""}${e.region ? ` · ${e.region}` : ""}` : "OpsX"}{e.customer ? ` · ${e.customer}` : ""}</dd>
             <dt className="text-muted-foreground">Result</dt><dd className="flex items-center gap-1.5">{e.result === "failed" ? <CircleX className="size-3.5 text-status-bad" /> : e.result === "succeeded" ? <CircleCheck className="size-3.5 text-status-ok" /> : null}{e.result}{error ? ` · ${error}` : ""}</dd>
             <dt className="text-muted-foreground">Action</dt><dd className="font-mono text-xs [overflow-wrap:anywhere]">{e.action}</dd>
-            <dt className="text-muted-foreground">Source</dt><dd>{SOURCE_WORD[e.source] ?? e.source}</dd>
+            <dt className="text-muted-foreground">Source</dt><dd>{SOURCE_WORD[e.source] ?? e.source}{typeof ev.origin === "string" ? `, from ${originWord(ev.origin)}` : ""}</dd>
             {e.resources.length > 0 && (<><dt className="text-muted-foreground">Resources</dt><dd className="font-mono text-xs [overflow-wrap:anywhere] sm:col-span-3">{e.resources.map((r) => `${r.type ? `${r.type.replace(/_/g, " ")} ` : ""}${resLabel(r)}`).join(", ")}</dd></>)}
+            {authorization && (<><dt className="text-muted-foreground">Approval</dt><dd className="sm:col-span-3">{authorization}</dd></>)}
+            {note && (<><dt className="text-muted-foreground">Note</dt><dd className="sm:col-span-3">{note}</dd></>)}
             {typeof detail?.reason === "string" && (<><dt className="text-muted-foreground">Reason</dt><dd className="sm:col-span-3">{detail.reason}</dd></>)}
           </dl>
           <div className="grid gap-3 lg:grid-cols-3">
@@ -307,6 +383,7 @@ function ChangeDetail({ id, lead }: { id: string; lead: boolean }) {
             {e.change && <Button size="sm" variant="ghost" asChild><Link to={`/changes/${e.change.id}`}>Change request: {e.change.title}</Link></Button>}
             {e.approval_ref && e.category === "change" && <Button size="sm" variant="ghost" asChild><Link to={`/changes/${e.approval_ref}`}>Open the change request</Link></Button>}
             {e.run_id && <Button size="sm" variant="ghost" asChild><Link to="/workflows/activity">Workflow runs</Link></Button>}
+            {chain && <Button size="sm" variant="ghost" asChild><Link to={`?correlation=${encodeURIComponent(chain)}&days=365`}>Everything this action did</Link></Button>}
             {lead && <span className="ml-auto font-mono text-[11px] text-muted-foreground" title="This record's place in the hash chain">#{e.id} · {e.hash.slice(0, 12)}</span>}
           </div>
         </div>

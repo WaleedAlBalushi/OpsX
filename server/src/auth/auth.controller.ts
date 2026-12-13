@@ -31,6 +31,7 @@ import {
   publicUser,
   SESSION_COOKIE,
   UserRow,
+  loadSession,
 } from "./session";
 
 // Used when the username is unknown so the response time does not reveal which accounts exist.
@@ -243,10 +244,9 @@ export class AuthController {
   @HttpCode(200)
   async logout(@Req() req: Request, @Res({ passthrough: true }) res: Response) {
     const token = parseCookies(req.headers.cookie)[SESSION_COOKIE];
-    if (token)
-      await query("DELETE FROM sessions WHERE token_hash = $1", [
-        hashToken(token),
-      ]);
+    const who = token ? await loadSession(token) : null;
+    if (token) await query("DELETE FROM sessions WHERE token_hash = $1", [hashToken(token)]);
+    if (who) await audit(who.user, "auth.logout", { type: "user", id: who.user.id }, {}, clientIp(req));
     res.clearCookie(SESSION_COOKIE, { path: "/" });
     return { ok: true };
   }

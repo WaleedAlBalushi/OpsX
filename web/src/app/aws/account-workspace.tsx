@@ -3,6 +3,7 @@ import { Link, useSearchParams } from "react-router-dom";
 import {
   Activity, Boxes, Building2, ChevronRight, Cloud, Copy, Cpu, Database, FileJson, Globe2, HardDrive, KeyRound, Network, PlugZap, RefreshCw, Search, ShieldAlert, SlidersHorizontal, Stethoscope, Trash2, Users,
 } from "lucide-react";
+import { EnableManagement } from "./enable-management";
 import { api } from "../../api";
 import { useAuth } from "../../auth";
 import { useLoad } from "../../ui";
@@ -49,7 +50,7 @@ const CELL: Record<Kind, string> = {
   unsupported: "bg-muted",
   off: "bg-muted/60 bg-[repeating-linear-gradient(135deg,var(--color-muted-foreground)_0_1px,transparent_1px_4px)] opacity-50",
 };
-type Panel = "checks" | "scope" | "policy" | "ownership" | "management" | "doctor" | "connect" | null;
+type Panel = "checks" | "scope" | "policy" | "ownership" | "management" | "enable" | "doctor" | "connect" | null;
 
 export function AccountWorkspace({ a, list, reload }: { a: Account; list: Account[]; reload: () => void }) {
   const role = useAuth().me?.user.role;
@@ -109,6 +110,9 @@ export function AccountWorkspace({ a, list, reload }: { a: Account; list: Accoun
       </Drawer>
       <Drawer open={panel === "connect"} onOpenChange={(o) => !o && open(null)} title="Connect another AWS account" description="The one connection command (Add connection) does this for you; this form is for a role you set up yourself.">
         {admin ? <div className="legacy dk-page"><NewAccount onDone={() => { reloadAll(); open(null); }} /></div> : <p className="text-sm text-muted-foreground">Only an admin connects an account.</p>}
+      </Drawer>
+      <Drawer open={panel === "enable"} onOpenChange={(o) => !o && open(null)} title={`Manage ${a.name} from OpsX`} description="One command in AWS, then OpsX sets up and checks the rest.">
+        <EnableManagement id={a.id} onDone={reloadAll} />
       </Drawer>
       <Drawer open={panel === "management"} onOpenChange={(o) => !o && open(null)} title="Changes from OpsX" description="The separate change role, what it may do and who approves." size="xl">
         <div className="legacy dk-page flex flex-col gap-4"><ControlCenterSetup accounts={list} /></div>
@@ -622,7 +626,8 @@ function Management({ a, open }: { a: Account; open: (p: Panel) => void }) {
         ))}
         <ul className="divide-y rounded-lg border bg-card">
           {[
-            ["management", Building2, "Change role and policies", "What OpsX may change, who approves"],
+            ["enable", PlugZap, on.length ? "Management roles" : "Enable management", on.length ? "Check, update or extend what OpsX may change" : "Start, stop and reboot instances from OpsX, with approval"],
+            ["management", Building2, "Policies and approvals", "Who may ask for what, who approves, pause everything"],
             ["policy", FileJson, "Read-only IAM policy", "Copy the exact policy to apply"],
             ["connect", Cloud, "Connect another account", "Another AWS account, read-only"],
           ].map(([p, I, t, s]) => {

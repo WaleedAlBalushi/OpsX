@@ -642,8 +642,8 @@ function LeadVisual({ q }: { q: Item }) {
 const VIEWS = [
   { key: "inventory", label: "List" },
   { key: "map", label: "Map" },
-  { key: "compute", label: "Compute" },
-  { key: "storage", label: "Storage" },
+  { key: "compute", label: "Instances" },
+  { key: "storage", label: "Volumes" },
   { key: "alarms", label: "Alarms" },
 ] as const;
 const num = (v: unknown) => (typeof v === "number" ? v : null);

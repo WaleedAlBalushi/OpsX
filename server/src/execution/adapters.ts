@@ -432,6 +432,24 @@ export async function ssmDoctor(s: SsmSettings): Promise<Check[]> {
 }
 
 // Is this instance managed by SSM and online, and Linux?
+/** Systems Manager's own view of several instances: their agent's state and when it was last heard. A missing one isn't managed. */
+export async function ssmInstances(s: SsmSettings, ids: string[]): Promise<Map<string, { ping: string; at: string | null }>> {
+  const { ssm, sts } = ssmClients(s);
+  const out = new Map<string, { ping: string; at: string | null }>();
+  try {
+    for (let n = 0; n < ids.length; n += 50) {
+      const r = await ssm.send(new DescribeInstanceInformationCommand({ MaxResults: 50, Filters: [{ Key: "InstanceIds", Values: ids.slice(n, n + 50) }] }));
+      for (const i of r.InstanceInformationList ?? []) if (i.InstanceId) out.set(i.InstanceId, { ping: i.PingStatus ?? "Inactive", at: i.LastPingDateTime?.toISOString() ?? null });
+    }
+    return out;
+  } catch (e) {
+    throw awsError(e, "SSM DescribeInstanceInformation");
+  } finally {
+    ssm.destroy();
+    sts.destroy();
+  }
+}
+
 export async function ssmInstance(
   s: SsmSettings,
   instanceId: string,

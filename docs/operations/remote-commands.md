@@ -1,12 +1,39 @@
-# Runbook: remote commands (SSH and AWS SSM)
+# Diagnostic commands on a server
 
-For Workflow Studio's Remote command node (U4, [Workflow Studio](../automation/workflow-studio.md) §9). OpsX runs only commands
-that match an approved rule (Workflow Studio › Allowed commands), splits them into arguments itself and refuses every
-shell character. The setup below makes the server side hold even if OpsX were wrong: a low-privilege user, a pinned
-host key, and (SSM) a document that accepts only plain arguments.
+OpsX can run read-only commands such as `df -h` or `journalctl -u nginx -n 100` on a connected server, from a workflow's *Remote command* step. Three things must agree, each on its own:
 
-Nothing here gives OpsX more than diagnostic access. Never use root, an admin user, a personal key, or
-`AWS-RunShellScript`.
+1. **The server** has the program `opsx-diag`, which knows a fixed list of read-only commands and nothing else.
+2. **A rule** in OpsX matches the command, approved by a SOC lead or admin who didn't write it.
+3. **The person** who starts the run has the role the rule asks for.
+
+Decision: [ADR-0027](../decisions/ADR-0027-automatic-access-and-accountability.md).
+
+## Set it up
+
+1. Click **Add connection**, copy the command and run it where you ran it before: AWS CloudShell for servers in AWS, the server itself for others. It keeps everything that is there and asks one new question: *Let OpsX run read-only diagnostic commands?*
+2. OpsX installs the program, binds it to that server and runs `uname -s` through it. The server's page then shows **Commands: Available**.
+3. The first time, OpsX proposes eight rules. A SOC lead approves the ones you want: *Settings › Automation access › Allowed commands*.
+
+Answering *no* leaves files, discovery and Splunk as they are. An admin switches commands off for one server under *Settings › Connections*; running the command again doesn't switch them on.
+
+## What is allowed
+
+`uname uptime hostname date id whoami nproc lscpu who df free du ls stat lsblk findmnt ps ss ip vmstat systemctl journalctl tail head`, each only with reading options. `ps` shows program names, never their command lines, because those can hold passwords. `tail` and `head` read only under `/var/log`. Secrets in the output are hidden on the server. The exact list: [deploy/diagnostics](../../deploy/diagnostics/README.md).
+
+## Problems
+
+| The server's page says | Do |
+|---|---|
+| Not set up | Step 1 above |
+| Blocked: not checked on this server yet | *Settings › Automation access* › the server › *Check access* |
+| Blocked: host key waits for an admin | Compare the fingerprint on the server (`ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub`), then trust it |
+| refused: … isn't one of the diagnostic commands | The rule allows it, the server's list doesn't. That is intended |
+
+---
+
+# By hand, without Add connection
+
+Only where the connection script can't run. The older document `OpsX-Diagnostic` stays valid.
 
 ## 1. The user on each Linux server (both ways)
 

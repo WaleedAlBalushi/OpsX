@@ -38,7 +38,7 @@ graphics" setting.
 |---|---|---|
 | Home | Operations summary | all customers and paths, not the first six |
 | Customer: Overview, Environment, Telemetry (all 8 views), Problems, Changes, Map, Evidence | yes | |
-| Server; Splunk: Overview, Health, Performance, Control, Diagnostics, Configuration | yes | |
+| Server; Splunk: Overview, Performance, Control, Diagnostics, Configuration | yes | |
 | Fleet: Customers, Servers, Splunk, Server performance, Scheduled searches, Diagnostics, Forwarders | yes | every row, not the first page |
 | Telemetry: Sources, Matrix, History, Volume & quality, Blind spots, Delivery check | yes | |
 | One host, index or log type | Source report | all its views: log types, history, volume, alarms, related |

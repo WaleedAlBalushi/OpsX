@@ -1,3 +1,4 @@
+import { runFor } from "../request-context";
 import { audit } from "../audit";
 import { one, query } from "../db";
 import { adapterOf } from "./registry";
@@ -81,7 +82,8 @@ export async function onboardingTick(): Promise<void> {
     const id = await claim();
     if (!id) return;
     busy.add(id);
-    void advance(id)
+    const who = await one<{ created_by: string | null }>("SELECT created_by FROM enrollments WHERE id = $1", [id]);
+    void runFor("onboarding", who?.created_by ?? null, id, () => advance(id))
       .catch((x) => console.error(`enrollment ${id}: ${(x as Error).message}`))
       .finally(async () => {
         await query("UPDATE enrollments SET lease_until = NULL WHERE id = $1", [id]).catch(() => undefined);

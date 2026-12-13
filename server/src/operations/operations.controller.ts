@@ -12,22 +12,13 @@ import {
   Query,
   Req,
 } from "@nestjs/common";
-import { randomBytes } from "node:crypto";
-import {
-  EC2Client,
-  StartInstancesCommand,
-  StopInstancesCommand,
-  RebootInstancesCommand,
-  CreateTagsCommand,
-  CreateSnapshotCommand,
-} from "@aws-sdk/client-ec2";
-import { GetCallerIdentityCommand, STSClient } from "@aws-sdk/client-sts";
 import { audit, clientIp } from "../audit";
 import { Roles, type AuthedRequest } from "../auth/guard";
 import { one, query, tx } from "../db";
-import { seal } from "../security/secretbox";
 import { text, uuid } from "../validate";
-import { assumeRole, HTTP } from "../aws/client";
+import { ownRole } from "../onboarding/aws-account";
+import { externalId, instanceTag, manageCommand } from "../onboarding/aws-kit";
+import { addChangeRole, enableManagement, testChangeRole } from "./manage";
 import {
   ACTION,
   ACTIONS,
@@ -67,6 +58,7 @@ import { errText } from "./run";
 // operator process executes queued operations.
 
 type B = Record<string, unknown> | undefined;
+const NO_ROLE = "OpsX has no AWS role of its own yet, so no account can trust it. Click Add connection and run the command in the AWS account where the OpsX server runs.";
 const ROLE_ARN = /^arn:aws[\w-]*:iam::\d{12}:role\/[\w+=,.@/-]{1,64}$/;
 const isLead = (r: AuthedRequest) =>
   r.auth.user.role === "admin" || r.auth.user.role === "soc_lead";
@@ -492,35 +484,64 @@ export class OperationsController {
     return changeConnections();
   }
 
-  // The IAM policies to create a change role with: generated from the catalog, limited to the account's Regions.
+  // The IAM policies to create a change role with: generated from the catalog, limited to the account's Regions. The
+  // principal is the role AWS itself says OpsX runs as; without one there is no policy to show (a guess would be refused).
   @Get("iam")
   @Roles("admin")
   async iam(@Query("accountRef") accountRef: string, @Query("tier") tierQ: string | undefined) {
     const tier = (tierQ ?? "routine") as Tier;
     if (!TIERS.includes(tier)) throw new BadRequestException("Tier is routine, modify or build.");
-    const a = await one<{ account_id: string | null; identity: string | null; regions: string[] }>(
-      "SELECT account_id, identity, regions FROM aws_accounts WHERE id = $1",
+    const a = await one<{ account_id: string | null; regions: string[] }>(
+      "SELECT COALESCE(account_id, expected_account_id) AS account_id, regions FROM aws_accounts WHERE id = $1",
       [uuid(accountRef ?? "")],
     );
     if (!a) throw new NotFoundException();
-    const account = a.account_id ?? "<ACCOUNT_ID>";
-    const m = a.identity?.match(/^arn:(aws[\w-]*):sts::(\d{12}):assumed-role\/([^/]+)\//);
-    const principal = m ? `arn:${m[1]}:iam::${m[2]}:role/${m[3]}` : (a.identity ?? "arn:aws:iam::<OPSX_ACCOUNT>:role/<OPSX_ROLE>");
-    const externalId = randomBytes(16).toString("hex");
+    if (!a.account_id) throw new ConflictException("OpsX doesn't know this account's number yet. Test its read connection first.");
+    const me = await ownRole(a.regions[0]);
+    if (!me) throw new ConflictException(NO_ROLE);
     return {
       tier,
-      role_name: `OpsX-Operator-${tier[0]!.toUpperCase()}${tier.slice(1)}`,
-      external_id: externalId,
-      permissions: tierPolicy(tier, a.regions, account),
+      role_name: `OpsX-Operator-${tier[0]!.toUpperCase()}${tier.slice(1)}-${instanceTag()}`,
+      external_id: externalId(),
+      permissions: tierPolicy(tier, a.regions, a.account_id),
       trust: {
         Version: "2012-10-17",
         Statement: [
-          { Effect: "Allow", Principal: { AWS: principal }, Action: "sts:AssumeRole", Condition: { StringEquals: { "sts:ExternalId": externalId } } },
+          { Effect: "Allow", Principal: { AWS: me.arn }, Action: "sts:AssumeRole", Condition: { StringEquals: { "sts:ExternalId": externalId() } } },
         ],
       },
-      deploy_role: tier === "build" ? { name: DEPLOY_ROLE, ...deployRolePolicies(account) } : null,
-      note: "If OpsX runs in another AWS account than this role, its own role also needs sts:AssumeRole on this role's ARN.",
+      deploy_role: tier === "build" ? { name: DEPLOY_ROLE, ...deployRolePolicies(a.account_id) } : null,
+      note: me.account === a.account_id ? "Keep the role's name: OpsX's own role may only use roles named like it." : `OpsX runs in account ${me.account}: its role ${me.arn.split("/").pop()} there also needs sts:AssumeRole on this role's ARN.`,
     };
+  }
+
+  // Management of an account OpsX reads: the one command that creates its roles there, and what works already.
+  @Get("manage/:accountRef")
+  @Roles("admin")
+  async manage(@Param("accountRef") accountRef: string, @Query("modify") modify?: string) {
+    const a = await one<{ account: string | null; regions: string[] }>("SELECT COALESCE(account_id, expected_account_id) AS account, regions FROM aws_accounts WHERE id = $1", [uuid(accountRef)]);
+    if (!a) throw new NotFoundException();
+    const tiers = (await changeConnections(accountRef)).map((c) => ({ tier: c.tier, enabled: c.enabled, doctor: c.doctor, doctor_at: c.doctor_at }));
+    const me = a.account && a.regions.length ? await ownRole(a.regions[0]) : null;
+    const blocked = !a.account || !a.regions.length ? "OpsX doesn't know this account's number yet. Test its read connection first." : !me ? NO_ROLE : null;
+    // Asking for the smaller role never takes away the larger one.
+    const withModify = modify === "1" || tiers.some((t) => t.tier === "modify");
+    return {
+      account: a.account, regions: a.regions, tiers, blocked,
+      command: blocked ? null : manageCommand({ account: a.account!, principal: me!.arn, regions: a.regions, modify: withModify }),
+      other_account: me && me.account !== a.account ? { account: me.account, role: me.arn.split("/").pop(), resource: `arn:aws:iam::${a.account}:role/OpsX-*-${instanceTag()}` } : null,
+      actions: ACTIONS.filter((x) => x.tier === "routine" || (withModify && x.tier === "modify")).map((x) => ({ id: x.id, title: x.label, tier: x.tier })),
+    };
+  }
+
+  // Look for the roles the command made and put them to use: checks with DryRun, registers, lets changes be requested.
+  @Post("manage/:accountRef/check")
+  @Roles("admin")
+  async manageCheck(@Param("accountRef") accountRef: string, @Req() req: AuthedRequest) {
+    if (!(await one("SELECT 1 FROM aws_accounts WHERE id = $1", [uuid(accountRef)]))) throw new NotFoundException();
+    const r = await enableManagement(accountRef, req.auth.user.id);
+    if (r.ready.length) await audit(req.auth.user, "aws_change.management_checked", { type: "aws_account", id: accountRef }, { tiers: r.ready, detail: r.detail }, clientIp(req));
+    return r;
   }
 
   // Register a change role for an account and tier.
@@ -549,24 +570,8 @@ export class OperationsController {
       throw new BadRequestException(
         "Use an external ID of at least 16 characters.",
       );
-    const name = `AWS change · ${acc.account_id ?? accountRef.slice(0, 8)} · ${tier}`;
     try {
-      const row = await tx(async (c) => {
-        const s = await c.query<{ id: string }>(
-          "INSERT INTO secrets (purpose, ciphertext) VALUES ('aws_change_role', $1) RETURNING id",
-          [seal(JSON.stringify({ roleArn, externalId }))],
-        );
-        const k = await c.query<{ id: string }>(
-          "INSERT INTO connections (name, kind, host, port, use_tls, secret_id) VALUES ($1, 'aws_change', 'sts.amazonaws.com', 443, true, $2) RETURNING id",
-          [name, s.rows[0]!.id],
-        );
-        return (
-          await c.query<{ id: string }>(
-            "INSERT INTO aws_change_connections (connection_id, account_ref, tier, created_by) VALUES ($1, $2, $3, $4) RETURNING id",
-            [k.rows[0]!.id, accountRef, tier, req.auth.user.id],
-          )
-        ).rows[0]!;
-      });
+      const row = { id: await addChangeRole(accountRef, acc.account_id, tier, { roleArn, externalId }, req.auth.user.id) };
       await audit(
         req.auth.user,
         "aws_change.created",
@@ -588,185 +593,9 @@ export class OperationsController {
   @Post("connections/:id/test")
   @Roles("admin")
   async testConnection(@Param("id") id: string, @Req() req: AuthedRequest) {
-    const c = await one<{
-      account_ref: string;
-      tier: Tier;
-      account_id: string | null;
-      regions: string[];
-    }>(
-      `SELECT c.account_ref, c.tier, a.account_id, a.regions FROM aws_change_connections c JOIN aws_accounts a ON a.id = c.account_ref WHERE c.id = $1`,
-      [uuid(id)],
-    );
-    if (!c) throw new NotFoundException();
-    const role = await changeRole(c.account_ref, c.tier);
-    if (!role) throw new NotFoundException();
-    const region = c.regions[0]!;
-    const checks: Array<{
-      name: string;
-      state: "ok" | "warn" | "fail";
-      detail: string;
-    }> = [];
-    const creds = assumeRole(
-      {
-        mode: "assume_role",
-        roleArn: role.roleArn,
-        externalId: role.externalId,
-      },
-      region,
-      "opsx-change-test",
-    );
-    try {
-      const who = await new STSClient({
-        region,
-        requestHandler: HTTP,
-        maxAttempts: 1,
-        credentials: creds,
-      }).send(new GetCallerIdentityCommand({}));
-      const same = !c.account_id || who.Account === c.account_id;
-      checks.push({
-        name: "Assume the change role",
-        state: same ? "ok" : "fail",
-        detail: same
-          ? `Signed in as ${who.Arn}.`
-          : `The role is in account ${who.Account}, not ${c.account_id}.`,
-      });
-    } catch (e) {
-      checks.push({
-        name: "Assume the change role",
-        state: "fail",
-        detail: `${errText(e)} Check the trust policy (principal and external ID).`,
-      });
-    }
-    if (checks[0]!.state === "ok" && c.tier !== "routine")
-      checks.push({
-        name: `${c.tier} actions`,
-        state: "ok",
-        detail: "Role assumed. These actions aren't dry-run tested (some can't be without a real target); a missing permission makes AWS refuse the operation and nothing changes.",
-      });
-    if (checks[0]!.state === "ok" && c.tier === "routine") {
-      const inst = await one<{ resource_id: string }>(
-        "SELECT resource_id FROM aws_resources WHERE account_id = $1 AND region = $2 AND type = 'ec2_instance' AND gone_at IS NULL LIMIT 1",
-        [c.account_ref, region],
-      );
-      const vol = await one<{ resource_id: string }>(
-        "SELECT resource_id FROM aws_resources WHERE account_id = $1 AND region = $2 AND type = 'ebs_volume' AND gone_at IS NULL LIMIT 1",
-        [c.account_ref, region],
-      );
-      const ec2 = new EC2Client({
-        region,
-        requestHandler: HTTP,
-        maxAttempts: 1,
-        credentials: creds,
-      });
-      const probes: Array<[string, (() => Promise<unknown>) | null]> = [
-        [
-          "ec2:StartInstances",
-          inst
-            ? () =>
-                ec2.send(
-                  new StartInstancesCommand({
-                    InstanceIds: [inst.resource_id],
-                    DryRun: true,
-                  }),
-                )
-            : null,
-        ],
-        [
-          "ec2:StopInstances",
-          inst
-            ? () =>
-                ec2.send(
-                  new StopInstancesCommand({
-                    InstanceIds: [inst.resource_id],
-                    DryRun: true,
-                  }),
-                )
-            : null,
-        ],
-        [
-          "ec2:RebootInstances",
-          inst
-            ? () =>
-                ec2.send(
-                  new RebootInstancesCommand({
-                    InstanceIds: [inst.resource_id],
-                    DryRun: true,
-                  }),
-                )
-            : null,
-        ],
-        [
-          "ec2:CreateTags",
-          inst
-            ? () =>
-                ec2.send(
-                  new CreateTagsCommand({
-                    Resources: [inst.resource_id],
-                    Tags: [{ Key: "opsx:test", Value: "dry-run" }],
-                    DryRun: true,
-                  }),
-                )
-            : null,
-        ],
-        [
-          "ec2:CreateSnapshot",
-          vol
-            ? () =>
-                ec2.send(
-                  new CreateSnapshotCommand({
-                    VolumeId: vol.resource_id,
-                    DryRun: true,
-                  }),
-                )
-            : null,
-        ],
-      ];
-      for (const [name, run] of probes) {
-        if (!run) {
-          checks.push({
-            name,
-            state: "warn",
-            detail: `No discovered resource in ${region} to check it against.`,
-          });
-          continue;
-        }
-        try {
-          await run();
-          checks.push({
-            name,
-            state: "warn",
-            detail:
-              "AWS answered without the dry-run result; couldn't confirm.",
-          });
-        } catch (e) {
-          const n = (e as { name?: string }).name;
-          checks.push(
-            n === "DryRunOperation"
-              ? {
-                  name,
-                  state: "ok",
-                  detail: "Allowed (checked with DryRun; nothing was changed).",
-                }
-              : n === "UnauthorizedOperation"
-                ? {
-                    name,
-                    state: "fail",
-                    detail: "Not allowed by the role's policy.",
-                  }
-                : { name, state: "warn", detail: errText(e) },
-          );
-        }
-      }
-    }
-    const status = checks.some((x) => x.state === "fail")
-      ? "fail"
-      : checks.some((x) => x.state === "warn")
-        ? "partial"
-        : "ok";
-    await query(
-      "UPDATE aws_change_connections SET doctor = $2, doctor_at = NOW() WHERE id = $1",
-      [id, JSON.stringify({ status, checks })],
-    );
+    const r = await testChangeRole(uuid(id));
+    if (!r) throw new NotFoundException();
+    const { status, checks } = r;
     await audit(
       req.auth.user,
       "aws_change.tested",

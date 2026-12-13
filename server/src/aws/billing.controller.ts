@@ -249,7 +249,7 @@ export class AwsBillingController {
   // Read now: the aws-collector refreshes on its next cycle, within today's request budget.
   @Post(":id/refresh")
   @Roles("admin", "soc_lead", "engineer")
-  async refresh(@Param("id") id: string) {
+  async refresh(@Param("id") id: string, @Req() req: AuthedRequest) {
     const [b] = await billings(uuid(id));
     if (!b) throw new NotFoundException();
     if (!["ok", "partial"].includes(b.status ?? ""))
@@ -258,6 +258,8 @@ export class AwsBillingController {
       "UPDATE aws_billing SET refresh_requested_at = NOW() WHERE id = $1",
       [b.id],
     );
+    // AWS charges for every Cost Explorer request, so it's recorded who asked.
+    await audit(req.auth.user, "aws_billing.refresh_requested", { type: "aws_billing", id: b.id }, {}, clientIp(req));
     return {
       queued: true,
       usedToday: await usedToday(b.id),

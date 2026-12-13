@@ -84,6 +84,7 @@ flowchart TB
   no1["403 Missing request header"]
   no2["401 Sign in required"]
   no3["403 Finish signing in first"]
+  rec["A refused write is recorded:<br/>request.denied"]
   no4["403 Your role does not allow this"]
   no5["403 Not available to limited accounts"]
   no6["403 Your account doesn't include this customer"]
@@ -107,6 +108,9 @@ flowchart TB
   d -->|"a route parameter"| own
   own -->|"no"| no6
   own -->|"yes"| ok
+  no4 -.-> rec
+  no5 -.-> rec
+  no6 -.-> rec
   classDef stop fill:#fdeceb,stroke:#b42318
   classDef go fill:#e6f3f2,stroke:#0b7a75
   class no1,no2,no3,no4,no5,no6 stop
@@ -149,7 +153,7 @@ flowchart LR
 - Sending a change or a report checks that the receiver may see that customer.
 - A customer copy of a report is cleaned **on the server** ([report-clean.ts](../../server/src/assurance/report-clean.ts)).
 
-**Limit:** only 22 of 431 routes declare a scope today, so a limited account can use few pages. It is safe, but not yet comfortable.
+**Limit:** only 27 of 433 routes declare a scope today, so a limited account can use few pages. It is safe, but not yet comfortable.
 
 ## 5. Credentials and secrets
 
@@ -219,7 +223,7 @@ flowchart LR
 |---|---|---|---|
 | Splunk | Token of `opsx_reader` | Search, read health and licence | Change anything |
 | Splunk macros | A separate token, optional | Write macros, through an approved operation | Be used for anything else |
-| Servers | One SSH key or SSM document per program | Start exactly that program | Open a shell, forward ports (except `127.0.0.1:8089` where set up) |
+| Servers | One SSH key or SSM document per program. Commands: a fixed read-only list on the server | Start exactly that program | Open a shell, forward ports (except `127.0.0.1:8089` where set up) |
 | AWS, reading | Instance role or AssumeRole with external id | Describe, List, Get metadata | Read objects, secrets or data; change anything |
 | AWS, changing | A change role per tier | The catalogued actions of that tier, in the account's Regions | Delete, except test volumes OpsX tagged; touch IAM |
 | S3 | A one-hour session | One application's repository | Reach another application; delete (writer session) |
@@ -266,7 +270,8 @@ flowchart TB
 
 | Record | Integrity |
 |---|---|
-| `audit_log` | Append-only: a trigger refuses updates and deletes |
+| `audit_log` | Append-only: triggers refuse updates, deletes and `TRUNCATE` |
+| `record_changes` | Written by the database for every changed configuration row, with before, after and who. Append-only |
 | `activity_events` | Hash chain: each row holds the SHA-256 of the one before it. Checked on the page and by `opsxctl activity-verify`. Kept 365 days |
 | Situation evidence | OpsX reads the file or log again itself and stores the content with its SHA-256 |
 | Delivery proofs, reports | Canonical JSON, SHA-256 fingerprint, Ed25519 signature |
@@ -298,6 +303,8 @@ sequenceDiagram
 <!-- /diagram -->
 
 The signing key is derived from the master key with HKDF ([proof-signing.ts](../../server/src/security/proof-signing.ts)). Someone who can change only the database can't sign an altered proof. How to check a file: [reports](../operations/reports.md).
+
+How a change is recorded, what is seen outside OpsX and who sees what: [audit and change history](audit.md). Every route and table: [coverage](audit-coverage.md).
 
 ## 9. Backups
 

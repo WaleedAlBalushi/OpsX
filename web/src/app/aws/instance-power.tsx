@@ -79,7 +79,7 @@ export function PowerActions({ p }: { p: Power }) {
       </div>
       {!busy && why.map((w) => (
         <p key={w} className="text-[13px] text-muted-foreground">
-          {w} {admin && /change role/.test(w) && <Link to="/aws/accounts" className="text-primary hover:underline">Open Accounts</Link>}
+          {w} {admin && /enables management/.test(w) && <Link to="/aws/accounts?panel=enable" className="text-primary hover:underline">Enable management</Link>}
         </p>
       ))}
       {p.cat.state?.error && <p className="text-[13px] text-status-warn">{p.cat.state.error} Shown as last stored.</p>}

@@ -118,6 +118,9 @@ erDiagram
     uuid customer_id FK
     text state
   }
+  record_changes {
+    bigint id PK
+  }
   report_documents {
     uuid id PK
     integer number
@@ -126,4 +129,7 @@ erDiagram
     text title
     text fingerprint
     text signature
+  }
+  splunk_changes {
+    bigint id PK
   }

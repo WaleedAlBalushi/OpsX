@@ -8,16 +8,16 @@ What is documented, drawn and tested, and where. A gap fails the documentation c
 
 | What | Exists | Documented | Coverage | Where |
 |---|---|---|---|---|
-| Capabilities | 70 | 70 | 100% | the tables below |
-| API routes | 431 | 431 | 100% | [api/reference.md](api/reference.md) |
-| Tables and views | 120 | 120 | 100% | [database/schema-reference.md](database/schema-reference.md) |
-| Backend source files | 241 | 241 | 100% | [backend/module-reference.md](backend/module-reference.md) |
+| Capabilities | 75 | 75 | 100% | the tables below |
+| API routes | 433 | 433 | 100% | [api/reference.md](api/reference.md) |
+| Tables and views | 124 | 124 | 100% | [database/schema-reference.md](database/schema-reference.md) |
+| Backend source files | 246 | 246 | 100% | [backend/module-reference.md](backend/module-reference.md) |
 | Frontend source files | 183 | 183 | 100% | [frontend/component-reference.md](frontend/component-reference.md) |
 | Page addresses | 87 | 87 | 100% | [frontend/route-reference.md](frontend/route-reference.md) |
-| Operational scripts and programs | 29 | 29 | 100% | the README of each folder |
-| Diagrams in use | 89 | 89 | 100% | [diagrams/README.md](diagrams/README.md) |
+| Operational scripts and programs | 33 | 33 | 100% | the README of each folder |
+| Diagrams in use | 92 | 92 | 100% | [diagrams/README.md](diagrams/README.md) |
 
-Tests that cover files directly: 148 of 241 backend files have a unit test of their own; controllers and processes are covered by the smoke test instead.
+Tests that cover files directly: 152 of 246 backend files have a unit test of their own; controllers and processes are covered by the smoke test instead.
 
 ## Capabilities
 
@@ -30,7 +30,9 @@ Tests: **unit** vitest · **smoke** whole installation over the API · **agent t
 | Sign-in, lock, sessions | [auth/](../server/src/auth/) | [security](security/README.md#2-signing-in) | [sign-in](diagrams/security/sign-in.svg) | unit, smoke | No second factor |
 | Roles and permissions | [auth/guard.ts](../server/src/auth/guard.ts) | [security](security/README.md#3-roles) | [authorization](diagrams/security/authorization.svg) | unit, smoke | Verified |
 | Customer isolation | [auth/customer-scope.ts](../server/src/auth/customer-scope.ts) | [security](security/README.md#4-customer-isolation) | [customer-isolation](diagrams/security/customer-isolation.svg) | unit, smoke | Fails closed; few routes declare a scope |
-| Users, audit log | [admin/](../server/src/admin/) | [security](security/README.md#8-audit-and-evidence) | [change-recording](diagrams/automation/change-recording.svg) | smoke | Verified |
+| Users | [admin/](../server/src/admin/) | [security](security/README.md#3-roles) | [authorization](diagrams/security/authorization.svg) | smoke | Verified |
+| Audit: people, jobs, refusals, values | [request-context.ts](../server/src/request-context.ts) | [security/audit.md](security/audit.md) | [audit-architecture](diagrams/security/audit-architecture.svg) | unit, flow test | Verified; a server's shell isn't seen |
+| Changes made in Splunk itself | [connectors/splunk-changes.ts](../server/src/connectors/splunk-changes.ts) | [security/audit.md](security/audit.md#4-changes-made-outside-opsx) | [audit-architecture](diagrams/security/audit-architecture.svg) | unit | Parser tested; not yet seen on a real Splunk |
 | Personal mailboxes | [account/](../server/src/account/) | [integrations/email.md](integrations/email.md) | [email](diagrams/integrations/email.svg) | none | Real Gmail and Microsoft sign-in only by hand |
 
 ### Telemetry
@@ -96,6 +98,9 @@ Tests: **unit** vitest · **smoke** whole installation over the API · **agent t
 | Changes and CloudTrail | [aws/cloudtrail.ts](../server/src/aws/cloudtrail.ts) | [integrations/aws.md](integrations/aws.md#2-discovery) | [change-recording](diagrams/automation/change-recording.svg) | unit | Verified |
 | Network map | [aws/topology.ts](../server/src/aws/topology.ts) | [integrations/aws.md](integrations/aws.md#6-the-map) | [resource-hierarchy](diagrams/architecture/resource-hierarchy.svg) | unit, pages | Verified on fixtures |
 | Ownership | [aws/tag-rules.ts](../server/src/aws/tag-rules.ts) | [integrations/aws.md](integrations/aws.md#5-whose-is-it) | [resource-hierarchy](diagrams/architecture/resource-hierarchy.svg) | unit, smoke | Verified |
+| AWS management enabled with one command | [operations/manage.ts](../server/src/operations/manage.ts) | [operations/aws-control-center.md](operations/aws-control-center.md#set-up-admin-once-per-account) | [aws-management](diagrams/integrations/aws-management.svg) | unit, flow test | Against a stand-in for AWS; not yet in a real account |
+| Server status | [execution/status.ts](../server/src/execution/status.ts) | [engineering](engineering/README.md#10-servers-and-infrastructure) | [server-status](diagrams/engineering/server-status.svg) | unit, flow test | Rules tested; SSM and SSH not yet on real servers |
+| Diagnostic commands | [deploy/diagnostics/opsx-diag](../deploy/diagnostics/opsx-diag) | [operations/remote-commands.md](operations/remote-commands.md) | [agent-communication](diagrams/integrations/agent-communication.svg) | unit, agent test | Installed and tested in a container; not yet on a real server |
 | Operations on AWS | [operations/catalog.ts](../server/src/operations/catalog.ts) | [integrations/aws.md](integrations/aws.md#8-operations) | [operation-execution](diagrams/automation/operation-execution.svg) | unit, smoke, lab | Routine tier used in the lab; others tested with a fake AWS |
 | Start, stop, reboot beside an instance | [app/aws/instance-power.tsx](../web/src/app/aws/instance-power.tsx) | [automation/operations.md](automation/operations.md#what-a-page-offers) | [instance-power](diagrams/automation/instance-power.svg) | unit, smoke, flow test, pages | Tested against a stand-in for AWS; once by hand on a real instance before release 3 |
 | Templates, clone plans | [operations/templates.ts](../server/src/operations/templates.ts) | [automation/operations.md](automation/operations.md#8-templates-and-clone-plans) | [operation-lifecycle](diagrams/automation/operation-lifecycle.svg) | unit, smoke | Not deployed from a real environment |
@@ -183,6 +188,10 @@ Tests: **unit** vitest · **smoke** whole installation over the API · **agent t
 | [deploy/connect/connect.py](../deploy/connect/connect.py) | [deploy/connect/README.md](../deploy/connect/README.md) |
 | [deploy/connect/publish.py](../deploy/connect/publish.py) | [deploy/connect/README.md](../deploy/connect/README.md) |
 | [deploy/connect/test-reconnect.sh](../deploy/connect/test-reconnect.sh) | [deploy/connect/README.md](../deploy/connect/README.md) |
+| [deploy/diagnostics/diag.py](../deploy/diagnostics/diag.py) | [deploy/diagnostics/README.md](../deploy/diagnostics/README.md) |
+| [deploy/diagnostics/install.sh](../deploy/diagnostics/install.sh) | [deploy/diagnostics/README.md](../deploy/diagnostics/README.md) |
+| [deploy/diagnostics/opsx-diag](../deploy/diagnostics/opsx-diag) | [deploy/diagnostics/README.md](../deploy/diagnostics/README.md) |
+| [deploy/diagnostics/test-diag.sh](../deploy/diagnostics/test-diag.sh) | [deploy/diagnostics/README.md](../deploy/diagnostics/README.md) |
 | [deploy/recovery/install.sh](../deploy/recovery/install.sh) | [deploy/recovery/README.md](../deploy/recovery/README.md) |
 | [deploy/recovery/opsx-recover](../deploy/recovery/opsx-recover) | [deploy/recovery/README.md](../deploy/recovery/README.md) |
 | [deploy/recovery/opsx-restore](../deploy/recovery/opsx-restore) | [deploy/recovery/README.md](../deploy/recovery/README.md) |

@@ -2,7 +2,7 @@
 
 > Generated from a database built by the migrations, with `node docs/tools/database.mjs <container>`. Don't edit by hand: a table's purpose is the comment above its `CREATE TABLE`, or a note in `docs/tools/database-areas.mjs`.
 
-PostgreSQL 17 · 118 tables · 2 views · 250 foreign keys · 80 migrations. How data flows through them, retention and isolation: [the database guide](README.md).
+PostgreSQL 17 · 122 tables · 2 views · 252 foreign keys · 82 migrations. How data flows through them, retention and isolation: [the database guide](README.md).
 
 ## Contents
 
@@ -10,12 +10,12 @@ PostgreSQL 17 · 118 tables · 2 views · 250 foreign keys · 80 migrations. How
 |---|---|
 | [Identity and audit](#identity-and-audit) | [`audit_log`](#audit_log), [`mail_oauth_apps`](#mail_oauth_apps), [`mail_oauth_states`](#mail_oauth_states), [`opsx_installation`](#opsx_installation), [`schema_migrations`](#schema_migrations), [`secrets`](#secrets), [`sessions`](#sessions), [`user_customers`](#user_customers), [`user_mail_accounts`](#user_mail_accounts), [`user_oauth_apps`](#user_oauth_apps), [`users`](#users) |
 | [Customers and connections](#customers-and-connections) | [`connections`](#connections), [`customer_indexes`](#customer_indexes), [`customers`](#customers) |
-| [Assurance: facts, baselines, results](#assurance-facts-baselines-results) | [`assurance_results`](#assurance_results), [`baseline_items`](#baseline_items), [`delivery_checks`](#delivery_checks), [`discovered_facts`](#discovered_facts), [`discovery_runs`](#discovery_runs), [`kpi_snapshots`](#kpi_snapshots), [`lab_runs`](#lab_runs), [`worker_cycles`](#worker_cycles), [`worker_heartbeat`](#worker_heartbeat) |
+| [Assurance: facts, baselines, results](#assurance-facts-baselines-results) | [`assurance_results`](#assurance_results), [`baseline_items`](#baseline_items), [`delivery_checks`](#delivery_checks), [`discovered_facts`](#discovered_facts), [`discovery_runs`](#discovery_runs), [`kpi_snapshots`](#kpi_snapshots), [`lab_runs`](#lab_runs), [`volume_hours`](#volume_hours), [`worker_cycles`](#worker_cycles), [`worker_heartbeat`](#worker_heartbeat) |
 | [Problems and situations](#problems-and-situations) | [`issue_notes`](#issue_notes), [`issues`](#issues), [`maintenance_windows`](#maintenance_windows), [`notification_log`](#notification_log), [`situation_evidence`](#situation_evidence), [`situations`](#situations) |
 | [Topology](#topology) | [`topology_layouts`](#topology_layouts), [`topology_links`](#topology_links), [`topology_nodes`](#topology_nodes) |
-| [Changes, sharing and reports](#changes-sharing-and-reports) | [`activity_cursor`](#activity_cursor), [`activity_events`](#activity_events), [`change_decision_links`](#change_decision_links), [`change_events`](#change_events), [`change_evidence`](#change_evidence), [`change_files`](#change_files), [`change_logs`](#change_logs), [`change_messages`](#change_messages), [`change_requests`](#change_requests), [`change_settings`](#change_settings), [`change_shares`](#change_shares), [`change_targets`](#change_targets), [`report_documents`](#report_documents) |
+| [Changes, sharing and reports](#changes-sharing-and-reports) | [`activity_cursor`](#activity_cursor), [`activity_events`](#activity_events), [`change_decision_links`](#change_decision_links), [`change_events`](#change_events), [`change_evidence`](#change_evidence), [`change_files`](#change_files), [`change_logs`](#change_logs), [`change_messages`](#change_messages), [`change_requests`](#change_requests), [`change_settings`](#change_settings), [`change_shares`](#change_shares), [`change_targets`](#change_targets), [`record_changes`](#record_changes), [`report_documents`](#report_documents), [`splunk_changes`](#splunk_changes) |
 | [Operations](#operations) | [`aws_change_connections`](#aws_change_connections), [`clone_plans`](#clone_plans), [`infra_templates`](#infra_templates), [`operation_approvals`](#operation_approvals), [`operation_policies`](#operation_policies), [`operation_settings`](#operation_settings), [`operations`](#operations), [`restore_tests`](#restore_tests), [`splunk_controls`](#splunk_controls) |
-| [Servers and agents](#servers-and-agents) | [`command_rules`](#command_rules), [`execution_bindings`](#execution_bindings), [`integration_packages`](#integration_packages), [`server_access_checks`](#server_access_checks), [`server_capabilities`](#server_capabilities), [`server_file_access`](#server_file_access), [`servers`](#servers), [`splunk_config_access`](#splunk_config_access), [`splunk_config_drafts`](#splunk_config_drafts) |
+| [Servers and agents](#servers-and-agents) | [`command_rules`](#command_rules), [`execution_bindings`](#execution_bindings), [`integration_packages`](#integration_packages), [`server_access_checks`](#server_access_checks), [`server_capabilities`](#server_capabilities), [`server_file_access`](#server_file_access), [`server_status`](#server_status), [`servers`](#servers), [`splunk_config_access`](#splunk_config_access), [`splunk_config_drafts`](#splunk_config_drafts) |
 | [Search Studio](#search-studio) | [`spl_runs`](#spl_runs), [`spl_search_versions`](#spl_search_versions), [`spl_searches`](#spl_searches), [`splunk_search_access`](#splunk_search_access) |
 | [Workflow Studio](#workflow-studio) | [`workflow_approvals`](#workflow_approvals), [`workflow_findings`](#workflow_findings), [`workflow_runs`](#workflow_runs), [`workflow_settings`](#workflow_settings), [`workflow_steps`](#workflow_steps), [`workflow_versions`](#workflow_versions), [`workflows`](#workflows) |
 | [AWS](#aws) | [`aws_account_customers`](#aws_account_customers), [`aws_account_owners`](#aws_account_owners), [`aws_accounts`](#aws_accounts), [`aws_billing`](#aws_billing), [`aws_billing_data`](#aws_billing_data), [`aws_billing_usage`](#aws_billing_usage), [`aws_cloudtrail_events`](#aws_cloudtrail_events), [`aws_collector_state`](#aws_collector_state), [`aws_cost_points`](#aws_cost_points), [`aws_coverage`](#aws_coverage), [`aws_customer_tag_rules`](#aws_customer_tag_rules), [`aws_metrics`](#aws_metrics), [`aws_refresh_requests`](#aws_refresh_requests), [`aws_resource_changes`](#aws_resource_changes), [`aws_resource_links`](#aws_resource_links), [`aws_resources`](#aws_resources), [`aws_topology_layouts`](#aws_topology_layouts), [`aws_trail_cursor`](#aws_trail_cursor) |
@@ -33,7 +33,7 @@ Entity diagram: [identity.mmd](../diagrams/database/identity.mmd) · [SVG](../di
 
 Every recorded action with actor, target and detail. Append-only: a trigger refuses updates and deletes.
 
-*table · created by [202610261200_foundation.sql](../../server/migrations/202610261200_foundation.sql)*
+*table · created by [202610261200_foundation.sql](../../server/migrations/202610261200_foundation.sql) · changed by [202612311600_accountability.sql](../../server/migrations/202612311600_accountability.sql)*
 
 | Column | Type | Null | Default | Key |
 |---|---|---|---|---|
@@ -46,10 +46,14 @@ Every recorded action with actor, target and detail. Append-only: a trigger refu
 | `target_id` | text | yes |  |  |
 | `detail` | jsonb | no | `'{}'::jsonb` |  |
 | `ip` | text | yes |  |  |
+| `actor_role` | text | yes |  |  |
+| `origin` | text | yes |  |  |
+| `request_id` | text | yes |  |  |
+| `correlation_id` | text | yes |  |  |
 
-**Indexes:** `audit_log_at_idx` (at DESC)
+**Indexes:** `audit_log_at_idx` (at DESC) · `audit_log_request_idx` (request_id) WHERE (request_id IS NOT NULL)
 
-**Triggers:** `audit_log_no_update` runs [`audit_log_append_only()`](#functions-and-triggers)
+**Triggers:** `audit_log_no_update` runs [`audit_log_append_only()`](#functions-and-triggers) · `no_truncate` runs [`log_no_truncate()`](#functions-and-triggers)
 
 **Written by:** [audit.ts](../../server/src/audit.ts) · **read by:** [activity.controller.ts](../../server/src/activity/activity.controller.ts), [change-history.controller.ts](../../server/src/activity/change-history.controller.ts), [ingest.ts](../../server/src/activity/ingest.ts), [users.controller.ts](../../server/src/admin/users.controller.ts), [charts.controller.ts](../../server/src/assurance/charts.controller.ts), [reports.controller.ts](../../server/src/assurance/reports.controller.ts), [intel.controller.ts](../../server/src/aws/intel.controller.ts), [approvals.controller.ts](../../server/src/workflows/approvals.controller.ts)
 
@@ -69,6 +73,8 @@ The OAuth app an admin registers once per provider (Google Cloud / Microsoft Ent
 | `updated_at` | timestamptz | no | `now()` |  |
 
 **Rules:** `CHECK (((length(client_id) >= 1) AND (length(client_id) &lt;= 200)))` · `CHECK ((provider = ANY (ARRAY['gmail'::text, 'm365'::text])))` · `CHECK (((tenant IS NULL) OR (tenant ~ '^[A-Za-z0-9.-]{1,100}$'::text)))`
+
+**Triggers:** `record_change` runs [`record_change()`](#functions-and-triggers)
 
 **Written by:** [mail-accounts.controller.ts](../../server/src/account/mail-accounts.controller.ts) · **read by:** [mail-oauth.ts](../../server/src/account/mail-oauth.ts)
 
@@ -136,7 +142,9 @@ Secrets sealed with AES-256-GCM under the master key, which is not in the databa
 | `created_at` | timestamptz | no | `now()` |  |
 | `rotated_at` | timestamptz | yes |  |  |
 
-**Written by:** [mail-accounts.controller.ts](../../server/src/account/mail-accounts.controller.ts), [mail-oauth.ts](../../server/src/account/mail-oauth.ts), [aws.controller.ts](../../server/src/aws/aws.controller.ts), [billing.controller.ts](../../server/src/aws/billing.controller.ts), [aws-account.ts](../../server/src/onboarding/aws-account.ts), [disconnect.ts](../../server/src/onboarding/disconnect.ts), [onboarding.controller.ts](../../server/src/onboarding/onboarding.controller.ts), [servers.ts](../../server/src/onboarding/servers.ts), [operations.controller.ts](../../server/src/operations/operations.controller.ts), [search-studio.controller.ts](../../server/src/search-studio/search-studio.controller.ts), [connections.controller.ts](../../server/src/setup/connections.controller.ts) · **read by:** [change-mail.ts](../../server/src/assurance/change-mail.ts), [discovery.ts](../../server/src/assurance/discovery.ts), [playbooks.ts](../../server/src/assurance/playbooks.ts), [billing.ts](../../server/src/aws/billing.ts), [inventory.ts](../../server/src/aws/inventory.ts), [api.ts](../../server/src/execution/api.ts), [run.ts](../../server/src/execution/run.ts), [store.ts](../../server/src/operations/store.ts), [splunk-macro.ts](../../server/src/search-studio/splunk-macro.ts)
+**Triggers:** `record_change` runs [`record_change()`](#functions-and-triggers)
+
+**Written by:** [mail-accounts.controller.ts](../../server/src/account/mail-accounts.controller.ts), [mail-oauth.ts](../../server/src/account/mail-oauth.ts), [aws.controller.ts](../../server/src/aws/aws.controller.ts), [billing.controller.ts](../../server/src/aws/billing.controller.ts), [aws-account.ts](../../server/src/onboarding/aws-account.ts), [disconnect.ts](../../server/src/onboarding/disconnect.ts), [onboarding.controller.ts](../../server/src/onboarding/onboarding.controller.ts), [servers.ts](../../server/src/onboarding/servers.ts), [manage.ts](../../server/src/operations/manage.ts), [operations.controller.ts](../../server/src/operations/operations.controller.ts), [search-studio.controller.ts](../../server/src/search-studio/search-studio.controller.ts), [connections.controller.ts](../../server/src/setup/connections.controller.ts) · **read by:** [change-mail.ts](../../server/src/assurance/change-mail.ts), [discovery.ts](../../server/src/assurance/discovery.ts), [playbooks.ts](../../server/src/assurance/playbooks.ts), [billing.ts](../../server/src/aws/billing.ts), [inventory.ts](../../server/src/aws/inventory.ts), [api.ts](../../server/src/execution/api.ts), [run.ts](../../server/src/execution/run.ts), [store.ts](../../server/src/operations/store.ts), [splunk-macro.ts](../../server/src/search-studio/splunk-macro.ts)
 
 ### sessions
 
@@ -172,6 +180,8 @@ The customers a limited account may see. Only used when `users.customer_scope` i
 
 **Indexes:** `user_customers_customer_idx` (customer_id)
 
+**Triggers:** `record_change` runs [`record_change()`](#functions-and-triggers)
+
 **Written by:** [users.controller.ts](../../server/src/admin/users.controller.ts) · **read by:** [change-history.controller.ts](../../server/src/activity/change-history.controller.ts), [guard.ts](../../server/src/auth/guard.ts)
 
 ### user_mail_accounts
@@ -203,6 +213,8 @@ A user's own mailbox, connected by OAuth. Only its owner can send through it. Th
 
 **Indexes:** `user_mail_accounts_one` (user_id, provider, lower(address)) (unique)
 
+**Triggers:** `record_change` runs [`record_change()`](#functions-and-triggers)
+
 **Written by:** [mail-accounts.controller.ts](../../server/src/account/mail-accounts.controller.ts), [mail-oauth.ts](../../server/src/account/mail-oauth.ts) · **read by:** [change-channels.controller.ts](../../server/src/assurance/change-channels.controller.ts)
 
 ### user_oauth_apps
@@ -221,6 +233,8 @@ Change Management C7c: a user signs in with Google / Microsoft through their own
 | `updated_at` | timestamptz | no | `now()` |  |
 
 **Rules:** `CHECK (((length(client_id) >= 1) AND (length(client_id) &lt;= 200)))` · `CHECK ((provider = ANY (ARRAY['gmail'::text, 'm365'::text])))` · `CHECK (((tenant IS NULL) OR (tenant ~ '^[A-Za-z0-9.-]{1,100}$'::text)))`
+
+**Triggers:** `record_change` runs [`record_change()`](#functions-and-triggers)
 
 **Written by:** [mail-accounts.controller.ts](../../server/src/account/mail-accounts.controller.ts) · **read by:** [mail-oauth.ts](../../server/src/account/mail-oauth.ts)
 
@@ -255,7 +269,9 @@ Accounts: username, role, scrypt password hash, lock state, and whether the acco
 
 **Indexes:** `users_email_unique` (lower(email)) (unique) · `users_username_unique` (username) (unique)
 
-**Written by:** [users.controller.ts](../../server/src/admin/users.controller.ts), [auth.controller.ts](../../server/src/auth/auth.controller.ts), [credentials.ts](../../server/src/auth/credentials.ts) · **read by:** [mail-accounts.controller.ts](../../server/src/account/mail-accounts.controller.ts), [change-history.controller.ts](../../server/src/activity/change-history.controller.ts), [ingest.ts](../../server/src/activity/ingest.ts), [assurance.controller.ts](../../server/src/assurance/assurance.controller.ts), [change-channels.controller.ts](../../server/src/assurance/change-channels.controller.ts), [change-evidence.controller.ts](../../server/src/assurance/change-evidence.controller.ts), [changes.controller.ts](../../server/src/assurance/changes.controller.ts), [customer-ingestion.controller.ts](../../server/src/assurance/customer-ingestion.controller.ts), [delivery.controller.ts](../../server/src/assurance/delivery.controller.ts), [report-documents.controller.ts](../../server/src/assurance/report-documents.controller.ts), [reports.controller.ts](../../server/src/assurance/reports.controller.ts), [situations.controller.ts](../../server/src/assurance/situations.controller.ts), [work.controller.ts](../../server/src/assurance/work.controller.ts), [session.ts](../../server/src/auth/session.ts), [tag-rules.controller.ts](../../server/src/aws/tag-rules.controller.ts), [packages.controller.ts](../../server/src/execution/packages.controller.ts), [rules.controller.ts](../../server/src/execution/rules.controller.ts), [servers.controller.ts](../../server/src/execution/servers.controller.ts), [notify.ts](../../server/src/notify.ts), [onboarding.controller.ts](../../server/src/onboarding/onboarding.controller.ts), [cloud.controller.ts](../../server/src/operations/cloud.controller.ts), [operations.controller.ts](../../server/src/operations/operations.controller.ts), [splunk-control.controller.ts](../../server/src/operations/splunk-control.controller.ts), [operator.ts](../../server/src/operator.ts), [platform.controller.ts](../../server/src/platform.controller.ts), [exports.controller.ts](../../server/src/recovery/exports.controller.ts), [workspace.controller.ts](../../server/src/recovery/workspace.controller.ts), [search-studio.controller.ts](../../server/src/search-studio/search-studio.controller.ts), [connections.controller.ts](../../server/src/setup/connections.controller.ts), [config-change.controller.ts](../../server/src/splunk-config/config-change.controller.ts), [approvals.controller.ts](../../server/src/workflows/approvals.controller.ts), [approvals.ts](../../server/src/workflows/approvals.ts), [engine.ts](../../server/src/workflows/engine.ts), [opsx.ts](../../server/src/workflows/nodes/opsx.ts), [workflows.controller.ts](../../server/src/workflows/workflows.controller.ts)
+**Triggers:** `record_change` runs [`record_change()`](#functions-and-triggers)
+
+**Written by:** [users.controller.ts](../../server/src/admin/users.controller.ts), [auth.controller.ts](../../server/src/auth/auth.controller.ts), [credentials.ts](../../server/src/auth/credentials.ts) · **read by:** [mail-accounts.controller.ts](../../server/src/account/mail-accounts.controller.ts), [change-history.controller.ts](../../server/src/activity/change-history.controller.ts), [ingest.ts](../../server/src/activity/ingest.ts), [assurance.controller.ts](../../server/src/assurance/assurance.controller.ts), [change-channels.controller.ts](../../server/src/assurance/change-channels.controller.ts), [change-evidence.controller.ts](../../server/src/assurance/change-evidence.controller.ts), [changes.controller.ts](../../server/src/assurance/changes.controller.ts), [customer-ingestion.controller.ts](../../server/src/assurance/customer-ingestion.controller.ts), [delivery.controller.ts](../../server/src/assurance/delivery.controller.ts), [report-documents.controller.ts](../../server/src/assurance/report-documents.controller.ts), [reports.controller.ts](../../server/src/assurance/reports.controller.ts), [situations.controller.ts](../../server/src/assurance/situations.controller.ts), [work.controller.ts](../../server/src/assurance/work.controller.ts), [session.ts](../../server/src/auth/session.ts), [tag-rules.controller.ts](../../server/src/aws/tag-rules.controller.ts), [packages.controller.ts](../../server/src/execution/packages.controller.ts), [rules.controller.ts](../../server/src/execution/rules.controller.ts), [servers.controller.ts](../../server/src/execution/servers.controller.ts), [notify.ts](../../server/src/notify.ts), [onboarding.controller.ts](../../server/src/onboarding/onboarding.controller.ts), [cloud.controller.ts](../../server/src/operations/cloud.controller.ts), [operations.controller.ts](../../server/src/operations/operations.controller.ts), [splunk-control.controller.ts](../../server/src/operations/splunk-control.controller.ts), [operator.ts](../../server/src/operator.ts), [platform.controller.ts](../../server/src/platform.controller.ts), [exports.controller.ts](../../server/src/recovery/exports.controller.ts), [workspace.controller.ts](../../server/src/recovery/workspace.controller.ts), [request-context.ts](../../server/src/request-context.ts), [search-studio.controller.ts](../../server/src/search-studio/search-studio.controller.ts), [connections.controller.ts](../../server/src/setup/connections.controller.ts), [config-change.controller.ts](../../server/src/splunk-config/config-change.controller.ts), [approvals.controller.ts](../../server/src/workflows/approvals.controller.ts), [approvals.ts](../../server/src/workflows/approvals.ts), [engine.ts](../../server/src/workflows/engine.ts), [opsx.ts](../../server/src/workflows/nodes/opsx.ts), [workflows.controller.ts](../../server/src/workflows/workflows.controller.ts)
 
 ## Customers and connections
 
@@ -293,7 +309,9 @@ Technical connections: Splunk, AWS, billing, SSH, SSM, HTTP, email. Holds the ad
 
 **Indexes:** `connections_enrollment_idx` (enrollment_id) · `connections_name_unique` (lower(name)) (unique)
 
-**Written by:** [runner.ts](../../server/src/assurance/runner.ts), [aws.controller.ts](../../server/src/aws/aws.controller.ts), [billing.controller.ts](../../server/src/aws/billing.controller.ts), [aws-account.ts](../../server/src/onboarding/aws-account.ts), [disconnect.ts](../../server/src/onboarding/disconnect.ts), [owner.ts](../../server/src/onboarding/owner.ts), [servers.ts](../../server/src/onboarding/servers.ts), [operations.controller.ts](../../server/src/operations/operations.controller.ts), [connections.controller.ts](../../server/src/setup/connections.controller.ts) · **read by:** [activity.controller.ts](../../server/src/activity/activity.controller.ts), [assurance.controller.ts](../../server/src/assurance/assurance.controller.ts), [change-channels.controller.ts](../../server/src/assurance/change-channels.controller.ts), [change-evidence.controller.ts](../../server/src/assurance/change-evidence.controller.ts), [change-mail.ts](../../server/src/assurance/change-mail.ts), [changes.controller.ts](../../server/src/assurance/changes.controller.ts), [charts.controller.ts](../../server/src/assurance/charts.controller.ts), [console.controller.ts](../../server/src/assurance/console.controller.ts), [correlate.ts](../../server/src/assurance/correlate.ts), [customer-ingestion.controller.ts](../../server/src/assurance/customer-ingestion.controller.ts), [customer-resources.ts](../../server/src/assurance/customer-resources.ts), [delivery.controller.ts](../../server/src/assurance/delivery.controller.ts), [discovery.ts](../../server/src/assurance/discovery.ts), [playbooks.ts](../../server/src/assurance/playbooks.ts), [report-documents.controller.ts](../../server/src/assurance/report-documents.controller.ts), [reports.controller.ts](../../server/src/assurance/reports.controller.ts), [search.controller.ts](../../server/src/assurance/search.controller.ts), [service.controller.ts](../../server/src/assurance/service.controller.ts), [situations.controller.ts](../../server/src/assurance/situations.controller.ts), [topology.ts](../../server/src/assurance/topology.ts), [views.controller.ts](../../server/src/assurance/views.controller.ts), [work.controller.ts](../../server/src/assurance/work.controller.ts), [workspaces.controller.ts](../../server/src/assurance/workspaces.controller.ts), [aws-checks.ts](../../server/src/aws/aws-checks.ts), [billing.ts](../../server/src/aws/billing.ts), [intel.controller.ts](../../server/src/aws/intel.controller.ts), [inventory.ts](../../server/src/aws/inventory.ts), [tag-rules.controller.ts](../../server/src/aws/tag-rules.controller.ts), [cloud.controller.ts](../../server/src/cloud/cloud.controller.ts), [api.ts](../../server/src/execution/api.ts), [inventory.ts](../../server/src/execution/inventory.ts), [run.ts](../../server/src/execution/run.ts), [servers.controller.ts](../../server/src/execution/servers.controller.ts), [notify.ts](../../server/src/notify.ts), [environments.controller.ts](../../server/src/onboarding/environments.controller.ts), [environments.ts](../../server/src/onboarding/environments.ts), [onboarding.controller.ts](../../server/src/onboarding/onboarding.controller.ts), [splunk-control.controller.ts](../../server/src/operations/splunk-control.controller.ts), [splunk-control.ts](../../server/src/operations/splunk-control.ts), [store.ts](../../server/src/operations/store.ts), [platform.controller.ts](../../server/src/platform.controller.ts), [channel.ts](../../server/src/recovery/channel.ts), [recovery.controller.ts](../../server/src/recovery/recovery.controller.ts), [search-studio.controller.ts](../../server/src/search-studio/search-studio.controller.ts), [channel.ts](../../server/src/server-files/channel.ts), [server-files.controller.ts](../../server/src/server-files/server-files.controller.ts), [catalog.controller.ts](../../server/src/setup/catalog.controller.ts), [adapters.ts](../../server/src/siem/adapters.ts), [channel.ts](../../server/src/splunk-config/channel.ts), [config.controller.ts](../../server/src/splunk-config/config.controller.ts), [worker.ts](../../server/src/worker.ts), [aws.ts](../../server/src/workflows/nodes/aws.ts), [splunk.ts](../../server/src/workflows/nodes/splunk.ts), [targets.ts](../../server/src/workflows/targets.ts), [workflows.controller.ts](../../server/src/workflows/workflows.controller.ts)
+**Triggers:** `record_change` runs [`record_change()`](#functions-and-triggers)
+
+**Written by:** [runner.ts](../../server/src/assurance/runner.ts), [aws.controller.ts](../../server/src/aws/aws.controller.ts), [billing.controller.ts](../../server/src/aws/billing.controller.ts), [aws-account.ts](../../server/src/onboarding/aws-account.ts), [disconnect.ts](../../server/src/onboarding/disconnect.ts), [owner.ts](../../server/src/onboarding/owner.ts), [servers.ts](../../server/src/onboarding/servers.ts), [manage.ts](../../server/src/operations/manage.ts), [operations.controller.ts](../../server/src/operations/operations.controller.ts), [connections.controller.ts](../../server/src/setup/connections.controller.ts) · **read by:** [activity.controller.ts](../../server/src/activity/activity.controller.ts), [ingest.ts](../../server/src/activity/ingest.ts), [assurance.controller.ts](../../server/src/assurance/assurance.controller.ts), [change-channels.controller.ts](../../server/src/assurance/change-channels.controller.ts), [change-evidence.controller.ts](../../server/src/assurance/change-evidence.controller.ts), [change-mail.ts](../../server/src/assurance/change-mail.ts), [changes.controller.ts](../../server/src/assurance/changes.controller.ts), [charts.controller.ts](../../server/src/assurance/charts.controller.ts), [console.controller.ts](../../server/src/assurance/console.controller.ts), [correlate.ts](../../server/src/assurance/correlate.ts), [customer-ingestion.controller.ts](../../server/src/assurance/customer-ingestion.controller.ts), [customer-resources.ts](../../server/src/assurance/customer-resources.ts), [delivery.controller.ts](../../server/src/assurance/delivery.controller.ts), [discovery.ts](../../server/src/assurance/discovery.ts), [playbooks.ts](../../server/src/assurance/playbooks.ts), [report-documents.controller.ts](../../server/src/assurance/report-documents.controller.ts), [reports.controller.ts](../../server/src/assurance/reports.controller.ts), [search.controller.ts](../../server/src/assurance/search.controller.ts), [service.controller.ts](../../server/src/assurance/service.controller.ts), [situations.controller.ts](../../server/src/assurance/situations.controller.ts), [topology.ts](../../server/src/assurance/topology.ts), [views.controller.ts](../../server/src/assurance/views.controller.ts), [work.controller.ts](../../server/src/assurance/work.controller.ts), [workspaces.controller.ts](../../server/src/assurance/workspaces.controller.ts), [aws-checks.ts](../../server/src/aws/aws-checks.ts), [billing.ts](../../server/src/aws/billing.ts), [intel.controller.ts](../../server/src/aws/intel.controller.ts), [inventory.ts](../../server/src/aws/inventory.ts), [tag-rules.controller.ts](../../server/src/aws/tag-rules.controller.ts), [cloud.controller.ts](../../server/src/cloud/cloud.controller.ts), [splunk-changes.ts](../../server/src/connectors/splunk-changes.ts), [api.ts](../../server/src/execution/api.ts), [inventory.ts](../../server/src/execution/inventory.ts), [run.ts](../../server/src/execution/run.ts), [servers.controller.ts](../../server/src/execution/servers.controller.ts), [status.ts](../../server/src/execution/status.ts), [notify.ts](../../server/src/notify.ts), [environments.controller.ts](../../server/src/onboarding/environments.controller.ts), [environments.ts](../../server/src/onboarding/environments.ts), [onboarding.controller.ts](../../server/src/onboarding/onboarding.controller.ts), [splunk-control.controller.ts](../../server/src/operations/splunk-control.controller.ts), [splunk-control.ts](../../server/src/operations/splunk-control.ts), [store.ts](../../server/src/operations/store.ts), [platform.controller.ts](../../server/src/platform.controller.ts), [channel.ts](../../server/src/recovery/channel.ts), [recovery.controller.ts](../../server/src/recovery/recovery.controller.ts), [search-studio.controller.ts](../../server/src/search-studio/search-studio.controller.ts), [channel.ts](../../server/src/server-files/channel.ts), [server-files.controller.ts](../../server/src/server-files/server-files.controller.ts), [catalog.controller.ts](../../server/src/setup/catalog.controller.ts), [adapters.ts](../../server/src/siem/adapters.ts), [channel.ts](../../server/src/splunk-config/channel.ts), [config.controller.ts](../../server/src/splunk-config/config.controller.ts), [worker.ts](../../server/src/worker.ts), [aws.ts](../../server/src/workflows/nodes/aws.ts), [splunk.ts](../../server/src/workflows/nodes/splunk.ts), [targets.ts](../../server/src/workflows/targets.ts), [workflows.controller.ts](../../server/src/workflows/workflows.controller.ts)
 
 ### customer_indexes
 
@@ -312,6 +330,8 @@ Indexes on a shared Splunk that a person assigned to one customer (ADR-0025). A 
 **Rules:** `CHECK ((index_name ~ '^[A-Za-z0-9_][A-Za-z0-9_-]{0,79}$'::text))`
 
 **Indexes:** `customer_indexes_customer_idx` (customer_id)
+
+**Triggers:** `record_change` runs [`record_change()`](#functions-and-triggers)
 
 **Written by:** [customer-ingestion.controller.ts](../../server/src/assurance/customer-ingestion.controller.ts) · **read by:** [customer-resources.ts](../../server/src/assurance/customer-resources.ts)
 
@@ -334,6 +354,8 @@ The customers: name, code, status (onboarding, shadow, live, paused), owner team
 | `timezone` | text | no | `'UTC'::text` |  |
 
 **Indexes:** `customers_code_unique` (lower(code)) (unique)
+
+**Triggers:** `record_change` runs [`record_change()`](#functions-and-triggers)
 
 **Written by:** [owner.ts](../../server/src/onboarding/owner.ts), [catalog.controller.ts](../../server/src/setup/catalog.controller.ts) · **read by:** [change-history.controller.ts](../../server/src/activity/change-history.controller.ts), [ingest.ts](../../server/src/activity/ingest.ts), [assurance.controller.ts](../../server/src/assurance/assurance.controller.ts), [change-channels.controller.ts](../../server/src/assurance/change-channels.controller.ts), [change-evidence.controller.ts](../../server/src/assurance/change-evidence.controller.ts), [changes.controller.ts](../../server/src/assurance/changes.controller.ts), [charts.controller.ts](../../server/src/assurance/charts.controller.ts), [console.controller.ts](../../server/src/assurance/console.controller.ts), [customer-ingestion.controller.ts](../../server/src/assurance/customer-ingestion.controller.ts), [delivery.controller.ts](../../server/src/assurance/delivery.controller.ts), [discovery.ts](../../server/src/assurance/discovery.ts), [kpis.controller.ts](../../server/src/assurance/kpis.controller.ts), [playbooks.ts](../../server/src/assurance/playbooks.ts), [report-documents.controller.ts](../../server/src/assurance/report-documents.controller.ts), [reports.controller.ts](../../server/src/assurance/reports.controller.ts), [runner.ts](../../server/src/assurance/runner.ts), [search.controller.ts](../../server/src/assurance/search.controller.ts), [service.controller.ts](../../server/src/assurance/service.controller.ts), [situations.controller.ts](../../server/src/assurance/situations.controller.ts), [topology.controller.ts](../../server/src/assurance/topology.controller.ts), [topology.ts](../../server/src/assurance/topology.ts), [views.controller.ts](../../server/src/assurance/views.controller.ts), [work.controller.ts](../../server/src/assurance/work.controller.ts), [workspaces.controller.ts](../../server/src/assurance/workspaces.controller.ts), [aws.controller.ts](../../server/src/aws/aws.controller.ts), [billing.controller.ts](../../server/src/aws/billing.controller.ts), [intel.controller.ts](../../server/src/aws/intel.controller.ts), [tag-rules.controller.ts](../../server/src/aws/tag-rules.controller.ts), [change-recorder.ts](../../server/src/change-recorder.ts), [inventory.ts](../../server/src/execution/inventory.ts), [servers.controller.ts](../../server/src/execution/servers.controller.ts), [notify.ts](../../server/src/notify.ts), [environments.ts](../../server/src/onboarding/environments.ts), [onboarding.controller.ts](../../server/src/onboarding/onboarding.controller.ts), [servers.ts](../../server/src/onboarding/servers.ts), [operations.controller.ts](../../server/src/operations/operations.controller.ts), [splunk-control.ts](../../server/src/operations/splunk-control.ts), [store.ts](../../server/src/operations/store.ts), [platform.controller.ts](../../server/src/platform.controller.ts), [recovery.controller.ts](../../server/src/recovery/recovery.controller.ts), [self.ts](../../server/src/recovery/self.ts), [storage.controller.ts](../../server/src/recovery/storage.controller.ts), [workspace.controller.ts](../../server/src/recovery/workspace.controller.ts), [search-studio.controller.ts](../../server/src/search-studio/search-studio.controller.ts), [server-files.controller.ts](../../server/src/server-files/server-files.controller.ts), [connections.controller.ts](../../server/src/setup/connections.controller.ts), [adapters.ts](../../server/src/siem/adapters.ts), [channel.ts](../../server/src/splunk-config/channel.ts), [config.controller.ts](../../server/src/splunk-config/config.controller.ts), [targets.ts](../../server/src/workflows/targets.ts)
 
@@ -365,7 +387,7 @@ The answer of one check at one moment: condition, evidence quality, expected, ac
 
 **Indexes:** `assurance_results_customer_idx` (customer_id, evaluated_at DESC) · `assurance_results_item_idx` (baseline_item_id, evaluated_at DESC)
 
-**Written by:** [runner.ts](../../server/src/assurance/runner.ts), [worker.ts](../../server/src/worker.ts) · **read by:** [assurance.controller.ts](../../server/src/assurance/assurance.controller.ts), [change-evidence.controller.ts](../../server/src/assurance/change-evidence.controller.ts), [change-verify.ts](../../server/src/assurance/change-verify.ts), [changes.controller.ts](../../server/src/assurance/changes.controller.ts), [charts.controller.ts](../../server/src/assurance/charts.controller.ts), [console.controller.ts](../../server/src/assurance/console.controller.ts), [correlate.ts](../../server/src/assurance/correlate.ts), [customer-ingestion.controller.ts](../../server/src/assurance/customer-ingestion.controller.ts), [delivery.controller.ts](../../server/src/assurance/delivery.controller.ts), [reports.controller.ts](../../server/src/assurance/reports.controller.ts), [service.controller.ts](../../server/src/assurance/service.controller.ts), [topology.ts](../../server/src/assurance/topology.ts), [views.controller.ts](../../server/src/assurance/views.controller.ts), [workspaces.controller.ts](../../server/src/assurance/workspaces.controller.ts), [platform.controller.ts](../../server/src/platform.controller.ts), [opsx.ts](../../server/src/workflows/nodes/opsx.ts), [targets.ts](../../server/src/workflows/targets.ts)
+**Written by:** [runner.ts](../../server/src/assurance/runner.ts), [worker.ts](../../server/src/worker.ts) · **read by:** [assurance.controller.ts](../../server/src/assurance/assurance.controller.ts), [change-evidence.controller.ts](../../server/src/assurance/change-evidence.controller.ts), [change-verify.ts](../../server/src/assurance/change-verify.ts), [changes.controller.ts](../../server/src/assurance/changes.controller.ts), [charts.controller.ts](../../server/src/assurance/charts.controller.ts), [console.controller.ts](../../server/src/assurance/console.controller.ts), [correlate.ts](../../server/src/assurance/correlate.ts), [customer-ingestion.controller.ts](../../server/src/assurance/customer-ingestion.controller.ts), [delivery.controller.ts](../../server/src/assurance/delivery.controller.ts), [reports.controller.ts](../../server/src/assurance/reports.controller.ts), [service.controller.ts](../../server/src/assurance/service.controller.ts), [topology.ts](../../server/src/assurance/topology.ts), [views.controller.ts](../../server/src/assurance/views.controller.ts), [volume-hours.ts](../../server/src/assurance/volume-hours.ts), [workspaces.controller.ts](../../server/src/assurance/workspaces.controller.ts), [platform.controller.ts](../../server/src/platform.controller.ts), [opsx.ts](../../server/src/workflows/nodes/opsx.ts), [targets.ts](../../server/src/workflows/targets.ts)
 
 ### baseline_items
 
@@ -400,6 +422,8 @@ Expected values per customer. A change never edits an approved row: it adds a ne
 **Rules:** `CHECK ((exception_level = ANY (ARRAY['critical'::text, 'high'::text, 'standard'::text, 'low'::text])))` · `CHECK ((late_minutes > (0)::numeric))` · `CHECK ((log_pattern = ANY (ARRAY['steady'::text, 'regular'::text, 'manual'::text])))` · `CHECK ((log_role = ANY (ARRAY['security'::text, 'health'::text])))` · `CHECK ((sensitivity = ANY (ARRAY['critical'::text, 'high'::text, 'standard'::text, 'low'::text, 'not_watched'::text])))`
 
 **Indexes:** `baseline_items_customer_idx` (customer_id, status) · `baseline_items_one_approved` (customer_id, kind, subject) WHERE (status = 'approved'::baseline_status) (unique) · `baseline_items_one_proposed` (customer_id, kind, subject) WHERE (status = 'proposed'::baseline_status) (unique)
+
+**Triggers:** `record_change` runs [`record_change()`](#functions-and-triggers)
 
 **Written by:** [assurance.controller.ts](../../server/src/assurance/assurance.controller.ts), [discovery.ts](../../server/src/assurance/discovery.ts) · **read by:** [change-evidence.controller.ts](../../server/src/assurance/change-evidence.controller.ts), [change-verify.ts](../../server/src/assurance/change-verify.ts), [changes.controller.ts](../../server/src/assurance/changes.controller.ts), [charts.controller.ts](../../server/src/assurance/charts.controller.ts), [console.controller.ts](../../server/src/assurance/console.controller.ts), [correlate.ts](../../server/src/assurance/correlate.ts), [customer-ingestion.controller.ts](../../server/src/assurance/customer-ingestion.controller.ts), [delivery.controller.ts](../../server/src/assurance/delivery.controller.ts), [kpis.controller.ts](../../server/src/assurance/kpis.controller.ts), [playbooks.ts](../../server/src/assurance/playbooks.ts), [reports.controller.ts](../../server/src/assurance/reports.controller.ts), [runner.ts](../../server/src/assurance/runner.ts), [search.controller.ts](../../server/src/assurance/search.controller.ts), [service.controller.ts](../../server/src/assurance/service.controller.ts), [situations.controller.ts](../../server/src/assurance/situations.controller.ts), [topology.ts](../../server/src/assurance/topology.ts), [views.controller.ts](../../server/src/assurance/views.controller.ts), [work.controller.ts](../../server/src/assurance/work.controller.ts), [workspaces.controller.ts](../../server/src/assurance/workspaces.controller.ts), [servers.controller.ts](../../server/src/execution/servers.controller.ts), [servers.ts](../../server/src/onboarding/servers.ts), [platform.controller.ts](../../server/src/platform.controller.ts), [opsx.ts](../../server/src/workflows/nodes/opsx.ts), [targets.ts](../../server/src/workflows/targets.ts)
 
@@ -513,6 +537,24 @@ A lab scenario someone started by hand on the lab. Detection is computed from is
 
 **Written by:** [work.controller.ts](../../server/src/assurance/work.controller.ts)
 
+### volume_hours
+
+Events per index and whole hour, as Splunk reported them (assurance/volume-hours.ts). No row = not measured, never zero.
+
+*table · created by [202612311700_server_status_volume_hours.sql](../../server/migrations/202612311700_server_status_volume_hours.sql)*
+
+| Column | Type | Null | Default | Key |
+|---|---|---|---|---|
+| `connection_id` | uuid | no |  | PK, → [`connections`](#connections) (on delete cascade) |
+| `index_name` | text | no |  | PK |
+| `hour` | timestamptz | no |  | PK |
+| `events` | bigint | no |  |  |
+| `measured_at` | timestamptz | no | `now()` |  |
+
+**Rules:** `CHECK ((events >= 0))`
+
+**Written by:** [volume-hours.ts](../../server/src/assurance/volume-hours.ts), [worker.ts](../../server/src/worker.ts)
+
 ### worker_cycles
 
 OpsX watches itself: one row per worker cycle (duration and how many checks ran). Kept 7 days. Rollback: DROP TABLE worker_cycles;
@@ -529,7 +571,7 @@ OpsX watches itself: one row per worker cycle (duration and how many checks ran)
 
 **Indexes:** `worker_cycles_started_idx` (started_at DESC)
 
-**Written by:** [worker.ts](../../server/src/worker.ts) · **read by:** [workspaces.controller.ts](../../server/src/assurance/workspaces.controller.ts), [platform.controller.ts](../../server/src/platform.controller.ts)
+**Written by:** [worker.ts](../../server/src/worker.ts) · **read by:** [volume-hours.ts](../../server/src/assurance/volume-hours.ts), [workspaces.controller.ts](../../server/src/assurance/workspaces.controller.ts), [platform.controller.ts](../../server/src/platform.controller.ts)
 
 ### worker_heartbeat
 
@@ -636,6 +678,8 @@ Planned work: notifications are muted for the scope, evidence and issues are sti
 **Rules:** `CHECK ((ends_at > starts_at))` · `CHECK (((customer_id IS NOT NULL) OR (connection_id IS NOT NULL)))`
 
 **Indexes:** `maintenance_windows_active_idx` (ends_at)
+
+**Triggers:** `record_change` runs [`record_change()`](#functions-and-triggers)
 
 **Written by:** [changes.controller.ts](../../server/src/assurance/changes.controller.ts), [situations.controller.ts](../../server/src/assurance/situations.controller.ts) · **read by:** [reports.controller.ts](../../server/src/assurance/reports.controller.ts), [views.controller.ts](../../server/src/assurance/views.controller.ts), [notify.ts](../../server/src/notify.ts)
 
@@ -768,6 +812,8 @@ Relationships a person recorded between two nodes of a map.
 
 **Indexes:** `topology_links_customer_idx` (customer_id) · `topology_links_unique` (from_key, to_key, relation) (unique)
 
+**Triggers:** `record_change` runs [`record_change()`](#functions-and-triggers)
+
 **Written by:** [topology.controller.ts](../../server/src/assurance/topology.controller.ts) · **read by:** [topology.ts](../../server/src/assurance/topology.ts)
 
 ### topology_nodes
@@ -792,6 +838,8 @@ One topology model (2026-11-06): components and relationships a person records, 
 **Rules:** `CHECK ((length(address) &lt;= 200))` · `CHECK (((length(name) >= 1) AND (length(name) &lt;= 120)))` · `CHECK ((length(note) &lt;= 500))` · `CHECK ((length(site) &lt;= 120))`
 
 **Indexes:** `topology_nodes_customer_idx` (customer_id)
+
+**Triggers:** `record_change` runs [`record_change()`](#functions-and-triggers)
 
 **Written by:** [topology.controller.ts](../../server/src/assurance/topology.controller.ts) · **read by:** [search.controller.ts](../../server/src/assurance/search.controller.ts), [topology.ts](../../server/src/assurance/topology.ts), [workspaces.controller.ts](../../server/src/assurance/workspaces.controller.ts)
 
@@ -819,7 +867,7 @@ How far each source has been copied.
 
 Cloud Operations Phase 1 (docs/CLOUD_OPERATIONS_PLAN.md, ADR-0010): the unified Activity Log. One normalized, append-only, hash-chained record per activity, copied by the worker from the sources that already exist (audit_log, CloudTrail write events, confirmed AWS resource changes, workflow run results, OpsX change verification). No foreign keys on purpose: removing an account, user or customer must never rewrite or block the history. Rollback: DROP TABLE activity_events, activity_cursor; DROP FUNCTION activity_events_guard();
 
-*table · created by [202612051000_activity_log.sql](../../server/migrations/202612051000_activity_log.sql) · changed by [202612061000_operations.sql](../../server/migrations/202612061000_operations.sql)*
+*table · created by [202612051000_activity_log.sql](../../server/migrations/202612051000_activity_log.sql) · changed by [202612061000_operations.sql](../../server/migrations/202612061000_operations.sql), [202612311600_accountability.sql](../../server/migrations/202612311600_accountability.sql)*
 
 | Column | Type | Null | Default | Key |
 |---|---|---|---|---|
@@ -850,11 +898,11 @@ Cloud Operations Phase 1 (docs/CLOUD_OPERATIONS_PLAN.md, ADR-0010): the unified 
 | `prev_hash` | text | yes |  |  |
 | `hash` | text | no |  |  |
 
-**Rules:** `CHECK ((category = ANY (ARRAY['access'::text, 'view'::text, 'opsx'::text, 'workflow'::text, 'change'::text, 'aws_call'::text, 'aws_config'::text, 'operation'::text])))` · `CHECK ((platform = ANY (ARRAY['opsx'::text, 'aws'::text])))` · `CHECK ((result = ANY (ARRAY['succeeded'::text, 'failed'::text, 'partial'::text, 'cancelled'::text, 'pending'::text, 'unknown'::text])))` · `CHECK ((source = ANY (ARRAY['opsx'::text, 'aws_cloudtrail'::text, 'aws_change'::text, 'workflow'::text, 'change_verify'::text])))` · `UNIQUE (source, source_event_id)`
+**Rules:** `CHECK ((category = ANY (ARRAY['access'::text, 'view'::text, 'opsx'::text, 'workflow'::text, 'change'::text, 'aws_call'::text, 'aws_config'::text, 'operation'::text])))` · `CHECK ((platform = ANY (ARRAY['opsx'::text, 'aws'::text, 'splunk'::text])))` · `CHECK ((result = ANY (ARRAY['succeeded'::text, 'failed'::text, 'partial'::text, 'cancelled'::text, 'pending'::text, 'unknown'::text])))` · `CHECK ((source = ANY (ARRAY['opsx'::text, 'aws_cloudtrail'::text, 'aws_change'::text, 'workflow'::text, 'change_verify'::text, 'record'::text, 'splunk_change'::text])))` · `UNIQUE (source, source_event_id)`
 
-**Indexes:** `activity_events_actor_idx` (actor) · `activity_events_res_idx` (resources jsonb_path_ops) · `activity_events_time_idx` (occurred_at DESC, id DESC)
+**Indexes:** `activity_events_actor_idx` (actor) · `activity_events_correlation_idx` (((evidence ->> 'correlation_id'::text))) · `activity_events_res_idx` (resources jsonb_path_ops) · `activity_events_time_idx` (occurred_at DESC, id DESC)
 
-**Triggers:** `activity_events_append_only` runs [`activity_events_guard()`](#functions-and-triggers)
+**Triggers:** `activity_events_append_only` runs [`activity_events_guard()`](#functions-and-triggers) · `no_truncate` runs [`log_no_truncate()`](#functions-and-triggers)
 
 **Written by:** [ingest.ts](../../server/src/activity/ingest.ts) · **read by:** [activity.controller.ts](../../server/src/activity/activity.controller.ts), [change-history.controller.ts](../../server/src/activity/change-history.controller.ts)
 
@@ -1083,6 +1131,8 @@ A person asks for a change, another person decides, the requester records that i
 
 **Indexes:** `change_requests_ended_idx` (status, COALESCE(closed_at, cancelled_at, decided_at)) · `change_requests_status_idx` (status, requested_at DESC)
 
+**Triggers:** `record_change` runs [`record_change()`](#functions-and-triggers)
+
 **Written by:** [mail-accounts.controller.ts](../../server/src/account/mail-accounts.controller.ts), [change-channels.controller.ts](../../server/src/assurance/change-channels.controller.ts), [change-verify.ts](../../server/src/assurance/change-verify.ts), [changes.controller.ts](../../server/src/assurance/changes.controller.ts) · **read by:** [activity.controller.ts](../../server/src/activity/activity.controller.ts), [change-history.controller.ts](../../server/src/activity/change-history.controller.ts), [ingest.ts](../../server/src/activity/ingest.ts), [change-evidence.controller.ts](../../server/src/assurance/change-evidence.controller.ts), [charts.controller.ts](../../server/src/assurance/charts.controller.ts), [correlate.ts](../../server/src/assurance/correlate.ts), [reports.controller.ts](../../server/src/assurance/reports.controller.ts), [search.controller.ts](../../server/src/assurance/search.controller.ts), [workspaces.controller.ts](../../server/src/assurance/workspaces.controller.ts), [splunk-control.controller.ts](../../server/src/operations/splunk-control.controller.ts), [platform.controller.ts](../../server/src/platform.controller.ts), [search-studio.controller.ts](../../server/src/search-studio/search-studio.controller.ts), [config-change.controller.ts](../../server/src/splunk-config/config-change.controller.ts)
 
 ### change_settings
@@ -1102,6 +1152,8 @@ Change Management C6 (docs/CHANGE_MANAGEMENT_PLAN.md): retention and execution l
 | `mail_connection_id` | uuid | yes |  | → [`connections`](#connections) (on delete set null) |
 
 **Rules:** `CHECK ((id = 1))` · `CHECK (((keep_change_days >= 90) AND (keep_change_days &lt;= 3650)))` · `CHECK (((keep_log_days >= 30) AND (keep_log_days &lt;= 365)))` · `CHECK (((public_url IS NULL) OR ((length(public_url) &lt;= 200) AND (public_url ~ '^https?://[^/\s]+(/[^\s]*)?$'::text))))`
+
+**Triggers:** `record_change` runs [`record_change()`](#functions-and-triggers)
 
 **Written by:** [changes.controller.ts](../../server/src/assurance/changes.controller.ts) · **read by:** [change-history.controller.ts](../../server/src/activity/change-history.controller.ts), [change-channels.controller.ts](../../server/src/assurance/change-channels.controller.ts), [change-mail.ts](../../server/src/assurance/change-mail.ts), [change-verify.ts](../../server/src/assurance/change-verify.ts)
 
@@ -1162,6 +1214,37 @@ What a change touches: any resource OpsX knows, several per request, with its na
 
 **Written by:** [changes.controller.ts](../../server/src/assurance/changes.controller.ts) · **read by:** [activity.controller.ts](../../server/src/activity/activity.controller.ts), [change-channels.controller.ts](../../server/src/assurance/change-channels.controller.ts), [change-evidence.controller.ts](../../server/src/assurance/change-evidence.controller.ts)
 
+### record_changes
+
+One changed configuration row: what differed before and after. Secrets are replaced before they are written here.
+
+*table · created by [202612311600_accountability.sql](../../server/migrations/202612311600_accountability.sql)*
+
+| Column | Type | Null | Default | Key |
+|---|---|---|---|---|
+| `id` | bigint | no | `nextval('record_changes_id_seq'::regclass)` | PK |
+| `at` | timestamptz | no | `clock_timestamp()` |  |
+| `table_name` | text | no |  |  |
+| `row_key` | text | no |  |  |
+| `label` | text | yes |  |  |
+| `customer_id` | uuid | yes |  |  |
+| `op` | text | no |  |  |
+| `before` | jsonb | yes |  |  |
+| `after` | jsonb | yes |  |  |
+| `request_id` | text | yes |  |  |
+| `actor_user_id` | uuid | yes |  |  |
+| `actor` | text | yes |  |  |
+| `actor_role` | text | yes |  |  |
+| `origin` | text | yes |  |  |
+
+**Rules:** `CHECK ((op = ANY (ARRAY['created'::text, 'updated'::text, 'deleted'::text])))`
+
+**Indexes:** `record_changes_request_idx` (request_id) WHERE (request_id IS NOT NULL)
+
+**Triggers:** `no_truncate` runs [`log_no_truncate()`](#functions-and-triggers) · `record_changes_append_only` runs [`record_changes_guard()`](#functions-and-triggers)
+
+**Written by:** [ingest.ts](../../server/src/activity/ingest.ts)
+
 ### report_documents
 
 Final improvements part 6: the reports engineers generate from any page. A row is one document as it left OpsX: its text, tables and chart data (no page markup), who made it, for whom, and the fingerprint and signature that show it was not changed afterwards (same Ed25519 key as delivery proofs, derived outside the database). A customer copy is stored exactly as it was cleaned; what was removed is only counted. Rollback: DROP TABLE report_documents; and restore the old CHECK (delete shares of kind 'report' first).
@@ -1190,6 +1273,29 @@ Final improvements part 6: the reports engineers generate from any page. A row i
 
 **Written by:** [report-documents.controller.ts](../../server/src/assurance/report-documents.controller.ts)
 
+### splunk_changes
+
+Configuration changed in Splunk itself, as Splunk's own change tracker (_configtracker, Splunk 9 and newer) reports it.
+
+*table · created by [202612311600_accountability.sql](../../server/migrations/202612311600_accountability.sql)*
+
+| Column | Type | Null | Default | Key |
+|---|---|---|---|---|
+| `id` | bigint | no | `nextval('splunk_changes_id_seq'::regclass)` | PK |
+| `connection_id` | uuid | no |  | unique |
+| `at` | timestamptz | no |  |  |
+| `path` | text | no |  |  |
+| `action` | text | no |  |  |
+| `stanza` | text | yes |  |  |
+| `before` | jsonb | yes |  |  |
+| `after` | jsonb | yes |  |  |
+| `fingerprint` | text | no |  | unique |
+| `seen_at` | timestamptz | no | `now()` |  |
+
+**Rules:** `UNIQUE (connection_id, fingerprint)`
+
+**Written by:** [splunk-changes.ts](../../server/src/connectors/splunk-changes.ts) · **read by:** [ingest.ts](../../server/src/activity/ingest.ts)
+
 ## Operations
 
 Everything that can change infrastructure: the request, its approvals, its steps and what was read back.
@@ -1216,7 +1322,9 @@ Change roles per AWS account and tier. Only the operator process uses them; the 
 
 **Rules:** `CHECK ((tier = ANY (ARRAY['routine'::text, 'modify'::text, 'build'::text])))` · `UNIQUE (account_ref, tier)`
 
-**Written by:** [operations.controller.ts](../../server/src/operations/operations.controller.ts) · **read by:** [disconnect.ts](../../server/src/onboarding/disconnect.ts), [environments.ts](../../server/src/onboarding/environments.ts), [store.ts](../../server/src/operations/store.ts)
+**Triggers:** `record_change` runs [`record_change()`](#functions-and-triggers)
+
+**Written by:** [manage.ts](../../server/src/operations/manage.ts), [operations.controller.ts](../../server/src/operations/operations.controller.ts) · **read by:** [disconnect.ts](../../server/src/onboarding/disconnect.ts), [environments.ts](../../server/src/onboarding/environments.ts), [store.ts](../../server/src/operations/store.ts)
 
 ### clone_plans
 
@@ -1239,6 +1347,8 @@ Plans to copy an environment to another Region or account: ordered operations, c
 | `updated_at` | timestamptz | no | `now()` |  |
 
 **Rules:** `CHECK (((length(name) >= 1) AND (length(name) &lt;= 120)))`
+
+**Triggers:** `record_change` runs [`record_change()`](#functions-and-triggers)
 
 **Written by:** [cloud.controller.ts](../../server/src/operations/cloud.controller.ts)
 
@@ -1265,6 +1375,8 @@ One row per version; a new version never changes an old one.
 | `created_at` | timestamptz | no | `now()` |  |
 
 **Rules:** `CHECK (((length(name) >= 1) AND (length(name) &lt;= 120)))` · `CHECK ((length(note) &lt;= 1000))` · `CHECK ((version > 0))`
+
+**Triggers:** `record_change` runs [`record_change()`](#functions-and-triggers)
 
 **Written by:** [cloud.controller.ts](../../server/src/operations/cloud.controller.ts) · **read by:** [operations.controller.ts](../../server/src/operations/operations.controller.ts)
 
@@ -1313,7 +1425,9 @@ No rule = denied. Deny beats approve beats allow. Empty actions = every action; 
 
 **Rules:** `CHECK ((effect = ANY (ARRAY['allow'::text, 'approve'::text, 'deny'::text])))` · `CHECK (((length(note) >= 1) AND (length(note) &lt;= 500)))` · `CHECK (((length(resource_id) >= 1) AND (length(resource_id) &lt;= 200)))` · `CHECK (((cardinality(roles) > 0) AND (roles &lt;@ ARRAY['engineer'::text, 'soc_lead'::text, 'admin'::text])))`
 
-**Written by:** [disconnect.ts](../../server/src/onboarding/disconnect.ts), [servers.ts](../../server/src/onboarding/servers.ts), [operations.controller.ts](../../server/src/operations/operations.controller.ts), [connections.controller.ts](../../server/src/setup/connections.controller.ts) · **read by:** [environments.ts](../../server/src/onboarding/environments.ts), [store.ts](../../server/src/operations/store.ts)
+**Triggers:** `record_change` runs [`record_change()`](#functions-and-triggers)
+
+**Written by:** [disconnect.ts](../../server/src/onboarding/disconnect.ts), [servers.ts](../../server/src/onboarding/servers.ts), [manage.ts](../../server/src/operations/manage.ts), [operations.controller.ts](../../server/src/operations/operations.controller.ts), [connections.controller.ts](../../server/src/setup/connections.controller.ts) · **read by:** [environments.ts](../../server/src/onboarding/environments.ts), [store.ts](../../server/src/operations/store.ts)
 
 ### operation_settings
 
@@ -1331,6 +1445,8 @@ The kill switch: one row.
 | `override_environments` | text[] | no | `'{lab}'::text[]` |  |
 
 **Rules:** `CHECK (id)` · `CHECK ((override_environments &lt;@ ARRAY['staging'::text, 'test'::text, 'lab'::text]))`
+
+**Triggers:** `record_change` runs [`record_change()`](#functions-and-triggers)
 
 **Written by:** [operations.controller.ts](../../server/src/operations/operations.controller.ts) · **read by:** [override.ts](../../server/src/operations/override.ts), [store.ts](../../server/src/operations/store.ts)
 
@@ -1383,7 +1499,7 @@ Every request to change infrastructure: input, preview, hash of the state it was
 
 **Indexes:** `operations_one_active` (account_ref, resource_id) WHERE (status = ANY (ARRAY['prechecking'::text, 'executing'::text, 'verifying'::text])) (unique) · `operations_one_active_splunk` (resource_id) WHERE ((target_kind = 'splunk'::text) AND (status = ANY (ARRAY['prechecking'::text, 'executing'::text, 'verifying'::text]))) (unique) · `operations_resource_idx` (account_ref, resource_id, requested_at DESC) · `operations_situation_idx` (situation_ref) WHERE (situation_ref IS NOT NULL) · `operations_status_idx` (status, requested_at)
 
-**Written by:** [operations.controller.ts](../../server/src/operations/operations.controller.ts), [splunk-control.controller.ts](../../server/src/operations/splunk-control.controller.ts), [operator.ts](../../server/src/operator.ts), [search-studio.controller.ts](../../server/src/search-studio/search-studio.controller.ts), [config-change.controller.ts](../../server/src/splunk-config/config-change.controller.ts) · **read by:** [change-history.controller.ts](../../server/src/activity/change-history.controller.ts), [changes.controller.ts](../../server/src/assurance/changes.controller.ts), [situations.controller.ts](../../server/src/assurance/situations.controller.ts), [disconnect.ts](../../server/src/onboarding/disconnect.ts), [environments.controller.ts](../../server/src/onboarding/environments.controller.ts), [cloud.controller.ts](../../server/src/operations/cloud.controller.ts), [config.controller.ts](../../server/src/splunk-config/config.controller.ts)
+**Written by:** [operations.controller.ts](../../server/src/operations/operations.controller.ts), [splunk-control.controller.ts](../../server/src/operations/splunk-control.controller.ts), [operator.ts](../../server/src/operator.ts), [search-studio.controller.ts](../../server/src/search-studio/search-studio.controller.ts), [config-change.controller.ts](../../server/src/splunk-config/config-change.controller.ts) · **read by:** [change-history.controller.ts](../../server/src/activity/change-history.controller.ts), [ingest.ts](../../server/src/activity/ingest.ts), [changes.controller.ts](../../server/src/assurance/changes.controller.ts), [situations.controller.ts](../../server/src/assurance/situations.controller.ts), [disconnect.ts](../../server/src/onboarding/disconnect.ts), [environments.controller.ts](../../server/src/onboarding/environments.controller.ts), [cloud.controller.ts](../../server/src/operations/cloud.controller.ts), [config.controller.ts](../../server/src/splunk-config/config.controller.ts)
 
 ### restore_tests
 
@@ -1433,6 +1549,8 @@ Service control of a Splunk: its server, control connection, environment and las
 
 **Indexes:** `splunk_controls_server_idx` (server_id)
 
+**Triggers:** `record_change` runs [`record_change()`](#functions-and-triggers)
+
 **Written by:** [servers.ts](../../server/src/onboarding/servers.ts), [splunk-control.controller.ts](../../server/src/operations/splunk-control.controller.ts), [splunk-control.ts](../../server/src/operations/splunk-control.ts) · **read by:** [situations.controller.ts](../../server/src/assurance/situations.controller.ts), [disconnect.ts](../../server/src/onboarding/disconnect.ts), [environments.ts](../../server/src/onboarding/environments.ts), [config.controller.ts](../../server/src/splunk-config/config.controller.ts)
 
 ## Servers and agents
@@ -1467,7 +1585,9 @@ A rule is a pattern ("journalctl -u <unit> -n <lines:1-500>"). Anyone who builds
 
 **Indexes:** `command_rules_pattern_unique` (os, pattern) WHERE (status &lt;> 'disabled'::text) (unique)
 
-**Written by:** [rules.controller.ts](../../server/src/execution/rules.controller.ts) · **read by:** [run.ts](../../server/src/execution/run.ts)
+**Triggers:** `record_change` runs [`record_change()`](#functions-and-triggers)
+
+**Written by:** [rules.controller.ts](../../server/src/execution/rules.controller.ts), [servers.ts](../../server/src/onboarding/servers.ts) · **read by:** [run.ts](../../server/src/execution/run.ts)
 
 ### execution_bindings
 
@@ -1491,7 +1611,9 @@ Which execution connection may reach which servers: one server, or a rule (custo
 
 **Indexes:** `execution_bindings_connection_idx` (connection_id) · `execution_bindings_server_idx` (server_id)
 
-**Written by:** [servers.controller.ts](../../server/src/execution/servers.controller.ts), [disconnect.ts](../../server/src/onboarding/disconnect.ts) · **read by:** [inventory.ts](../../server/src/execution/inventory.ts), [environments.ts](../../server/src/onboarding/environments.ts)
+**Triggers:** `record_change` runs [`record_change()`](#functions-and-triggers)
+
+**Written by:** [servers.controller.ts](../../server/src/execution/servers.controller.ts), [disconnect.ts](../../server/src/onboarding/disconnect.ts), [environments.controller.ts](../../server/src/onboarding/environments.controller.ts), [servers.ts](../../server/src/onboarding/servers.ts) · **read by:** [inventory.ts](../../server/src/execution/inventory.ts), [status.ts](../../server/src/execution/status.ts), [environments.ts](../../server/src/onboarding/environments.ts)
 
 ### integration_packages
 
@@ -1518,6 +1640,8 @@ Workflow Studio U6 (docs/WORKFLOW_STUDIO_UNIVERSAL_ACTIONS.md §3.5): integratio
 
 **Indexes:** `integration_packages_one_approved` (key) WHERE (status = 'approved'::text) (unique)
 
+**Triggers:** `record_change` runs [`record_change()`](#functions-and-triggers)
+
 **Written by:** [packages.controller.ts](../../server/src/execution/packages.controller.ts) · **read by:** [api.ts](../../server/src/execution/api.ts)
 
 ### server_access_checks
@@ -1538,6 +1662,8 @@ A server is reachable through a connection only after this check passed for that
 | `checked_at` | timestamptz | no | `now()` |  |
 
 **Rules:** `CHECK ((status = ANY (ARRAY['ok'::text, 'failed'::text, 'needs_trust'::text])))`
+
+**Triggers:** `record_change` runs [`record_change()`](#functions-and-triggers)
 
 **Written by:** [run.ts](../../server/src/execution/run.ts), [disconnect.ts](../../server/src/onboarding/disconnect.ts), [servers.ts](../../server/src/onboarding/servers.ts) · **read by:** [inventory.ts](../../server/src/execution/inventory.ts)
 
@@ -1596,7 +1722,17 @@ UNION ALL
     r.enabled,
     NULL::uuid AS splunk_connection_id,
     'Recovery agent'::text AS label
-   FROM recovery_agents r;
+   FROM recovery_agents r
+UNION ALL
+ SELECT b.server_id,
+    'commands'::text AS capability,
+    b.connection_id,
+    b.enabled,
+    NULL::uuid AS splunk_connection_id,
+    'Diagnostic commands'::text AS label
+   FROM (execution_bindings b
+     JOIN connections k ON ((k.id = b.connection_id)))
+  WHERE ((b.server_id IS NOT NULL) AND ((k.username = 'opsx-diag'::text) OR ((k.settings ->> 'document'::text) = ANY (ARRAY['OpsX-Commands'::text, 'OpsX-Diagnostic'::text]))));
 ```
 
 **Written by:** no module (only the migrations) · **read by:** [servers.controller.ts](../../server/src/execution/servers.controller.ts), [disconnect.ts](../../server/src/onboarding/disconnect.ts), [environments.controller.ts](../../server/src/onboarding/environments.controller.ts), [environments.ts](../../server/src/onboarding/environments.ts), [owner.ts](../../server/src/onboarding/owner.ts), [connections.controller.ts](../../server/src/setup/connections.controller.ts), [adapters.ts](../../server/src/siem/adapters.ts)
@@ -1622,7 +1758,28 @@ Per registered server: the separate read-only file reader channel (SSM document 
 
 **Indexes:** `server_file_access_connection_idx` (connection_id)
 
-**Written by:** [environments.controller.ts](../../server/src/onboarding/environments.controller.ts), [servers.ts](../../server/src/onboarding/servers.ts), [server-files.controller.ts](../../server/src/server-files/server-files.controller.ts) · **read by:** [disconnect.ts](../../server/src/onboarding/disconnect.ts), [environments.ts](../../server/src/onboarding/environments.ts), [channel.ts](../../server/src/server-files/channel.ts)
+**Triggers:** `record_change` runs [`record_change()`](#functions-and-triggers)
+
+**Written by:** [environments.controller.ts](../../server/src/onboarding/environments.controller.ts), [servers.ts](../../server/src/onboarding/servers.ts), [server-files.controller.ts](../../server/src/server-files/server-files.controller.ts) · **read by:** [status.ts](../../server/src/execution/status.ts), [disconnect.ts](../../server/src/onboarding/disconnect.ts), [environments.ts](../../server/src/onboarding/environments.ts), [channel.ts](../../server/src/server-files/channel.ts)
+
+### server_status
+
+The last reachability check of a server (execution/status.ts). Its power state comes from the AWS inventory, not from here.
+
+*table · created by [202612311700_server_status_volume_hours.sql](../../server/migrations/202612311700_server_status_volume_hours.sql)*
+
+| Column | Type | Null | Default | Key |
+|---|---|---|---|---|
+| `server_id` | uuid | no |  | PK, → [`servers`](#servers) (on delete cascade) |
+| `reach` | text | no |  |  |
+| `via` | text | no |  |  |
+| `detail` | text | no | `''::text` |  |
+| `checked_at` | timestamptz | no |  |  |
+| `last_ok_at` | timestamptz | yes |  |  |
+
+**Rules:** `CHECK ((reach = ANY (ARRAY['reachable'::text, 'unreachable'::text, 'unknown'::text])))`
+
+**Written by:** [status.ts](../../server/src/execution/status.ts)
 
 ### servers
 
@@ -1651,7 +1808,9 @@ Registered servers: address or EC2 instance id, operating system, customer, envi
 
 **Indexes:** `servers_name_unique` (COALESCE(customer_id, '00000000-0000-0000-0000-000000000000'::uuid), lower(name)) WHERE (deleted_at IS NULL) (unique)
 
-**Written by:** [servers.controller.ts](../../server/src/execution/servers.controller.ts), [disconnect.ts](../../server/src/onboarding/disconnect.ts), [owner.ts](../../server/src/onboarding/owner.ts), [servers.ts](../../server/src/onboarding/servers.ts) · **read by:** [changes.controller.ts](../../server/src/assurance/changes.controller.ts), [report-documents.controller.ts](../../server/src/assurance/report-documents.controller.ts), [situations.controller.ts](../../server/src/assurance/situations.controller.ts), [aws-checks.ts](../../server/src/aws/aws-checks.ts), [intel.controller.ts](../../server/src/aws/intel.controller.ts), [inventory.ts](../../server/src/execution/inventory.ts), [tunnel.ts](../../server/src/execution/tunnel.ts), [environments.controller.ts](../../server/src/onboarding/environments.controller.ts), [environments.ts](../../server/src/onboarding/environments.ts), [splunk-control.controller.ts](../../server/src/operations/splunk-control.controller.ts), [splunk-control.ts](../../server/src/operations/splunk-control.ts), [backup.ts](../../server/src/recovery/backup.ts), [channel.ts](../../server/src/recovery/channel.ts), [discovery.ts](../../server/src/recovery/discovery.ts), [exports.controller.ts](../../server/src/recovery/exports.controller.ts), [obsolete.ts](../../server/src/recovery/obsolete.ts), [policy-run.ts](../../server/src/recovery/policy-run.ts), [recovery.controller.ts](../../server/src/recovery/recovery.controller.ts), [self.ts](../../server/src/recovery/self.ts), [storage.controller.ts](../../server/src/recovery/storage.controller.ts), [workspace.controller.ts](../../server/src/recovery/workspace.controller.ts), [channel.ts](../../server/src/server-files/channel.ts), [server-files.controller.ts](../../server/src/server-files/server-files.controller.ts), [connections.controller.ts](../../server/src/setup/connections.controller.ts), [channel.ts](../../server/src/splunk-config/channel.ts), [config.controller.ts](../../server/src/splunk-config/config.controller.ts)
+**Triggers:** `record_change` runs [`record_change()`](#functions-and-triggers)
+
+**Written by:** [servers.controller.ts](../../server/src/execution/servers.controller.ts), [disconnect.ts](../../server/src/onboarding/disconnect.ts), [owner.ts](../../server/src/onboarding/owner.ts), [servers.ts](../../server/src/onboarding/servers.ts) · **read by:** [ingest.ts](../../server/src/activity/ingest.ts), [changes.controller.ts](../../server/src/assurance/changes.controller.ts), [report-documents.controller.ts](../../server/src/assurance/report-documents.controller.ts), [situations.controller.ts](../../server/src/assurance/situations.controller.ts), [aws-checks.ts](../../server/src/aws/aws-checks.ts), [intel.controller.ts](../../server/src/aws/intel.controller.ts), [inventory.ts](../../server/src/execution/inventory.ts), [status.ts](../../server/src/execution/status.ts), [tunnel.ts](../../server/src/execution/tunnel.ts), [environments.controller.ts](../../server/src/onboarding/environments.controller.ts), [environments.ts](../../server/src/onboarding/environments.ts), [splunk-control.controller.ts](../../server/src/operations/splunk-control.controller.ts), [splunk-control.ts](../../server/src/operations/splunk-control.ts), [store.ts](../../server/src/operations/store.ts), [backup.ts](../../server/src/recovery/backup.ts), [channel.ts](../../server/src/recovery/channel.ts), [discovery.ts](../../server/src/recovery/discovery.ts), [exports.controller.ts](../../server/src/recovery/exports.controller.ts), [obsolete.ts](../../server/src/recovery/obsolete.ts), [policy-run.ts](../../server/src/recovery/policy-run.ts), [recovery.controller.ts](../../server/src/recovery/recovery.controller.ts), [self.ts](../../server/src/recovery/self.ts), [storage.controller.ts](../../server/src/recovery/storage.controller.ts), [workspace.controller.ts](../../server/src/recovery/workspace.controller.ts), [channel.ts](../../server/src/server-files/channel.ts), [server-files.controller.ts](../../server/src/server-files/server-files.controller.ts), [connections.controller.ts](../../server/src/setup/connections.controller.ts), [channel.ts](../../server/src/splunk-config/channel.ts), [config.controller.ts](../../server/src/splunk-config/config.controller.ts)
 
 ### splunk_config_access
 
@@ -1677,6 +1836,8 @@ Which server holds a Splunk instance's files, the separate read-only reader chan
 **Rules:** `CHECK ((edit_roles &lt;@ ARRAY['engineer'::text, 'soc_lead'::text, 'admin'::text]))` · `CHECK ((environment = ANY (ARRAY['production'::text, 'staging'::text, 'test'::text, 'lab'::text])))` · `CHECK ((view_roles &lt;@ ARRAY['engineer'::text, 'soc_lead'::text, 'admin'::text]))`
 
 **Indexes:** `splunk_config_access_server_idx` (server_id)
+
+**Triggers:** `record_change` runs [`record_change()`](#functions-and-triggers)
 
 **Written by:** [environments.controller.ts](../../server/src/onboarding/environments.controller.ts), [servers.ts](../../server/src/onboarding/servers.ts), [config.controller.ts](../../server/src/splunk-config/config.controller.ts) · **read by:** [situations.controller.ts](../../server/src/assurance/situations.controller.ts), [disconnect.ts](../../server/src/onboarding/disconnect.ts), [environments.ts](../../server/src/onboarding/environments.ts), [channel.ts](../../server/src/splunk-config/channel.ts)
 
@@ -1781,6 +1942,8 @@ The versions of a saved search. A version is never edited.
 
 **Rules:** `CHECK (((length(spl) >= 1) AND (length(spl) &lt;= 20000)))` · `CHECK ((version >= 1))`
 
+**Triggers:** `record_change` runs [`record_change()`](#functions-and-triggers)
+
 **Written by:** [search-studio.controller.ts](../../server/src/search-studio/search-studio.controller.ts)
 
 ### spl_searches
@@ -1809,6 +1972,8 @@ The library: OpsX searches and OpsX-only shortcuts. Versions are immutable; appr
 
 **Indexes:** `spl_searches_name` (kind, lower(name)) WHERE (NOT archived) (unique)
 
+**Triggers:** `record_change` runs [`record_change()`](#functions-and-triggers)
+
 **Written by:** [search-studio.controller.ts](../../server/src/search-studio/search-studio.controller.ts)
 
 ### splunk_search_access
@@ -1828,6 +1993,8 @@ Who may run searches on which Splunk (separate from seeing it), and the optional
 | `updated_at` | timestamptz | no | `now()` |  |
 
 **Rules:** `CHECK ((environment = ANY (ARRAY['production'::text, 'staging'::text, 'test'::text, 'lab'::text])))` · `CHECK ((run_roles &lt;@ ARRAY['engineer'::text, 'soc_lead'::text, 'admin'::text]))`
+
+**Triggers:** `record_change` runs [`record_change()`](#functions-and-triggers)
 
 **Written by:** [search-studio.controller.ts](../../server/src/search-studio/search-studio.controller.ts) · **read by:** [disconnect.ts](../../server/src/onboarding/disconnect.ts), [splunk-macro.ts](../../server/src/search-studio/splunk-macro.ts)
 
@@ -1944,6 +2111,8 @@ Kill switch and limits (one row). Configurable by admins.
 
 **Rules:** `CHECK ((id = 1))`
 
+**Triggers:** `record_change` runs [`record_change()`](#functions-and-triggers)
+
 **Written by:** [workflows.controller.ts](../../server/src/workflows/workflows.controller.ts) · **read by:** [engine.ts](../../server/src/workflows/engine.ts)
 
 ### workflow_steps
@@ -1989,6 +2158,8 @@ Immutable published versions. Runs keep their own copy of the definition as well
 | `published_by` | uuid | yes |  | → [`users`](#users) (on delete set null) |
 | `published_at` | timestamptz | no | `now()` |  |
 
+**Triggers:** `record_change` runs [`record_change()`](#functions-and-triggers)
+
 **Written by:** [workflows.controller.ts](../../server/src/workflows/workflows.controller.ts)
 
 ### workflows
@@ -2014,6 +2185,8 @@ Workflow drafts and which version is published.
 
 **Rules:** `CHECK (((length(name) >= 1) AND (length(name) &lt;= 120)))` · `CHECK ((status = ANY (ARRAY['draft'::text, 'active'::text, 'disabled'::text])))`
 
+**Triggers:** `record_change` runs [`record_change()`](#functions-and-triggers)
+
 **Written by:** [workflows.controller.ts](../../server/src/workflows/workflows.controller.ts) · **read by:** [ingest.ts](../../server/src/activity/ingest.ts), [approvals.controller.ts](../../server/src/workflows/approvals.controller.ts)
 
 ## AWS
@@ -2032,6 +2205,8 @@ Many-to-many: one account is not one customer.
 |---|---|---|---|---|
 | `account_id` | uuid | no |  | PK, → [`aws_accounts`](#aws_accounts) (on delete cascade) |
 | `customer_id` | uuid | no |  | PK, → [`customers`](#customers) (on delete cascade) |
+
+**Triggers:** `record_change` runs [`record_change()`](#functions-and-triggers)
 
 **Written by:** [aws.controller.ts](../../server/src/aws/aws.controller.ts), [aws-account.ts](../../server/src/onboarding/aws-account.ts) · **read by:** [billing.controller.ts](../../server/src/aws/billing.controller.ts), [intel.controller.ts](../../server/src/aws/intel.controller.ts), [tag-rules.controller.ts](../../server/src/aws/tag-rules.controller.ts), [cloud.controller.ts](../../server/src/cloud/cloud.controller.ts), [targets.ts](../../server/src/workflows/targets.ts)
 
@@ -2087,7 +2262,9 @@ Registered AWS accounts: identity, Regions, collectors switched off, doctor resu
 
 **Rules:** `CHECK ((auth_mode = ANY (ARRAY['default_chain'::text, 'assume_role'::text])))` · `CHECK ((expected_account_id ~ '^[0-9]{12}$'::text))` · `CHECK ((ownership = ANY (ARRAY['dedicated'::text, 'shared'::text, 'internal'::text])))` · `CHECK ((region_mode = ANY (ARRAY['all'::text, 'list'::text])))` · `CHECK (((cardinality(regions) >= 1) AND (cardinality(regions) &lt;= 40)))`
 
-**Written by:** [aws.controller.ts](../../server/src/aws/aws.controller.ts), [inventory.ts](../../server/src/aws/inventory.ts), [scheduler.ts](../../server/src/aws/scheduler.ts), [aws-account.ts](../../server/src/onboarding/aws-account.ts) · **read by:** [activity.controller.ts](../../server/src/activity/activity.controller.ts), [ingest.ts](../../server/src/activity/ingest.ts), [changes.controller.ts](../../server/src/assurance/changes.controller.ts), [reports.controller.ts](../../server/src/assurance/reports.controller.ts), [aws-checks.ts](../../server/src/aws/aws-checks.ts), [billing.controller.ts](../../server/src/aws/billing.controller.ts), [intel.controller.ts](../../server/src/aws/intel.controller.ts), [tag-rules.controller.ts](../../server/src/aws/tag-rules.controller.ts), [cloud.controller.ts](../../server/src/cloud/cloud.controller.ts), [disconnect.ts](../../server/src/onboarding/disconnect.ts), [environments.ts](../../server/src/onboarding/environments.ts), [onboarding.controller.ts](../../server/src/onboarding/onboarding.controller.ts), [cloud.controller.ts](../../server/src/operations/cloud.controller.ts), [operations.controller.ts](../../server/src/operations/operations.controller.ts), [splunk-control.ts](../../server/src/operations/splunk-control.ts), [store.ts](../../server/src/operations/store.ts), [aws.ts](../../server/src/workflows/nodes/aws.ts), [targets.ts](../../server/src/workflows/targets.ts)
+**Triggers:** `record_change` runs [`record_change()`](#functions-and-triggers)
+
+**Written by:** [aws.controller.ts](../../server/src/aws/aws.controller.ts), [inventory.ts](../../server/src/aws/inventory.ts), [scheduler.ts](../../server/src/aws/scheduler.ts), [aws-account.ts](../../server/src/onboarding/aws-account.ts) · **read by:** [activity.controller.ts](../../server/src/activity/activity.controller.ts), [ingest.ts](../../server/src/activity/ingest.ts), [changes.controller.ts](../../server/src/assurance/changes.controller.ts), [reports.controller.ts](../../server/src/assurance/reports.controller.ts), [aws-checks.ts](../../server/src/aws/aws-checks.ts), [billing.controller.ts](../../server/src/aws/billing.controller.ts), [intel.controller.ts](../../server/src/aws/intel.controller.ts), [tag-rules.controller.ts](../../server/src/aws/tag-rules.controller.ts), [cloud.controller.ts](../../server/src/cloud/cloud.controller.ts), [disconnect.ts](../../server/src/onboarding/disconnect.ts), [environments.ts](../../server/src/onboarding/environments.ts), [onboarding.controller.ts](../../server/src/onboarding/onboarding.controller.ts), [cloud.controller.ts](../../server/src/operations/cloud.controller.ts), [manage.ts](../../server/src/operations/manage.ts), [operations.controller.ts](../../server/src/operations/operations.controller.ts), [splunk-control.ts](../../server/src/operations/splunk-control.ts), [store.ts](../../server/src/operations/store.ts), [aws.ts](../../server/src/workflows/nodes/aws.ts), [targets.ts](../../server/src/workflows/targets.ts)
 
 ### aws_billing
 
@@ -2114,6 +2291,8 @@ Billing connections with their daily Cost Explorer request limit and the state o
 | `updated_at` | timestamptz | no | `now()` |  |
 
 **Rules:** `CHECK ((auth_mode = ANY (ARRAY['default_chain'::text, 'assume_role'::text])))` · `CHECK (((daily_request_cap >= 0) AND (daily_request_cap &lt;= 500)))` · `CHECK ((expected_account_id ~ '^[0-9]{12}$'::text))` · `CHECK (((refresh_hours >= 6) AND (refresh_hours &lt;= 168)))`
+
+**Triggers:** `record_change` runs [`record_change()`](#functions-and-triggers)
 
 **Written by:** [billing.controller.ts](../../server/src/aws/billing.controller.ts), [billing.ts](../../server/src/aws/billing.ts), [aws-account.ts](../../server/src/onboarding/aws-account.ts) · **read by:** [reports.controller.ts](../../server/src/assurance/reports.controller.ts), [environments.ts](../../server/src/onboarding/environments.ts)
 
@@ -2260,6 +2439,8 @@ Resource ↔ customer by AWS tag (plan §10): an admin approves each rule; a res
 
 **Indexes:** `aws_customer_tag_rules_unique` (COALESCE(account_id, '00000000-0000-0000-0000-000000000000'::uuid), tag_key, tag_value) (unique)
 
+**Triggers:** `record_change` runs [`record_change()`](#functions-and-triggers)
+
 **Written by:** [tag-rules.controller.ts](../../server/src/aws/tag-rules.controller.ts) · **read by:** [ingest.ts](../../server/src/activity/ingest.ts), [aws-checks.ts](../../server/src/aws/aws-checks.ts), [billing.controller.ts](../../server/src/aws/billing.controller.ts), [billing.ts](../../server/src/aws/billing.ts), [intel.controller.ts](../../server/src/aws/intel.controller.ts), [store.ts](../../server/src/operations/store.ts)
 
 ### aws_metrics
@@ -2388,7 +2569,7 @@ Every AWS resource OpsX read: its configuration, state, tags, when it was first 
 
 **Indexes:** `aws_resources_category_idx` (account_id, category) WHERE (gone_at IS NULL) · `aws_resources_collector_idx` (account_id, collector, region) · `aws_resources_type_idx` (type, account_id)
 
-**Written by:** [discovery.ts](../../server/src/aws/discovery.ts), [inventory.ts](../../server/src/aws/inventory.ts), [scheduler.ts](../../server/src/aws/scheduler.ts) · **read by:** [activity.controller.ts](../../server/src/activity/activity.controller.ts), [ingest.ts](../../server/src/activity/ingest.ts), [changes.controller.ts](../../server/src/assurance/changes.controller.ts), [reports.controller.ts](../../server/src/assurance/reports.controller.ts), [aws-checks.ts](../../server/src/aws/aws-checks.ts), [aws.controller.ts](../../server/src/aws/aws.controller.ts), [billing.controller.ts](../../server/src/aws/billing.controller.ts), [intel.controller.ts](../../server/src/aws/intel.controller.ts), [tag-rules.controller.ts](../../server/src/aws/tag-rules.controller.ts), [servers.controller.ts](../../server/src/execution/servers.controller.ts), [servers.ts](../../server/src/onboarding/servers.ts), [cloud.controller.ts](../../server/src/operations/cloud.controller.ts), [operations.controller.ts](../../server/src/operations/operations.controller.ts), [store.ts](../../server/src/operations/store.ts), [operator.ts](../../server/src/operator.ts), [self.ts](../../server/src/recovery/self.ts), [aws.ts](../../server/src/workflows/nodes/aws.ts), [targets.ts](../../server/src/workflows/targets.ts)
+**Written by:** [discovery.ts](../../server/src/aws/discovery.ts), [inventory.ts](../../server/src/aws/inventory.ts), [scheduler.ts](../../server/src/aws/scheduler.ts) · **read by:** [activity.controller.ts](../../server/src/activity/activity.controller.ts), [ingest.ts](../../server/src/activity/ingest.ts), [changes.controller.ts](../../server/src/assurance/changes.controller.ts), [reports.controller.ts](../../server/src/assurance/reports.controller.ts), [aws-checks.ts](../../server/src/aws/aws-checks.ts), [aws.controller.ts](../../server/src/aws/aws.controller.ts), [billing.controller.ts](../../server/src/aws/billing.controller.ts), [intel.controller.ts](../../server/src/aws/intel.controller.ts), [tag-rules.controller.ts](../../server/src/aws/tag-rules.controller.ts), [servers.controller.ts](../../server/src/execution/servers.controller.ts), [status.ts](../../server/src/execution/status.ts), [servers.ts](../../server/src/onboarding/servers.ts), [cloud.controller.ts](../../server/src/operations/cloud.controller.ts), [manage.ts](../../server/src/operations/manage.ts), [store.ts](../../server/src/operations/store.ts), [operator.ts](../../server/src/operator.ts), [self.ts](../../server/src/recovery/self.ts), [aws.ts](../../server/src/workflows/nodes/aws.ts), [targets.ts](../../server/src/workflows/targets.ts)
 
 ### aws_topology_layouts
 
@@ -2488,6 +2669,8 @@ Universal onboarding (Phase 8, ADR-0018). Additive only. Rollback: ALTER TABLE c
 
 **Indexes:** `enrollments_due_idx` (next_run_at) WHERE (state = ANY (ARRAY['running'::text, 'needs_you'::text])) · `enrollments_target_unique` (provider, target) WHERE (state &lt;> 'cancelled'::text) (unique)
 
+**Triggers:** `record_change` runs [`record_change()`](#functions-and-triggers)
+
 **Written by:** [disconnect.ts](../../server/src/onboarding/disconnect.ts), [environments.controller.ts](../../server/src/onboarding/environments.controller.ts), [onboarding.controller.ts](../../server/src/onboarding/onboarding.controller.ts), [owner.ts](../../server/src/onboarding/owner.ts), [runner.ts](../../server/src/onboarding/runner.ts), [servers.ts](../../server/src/onboarding/servers.ts), [session.ts](../../server/src/onboarding/session.ts) · **read by:** [servers.controller.ts](../../server/src/execution/servers.controller.ts), [environments.ts](../../server/src/onboarding/environments.ts)
 
 ## Recovery & Portability
@@ -2525,6 +2708,8 @@ Backup policies with a scope (ADR-0026 §4): one target, a server, servers, a cu
 | `secrets_authorized_by` | uuid | yes |  | → [`users`](#users) (on delete set null) |
 
 **Rules:** `CHECK ((backup_type = ANY (ARRAY['config'::text, 'data'::text, 'complete'::text])))` · `CHECK (((keep_last >= 1) AND (keep_last &lt;= 365)))` · `CHECK (((length(name) >= 2) AND (length(name) &lt;= 120)))` · `CHECK (((rate_mib IS NULL) OR ((rate_mib >= 1) AND (rate_mib &lt;= 10000))))` · `CHECK (((retries >= 0) AND (retries &lt;= 5)))` · `CHECK ((state = ANY (ARRAY['active'::text, 'paused'::text])))`
+
+**Triggers:** `record_change` runs [`record_change()`](#functions-and-triggers)
 
 **Written by:** [policy-run.ts](../../server/src/recovery/policy-run.ts), [workspace.controller.ts](../../server/src/recovery/workspace.controller.ts) · **read by:** [exports.controller.ts](../../server/src/recovery/exports.controller.ts), [jobs.ts](../../server/src/recovery/jobs.ts), [self.ts](../../server/src/recovery/self.ts), [storage.controller.ts](../../server/src/recovery/storage.controller.ts)
 
@@ -2567,6 +2752,8 @@ One Restic repository per server and application: its place in the bucket, its s
 
 **Indexes:** `backup_repos_self_idx` (scope_server, app_key) WHERE (server_id IS NULL) (unique)
 
+**Triggers:** `record_change` runs [`record_change()`](#functions-and-triggers)
+
 **Written by:** [backup.ts](../../server/src/recovery/backup.ts), [obsolete.ts](../../server/src/recovery/obsolete.ts) · **read by:** [self.ts](../../server/src/recovery/self.ts), [storage.controller.ts](../../server/src/recovery/storage.controller.ts), [workspace.controller.ts](../../server/src/recovery/workspace.controller.ts)
 
 ### backup_storage
@@ -2589,6 +2776,8 @@ Backup storage (ADR-0016 amendment 4): the one S3 bucket OpsX's Restic repositor
 | `updated_at` | timestamptz | no | `now()` |  |
 
 **Rules:** `CHECK ((account_id ~ '^[0-9]{12}$'::text))` · `CHECK ((bucket ~ '^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$'::text))` · `CHECK (id)` · `CHECK ((region ~ '^[a-z]{2}(-[a-z]+)+-[0-9]$'::text))` · `CHECK ((test_state = ANY (ARRAY['never'::text, 'running'::text, 'passed'::text, 'failed'::text])))`
+
+**Triggers:** `record_change` runs [`record_change()`](#functions-and-triggers)
 
 **Written by:** [storage.controller.ts](../../server/src/recovery/storage.controller.ts) · **read by:** [report-documents.controller.ts](../../server/src/assurance/report-documents.controller.ts), [backup.ts](../../server/src/recovery/backup.ts), [self.ts](../../server/src/recovery/self.ts), [store.ts](../../server/src/recovery/store.ts), [workspace.controller.ts](../../server/src/recovery/workspace.controller.ts)
 
@@ -2659,7 +2848,9 @@ Per registered server: the separate recovery channel (SSM document OpsX-Recovery
 
 **Indexes:** `recovery_agents_connection_idx` (connection_id)
 
-**Written by:** [environments.controller.ts](../../server/src/onboarding/environments.controller.ts), [servers.ts](../../server/src/onboarding/servers.ts), [discovery.ts](../../server/src/recovery/discovery.ts), [exports.controller.ts](../../server/src/recovery/exports.controller.ts), [jobs.ts](../../server/src/recovery/jobs.ts), [recovery.controller.ts](../../server/src/recovery/recovery.controller.ts) · **read by:** [intel.controller.ts](../../server/src/aws/intel.controller.ts), [disconnect.ts](../../server/src/onboarding/disconnect.ts), [environments.ts](../../server/src/onboarding/environments.ts), [channel.ts](../../server/src/recovery/channel.ts), [obsolete.ts](../../server/src/recovery/obsolete.ts), [pick.ts](../../server/src/recovery/pick.ts), [policy-run.ts](../../server/src/recovery/policy-run.ts), [workspace.controller.ts](../../server/src/recovery/workspace.controller.ts)
+**Triggers:** `record_change` runs [`record_change()`](#functions-and-triggers)
+
+**Written by:** [environments.controller.ts](../../server/src/onboarding/environments.controller.ts), [servers.ts](../../server/src/onboarding/servers.ts), [discovery.ts](../../server/src/recovery/discovery.ts), [exports.controller.ts](../../server/src/recovery/exports.controller.ts), [jobs.ts](../../server/src/recovery/jobs.ts), [recovery.controller.ts](../../server/src/recovery/recovery.controller.ts) · **read by:** [intel.controller.ts](../../server/src/aws/intel.controller.ts), [status.ts](../../server/src/execution/status.ts), [disconnect.ts](../../server/src/onboarding/disconnect.ts), [environments.ts](../../server/src/onboarding/environments.ts), [channel.ts](../../server/src/recovery/channel.ts), [obsolete.ts](../../server/src/recovery/obsolete.ts), [pick.ts](../../server/src/recovery/pick.ts), [policy-run.ts](../../server/src/recovery/policy-run.ts), [workspace.controller.ts](../../server/src/recovery/workspace.controller.ts)
 
 ### recovery_custom_paths
 
@@ -2675,6 +2866,8 @@ Folders and files discovery can't know about, added by an engineer for one serve
 | `added_at` | timestamptz | no | `now()` |  |
 
 **Rules:** `CHECK (((path ~ '^/'::text) AND (path !~ '(^\|/)\.\.(/\|$)'::text) AND (length(path) &lt;= 1024)))`
+
+**Triggers:** `record_change` runs [`record_change()`](#functions-and-triggers)
 
 **Written by:** [workspace.controller.ts](../../server/src/recovery/workspace.controller.ts) · **read by:** [obsolete.ts](../../server/src/recovery/obsolete.ts), [policy-run.ts](../../server/src/recovery/policy-run.ts)
 
@@ -2764,6 +2957,8 @@ Recovery public keys (age). The private keys are never in OpsX.
 
 **Rules:** `CHECK (((length(name) >= 1) AND (length(name) &lt;= 80)))` · `CHECK ((public_key ~ '^age1[0-9a-z]{58}$'::text))` · `CHECK ((role = ANY (ARRAY['primary'::text, 'break_glass'::text])))`
 
+**Triggers:** `record_change` runs [`record_change()`](#functions-and-triggers)
+
 **Written by:** [exports.controller.ts](../../server/src/recovery/exports.controller.ts) · **read by:** [backup.ts](../../server/src/recovery/backup.ts), [jobs.ts](../../server/src/recovery/jobs.ts), [self.ts](../../server/src/recovery/self.ts), [workspace.controller.ts](../../server/src/recovery/workspace.controller.ts)
 
 ### recovery_packages
@@ -2837,6 +3032,8 @@ Recovery plans of an earlier design. Only read when an environment is disconnect
 
 **Rules:** `CHECK ((dr_region &lt;> region))` · `CHECK (((length(name) >= 1) AND (length(name) &lt;= 120)))` · `CHECK ((rpo_minutes > 0))` · `CHECK ((rto_minutes > 0))`
 
+**Triggers:** `record_change` runs [`record_change()`](#functions-and-triggers)
+
 **Written by:** no module (only the migrations) · **read by:** [disconnect.ts](../../server/src/onboarding/disconnect.ts)
 
 ### recovery_schedules
@@ -2863,6 +3060,8 @@ Schedules of an earlier design, replaced by `backup_policies`.
 
 **Rules:** `CHECK (((interval_hours >= 1) AND (interval_hours &lt;= 720)))` · `CHECK (((keep_last >= 1) AND (keep_last &lt;= 365)))`
 
+**Triggers:** `record_change` runs [`record_change()`](#functions-and-triggers)
+
 **Written by:** no module (only the migrations)
 
 ### recovery_signatures
@@ -2887,6 +3086,8 @@ Recognising programs is data: built-in signatures live in code, these are the on
 
 **Rules:** `CHECK ((category = ANY (ARRAY['database'::text, 'application'::text, 'web'::text, 'queue'::text, 'search'::text, 'cache'::text, 'monitoring'::text, 'security'::text, 'other'::text])))` · `CHECK ((method = ANY (ARRAY['files'::text, 'maintenance'::text, 'none'::text])))` · `CHECK (((length(name) >= 2) AND (length(name) &lt;= 80)))` · `CHECK ((length(notes) &lt;= 1000))`
 
+**Triggers:** `record_change` runs [`record_change()`](#functions-and-triggers)
+
 **Written by:** [environment.controller.ts](../../server/src/recovery/environment.controller.ts) · **read by:** [status.ts](../../server/src/recovery/status.ts)
 
 ### recovery_stores
@@ -2910,6 +3111,8 @@ Where backups are kept: the S3 bucket, or OpsX's own volume for old packages.
 | `builtin` | text | yes |  | unique |
 
 **Rules:** `CHECK (((agent_url IS NULL) OR (agent_url ~ '^https?://'::text)))` · `CHECK ((builtin = ANY (ARRAY['opsx'::text, 'server'::text, 's3'::text])))` · `CHECK ((((kind = 'opsx'::text) AND (agent_url IS NOT NULL)) OR ((kind = 'folder'::text) AND (folder IS NOT NULL)) OR (kind = 's3'::text)))` · `CHECK (((folder IS NULL) OR (folder ~ '^/'::text)))` · `CHECK ((kind = ANY (ARRAY['opsx'::text, 'folder'::text, 's3'::text])))` · `CHECK (((length(name) >= 1) AND (length(name) &lt;= 80)))` · `CHECK (((quota_bytes IS NULL) OR (quota_bytes > 0)))` · `CHECK (((tls_pin IS NULL) OR (tls_pin ~ '^[0-9a-f]{64}$'::text)))`
+
+**Triggers:** `record_change` runs [`record_change()`](#functions-and-triggers)
 
 **Written by:** [store.ts](../../server/src/recovery/store.ts) · **read by:** [exports.controller.ts](../../server/src/recovery/exports.controller.ts), [jobs.ts](../../server/src/recovery/jobs.ts)
 
@@ -3218,6 +3421,19 @@ END;
 $function$
 ```
 
+### log_no_truncate()
+
+Used by: `activity_events.no_truncate`, `audit_log.no_truncate`, `record_changes.no_truncate`
+
+```sql
+CREATE OR REPLACE FUNCTION public.log_no_truncate()
+ RETURNS trigger
+ LANGUAGE plpgsql
+AS $function$
+BEGIN RAISE EXCEPTION '% is append-only', TG_TABLE_NAME; END;
+$function$
+```
+
 ### operation_approvals_guard()
 
 Used by: `operation_approvals.operation_approvals_not_requester`
@@ -3254,6 +3470,62 @@ BEGIN
     RAISE EXCEPTION 'the requester cannot decide on their own operation';
   END IF;
   RETURN NEW;
+END;
+$function$
+```
+
+### record_change()
+
+Used by: `aws_account_customers.record_change`, `aws_accounts.record_change`, `aws_billing.record_change`, `aws_change_connections.record_change`, `aws_customer_tag_rules.record_change`, `backup_policies.record_change`, `backup_repos.record_change`, `backup_storage.record_change`, `baseline_items.record_change`, `change_requests.record_change`, `change_settings.record_change`, `clone_plans.record_change`, `command_rules.record_change`, `connections.record_change`, `customer_indexes.record_change`, `customers.record_change`, `enrollments.record_change`, `execution_bindings.record_change`, `infra_templates.record_change`, `integration_packages.record_change`, `mail_oauth_apps.record_change`, `maintenance_windows.record_change`, `operation_policies.record_change`, `operation_settings.record_change`, `recovery_agents.record_change`, `recovery_custom_paths.record_change`, `recovery_keys.record_change`, `recovery_plans.record_change`, `recovery_schedules.record_change`, `recovery_signatures.record_change`, `recovery_stores.record_change`, `secrets.record_change`, `server_access_checks.record_change`, `server_file_access.record_change`, `servers.record_change`, `spl_search_versions.record_change`, `spl_searches.record_change`, `splunk_config_access.record_change`, `splunk_controls.record_change`, `splunk_search_access.record_change`, `topology_links.record_change`, `topology_nodes.record_change`, `user_customers.record_change`, `user_mail_accounts.record_change`, `user_oauth_apps.record_change`, `users.record_change`, `workflow_settings.record_change`, `workflow_versions.record_change`, `workflows.record_change`
+
+```sql
+CREATE OR REPLACE FUNCTION public.record_change()
+ RETURNS trigger
+ LANGUAGE plpgsql
+AS $function$
+DECLARE
+  -- Times, reads and counters say how something is doing, not what someone decided.
+  noise CONSTANT TEXT := '(_at|^last_.*|^next_.*|_until)$';
+  hidden CONSTANT TEXT := '(secret|password|token|ciphertext|sealed|_enc|private)';
+  o JSONB := CASE WHEN TG_OP = 'INSERT' THEN NULL ELSE to_jsonb(OLD) END;
+  n JSONB := CASE WHEN TG_OP = 'DELETE' THEN NULL ELSE to_jsonb(NEW) END;
+  r JSONB := COALESCE(n, o);
+  skip TEXT[] := string_to_array(TG_ARGV[1], ',');
+  b JSONB; a JSONB; k TEXT; key TEXT; ctx JSONB;
+BEGIN
+  -- A yes or no about a secret (include_secrets) is no secret.
+  SELECT jsonb_object_agg(e.key, e.value) FILTER (WHERE TG_OP <> 'INSERT'), jsonb_object_agg(e.key, e.now) FILTER (WHERE TG_OP <> 'DELETE') INTO b, a
+  FROM (SELECT x.key, CASE WHEN x.key ~ hidden AND jsonb_typeof(r->x.key) <> 'boolean' THEN CASE WHEN o->x.key IS NULL OR o->x.key = 'null' THEN 'null'::jsonb ELSE '"[hidden]"'::jsonb END ELSE o->x.key END AS value,
+          CASE WHEN x.key ~ hidden AND jsonb_typeof(r->x.key) <> 'boolean' THEN CASE WHEN n->x.key IS NULL OR n->x.key = 'null' THEN 'null'::jsonb WHEN o IS NULL THEN '"[hidden]"'::jsonb ELSE '"[hidden, new]"'::jsonb END ELSE n->x.key END AS now
+        FROM jsonb_object_keys(r) AS x(key)
+        WHERE x.key !~ noise AND NOT (x.key = ANY (skip)) AND (TG_OP <> 'UPDATE' OR o->x.key IS DISTINCT FROM n->x.key)) e;
+  IF TG_OP = 'UPDATE' AND b IS NULL THEN RETURN NULL; END IF;
+  IF TG_ARGV[0] = '' THEN key := r->>'id';
+  ELSE FOREACH k IN ARRAY string_to_array(TG_ARGV[0], ',') LOOP key := concat_ws('/', key, r->>k); END LOOP;
+  END IF;
+  ctx := NULLIF(current_setting('opsx.ctx', true), '')::jsonb;
+  INSERT INTO record_changes (table_name, row_key, label, customer_id, op, before, after, request_id, actor_user_id, actor, actor_role, origin)
+  VALUES (TG_TABLE_NAME, COALESCE(key, '?'), left(COALESCE(r->>'name', r->>'username', r->>'subject', r->>'address', r->>'title', r->>'index_name', r->>'path', r->>'pattern', r->>'purpose'), 200),
+    CASE WHEN TG_TABLE_NAME = 'customers' THEN (r->>'id')::uuid ELSE (r->>'customer_id')::uuid END,
+    CASE TG_OP WHEN 'INSERT' THEN 'created' WHEN 'UPDATE' THEN 'updated' ELSE 'deleted' END,
+    b, a, ctx->>'r', (ctx->>'u')::uuid, ctx->>'a', ctx->>'p', ctx->>'o');
+  RETURN NULL;
+END;
+$function$
+```
+
+### record_changes_guard()
+
+Used by: `record_changes.record_changes_append_only`
+
+```sql
+CREATE OR REPLACE FUNCTION public.record_changes_guard()
+ RETURNS trigger
+ LANGUAGE plpgsql
+AS $function$
+BEGIN
+  IF TG_OP = 'DELETE' AND current_setting('opsx.activity_retention', true) = 'on' AND OLD.at < NOW() - interval '365 days' THEN RETURN OLD; END IF;
+  RAISE EXCEPTION 'record_changes is append-only';
 END;
 $function$
 ```
@@ -3344,3 +3616,5 @@ Applied in name order by [migrate.ts](../../server/src/migrate.ts), each in its 
 | [202612311300_notification_log.sql](../../server/migrations/202612311300_notification_log.sql) | Final improvements part 2 (owner, 11 Dec): email is the only notification channel (Slack removed). Every alarm and backup notice OpsX emails is written here with its delivery status, so "was anyone told?" has an answer. Change request emails keep their own record in the change's history. |
 | [202612311400_aws_account_ownership.sql](../../server/migrations/202612311400_aws_account_ownership.sql) | Final improvements part 4 (owner, 12 Dec): an AWS account is not one customer's just because one customer is linked to it. The lab account holds Aster Finance's, Cedar Logistics' and OpsX's own servers, yet every untagged resource in it was attributed to Cedar (the customer chosen when it was… |
 | [202612311500_report_documents.sql](../../server/migrations/202612311500_report_documents.sql) | Final improvements part 6: the reports engineers generate from any page. A row is one document as it left OpsX: its text, tables and chart data (no page markup), who made it, for whom, and the fingerprint and signature that show it was not changed afterwards (same Ed25519 key as delivery proofs,… |
+| [202612311600_accountability.sql](../../server/migrations/202612311600_accountability.sql) | Complete accountability (docs/security/audit.md): every change of a configuration row is recorded by the database itself, with who and what caused it, so it doesn't depend on a page, a route or a job remembering to write it down. Rollback. |
+| [202612311700_server_status_volume_hours.sql](../../server/migrations/202612311700_server_status_volume_hours.sql) | Two records of things OpsX measures itself. Rollback: DROP TABLE server_status, volume_hours; restore the view from 202612151000 (without 'commands'). The last reachability check of a server (execution/status.ts). Its power state comes from the AWS inventory, not from here. |

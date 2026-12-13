@@ -1,3 +1,4 @@
+import { allowedCustomers, CustomerScope } from "../auth/customer-scope";
 import {
   BadRequestException,
   Controller,
@@ -36,7 +37,7 @@ const CHANGE_MATCH = `CASE WHEN e.platform = 'aws' AND e.category IN ('aws_call'
   ORDER BY r.window_start DESC NULLS LAST LIMIT 1) END`;
 
 const COLS = `e.id::text AS id, e.occurred_at, e.observed_at, e.source, e.source_event_id, e.platform, e.category, e.actor,
-  e.actor_type, e.aws_account, e.aws_account_ref, e.region, e.customer_id, e.customer, e.resources, e.action, e.result,
+  e.actor_type, e.actor_user_id, e.aws_account, e.aws_account_ref, e.region, e.customer_id, e.customer, e.resources, e.action, e.result,
   e.approval_ref, e.run_id, e.evidence, e.hash, ${CHANGE_MATCH} AS change`;
 
 type Q = Record<string, string | undefined>;
@@ -67,6 +68,8 @@ const SOURCES = [
   "aws_change",
   "workflow",
   "change_verify",
+  "record",
+  "splunk_change",
 ];
 const CATEGORIES = [
   "access",
@@ -105,6 +108,8 @@ function time(v: string | undefined, key: string): string | null {
 export function filters(
   q: Q,
   lead: boolean,
+  /** The customers a limited account sees; null = everything. An entry of no customer isn't theirs. */
+  only: string[] | null = null,
 ): { where: string; params: unknown[] } {
   const w: string[] = [];
   const p: unknown[] = [];
@@ -112,6 +117,7 @@ export function filters(
     p.push(v);
     w.push(sql.replace("?", `$${p.length}`));
   };
+  if (only) add("e.customer_id = ANY(?::uuid[])", only);
   const src = pick(q.source, SOURCES, "source");
   if (src.length) add("e.source = ANY(?)", src);
   const cat = pick(q.category, CATEGORIES, "category");
@@ -128,8 +134,11 @@ export function filters(
   const res = pick(q.result, RESULTS, "result");
   if (res.length) add("e.result = ANY(?)", res);
   if (q.platform)
-    add("e.platform = ?", pick(q.platform, ["opsx", "aws"], "platform")[0]);
+    add("e.platform = ?", pick(q.platform, ["opsx", "aws", "splunk"], "platform")[0]);
   if (q.actor) add("e.actor = ?", q.actor.slice(0, 300));
+  // Who or what acted: a person, OpsX itself, or nobody OpsX knows (changed outside it).
+  if (q.by) add("COALESCE(e.actor_type, 'unknown') = ANY(?)", pick(q.by, ["user", "system", "outside"], "by").map((x) => (x === "outside" ? "unknown" : x)));
+  if (q.correlation) add("(e.evidence->>'correlation_id' = ?)", q.correlation.slice(0, 80));
   if (q.account) add("e.aws_account = ?", q.account.slice(0, 20));
   if (q.region) add("e.region = ?", q.region.slice(0, 40));
   if (q.customer) add("e.customer_id = ?", uuid(q.customer));
@@ -178,15 +187,22 @@ const CSV_COLS = [
   "source",
   "category",
   "actor",
+  "actor_user_id",
   "actor_type",
+  "actor_role",
+  "origin",
   "aws_account",
   "region",
   "customer",
   "action",
   "result",
   "resources",
+  "before",
+  "after",
   "change",
+  "approval_ref",
   "run_id",
+  "correlation_id",
   "source_event_id",
   "hash",
 ] as const;
@@ -211,9 +227,10 @@ export class ActivityController {
   // The activity log, newest first, with filters (kind, category, result, customer, actor, time). Sign-ins and source
   // IPs only for SOC leads and admins.
   @Get()
+  @CustomerScope("filtered")
   async list(@Query() q: Q, @Req() req: AuthedRequest) {
     const lead = isLead(req);
-    const { where, params } = filters(q, lead);
+    const { where, params } = filters(q, lead, allowedCustomers(req.auth));
     const p = [...params];
     let page = "";
     if (q.before) {
@@ -240,8 +257,9 @@ export class ActivityController {
 
   // Routine calls for the same filters, as one count per call (what the list hides with ?routine=hide).
   @Get("routine")
+  @CustomerScope("filtered")
   async routine(@Query() q: Q, @Req() req: AuthedRequest) {
-    const { where, params } = filters({ ...q, routine: "only" }, isLead(req));
+    const { where, params } = filters({ ...q, routine: "only" }, isLead(req), allowedCustomers(req.auth));
     const rows = await query<{ action: string; n: number; last: string; resources: number }>(
       `SELECT e.action, count(*)::int AS n, max(e.occurred_at) AS last,
          count(DISTINCT e.resources::text)::int AS resources
@@ -256,21 +274,27 @@ export class ActivityController {
 
   // The filter values that exist in the log, with counts.
   @Get("facets")
+  @CustomerScope("filtered")
   async facets(@Req() req: AuthedRequest) {
     const lead = isLead(req);
-    const scope = `WHERE e.occurred_at > NOW() - interval '90 days'${lead ? "" : " AND e.category <> 'access'"}`;
+    const scope = `WHERE e.occurred_at > NOW() - interval '90 days'${lead ? "" : " AND e.category <> 'access'"} AND ($1::uuid[] IS NULL OR e.customer_id = ANY($1))`;
+    const mine = [allowedCustomers(req.auth)];
     const [actors, accounts, regions, customers] = await Promise.all([
       query<{ v: string }>(
         `SELECT DISTINCT e.actor AS v FROM activity_events e ${scope} AND e.actor IS NOT NULL ORDER BY 1 LIMIT 300`,
+        mine,
       ),
       query<{ v: string }>(
         `SELECT DISTINCT e.aws_account AS v FROM activity_events e ${scope} AND e.aws_account IS NOT NULL ORDER BY 1`,
+        mine,
       ),
       query<{ v: string }>(
         `SELECT DISTINCT e.region AS v FROM activity_events e ${scope} AND e.region IS NOT NULL ORDER BY 1`,
+        mine,
       ),
       query<{ id: string; name: string }>(
         `SELECT DISTINCT e.customer_id::text AS id, e.customer AS name FROM activity_events e ${scope} AND e.customer_id IS NOT NULL ORDER BY 2`,
+        mine,
       ),
     ]);
     return {
@@ -318,7 +342,10 @@ export class ActivityController {
         "AWS: Event History keeps 90 days, so activity older than 90 days before OpsX was connected can't be read.",
         "AWS: events of global services (IAM, STS, CloudFront) are recorded in us-east-1; they are seen only if that Region is in scope.",
         "AWS: a confirmed resource change shows what changed and when OpsX saw it, not who made it; the matching API call is shown as related when CloudTrail recorded one.",
-        "OpsX: every action through the OpsX API is recorded; viewing a resource is recorded once per person, resource and hour.",
+        "OpsX: every change through the OpsX API is recorded, refused and failed ones too; viewing a resource is recorded once per person, resource and hour.",
+        "OpsX: every change of a configuration record is written down by the database itself, also one made without OpsX. Then the person is unknown, and the entry says so.",
+        "Splunk: configuration files changed in Splunk itself come from its change tracker (index _configtracker, Splunk 9 and newer), which doesn't record who. OpsX's Splunk user must be allowed to search that index.",
+        "Servers: a change made on a server's shell isn't seen by OpsX.",
       ],
     };
   }
@@ -340,14 +367,16 @@ export class ActivityController {
 
   // The filtered activity log as CSV; cells that a spreadsheet would run as formulas are neutralised.
   @Get("export")
+  @CustomerScope("filtered")
   async export(@Query() q: Q, @Req() req: AuthedRequest, @Res() res: Response) {
     const lead = isLead(req);
     const format = q.format === "json" ? "json" : "csv";
-    const { where, params } = filters(q, lead);
+    const { where, params } = filters(q, lead, allowedCustomers(req.auth));
     const rows = await query<
       Record<string, unknown> & { evidence: Record<string, unknown> }
     >(
-      `SELECT ${COLS} FROM activity_events e ${where} ORDER BY e.occurred_at DESC, e.id DESC LIMIT 50000`,
+      `SELECT ${COLS}, e.before, e.after, e.evidence->>'role' AS actor_role, e.evidence->>'origin' AS origin, e.evidence->>'correlation_id' AS correlation_id
+       FROM activity_events e ${where} ORDER BY e.occurred_at DESC, e.id DESC LIMIT 50000`,
       params,
     );
     await audit(
@@ -386,6 +415,7 @@ export class ActivityController {
 
   // One activity entry with its before/after detail and related entries.
   @Get(":id")
+  @CustomerScope("filtered")
   async detail(@Param("id") id: string, @Req() req: AuthedRequest) {
     if (!/^\d+$/.test(id)) throw new BadRequestException("Invalid id.");
     const lead = isLead(req);
@@ -397,8 +427,8 @@ export class ActivityController {
       resources: Array<{ id: string }>;
       evidence: Record<string, unknown>;
     }>(
-      `SELECT ${COLS}, e.before, e.requested, e.after, e.prev_hash FROM activity_events e WHERE e.id = $1`,
-      [id],
+      `SELECT ${COLS}, e.before, e.requested, e.after, e.prev_hash FROM activity_events e WHERE e.id = $1 AND ($2::uuid[] IS NULL OR e.customer_id = ANY($2))`,
+      [id, allowedCustomers(req.auth)],
     );
     if (!e || (!lead && e.category === "access")) throw new NotFoundException();
     const ids = e.resources
@@ -411,9 +441,9 @@ export class ActivityController {
            WHERE e.id <> $1 AND e.occurred_at BETWEEN $2::timestamptz - interval '2 hours' AND $2::timestamptz + interval '2 hours'
              AND ($3::uuid IS NULL OR e.aws_account_ref IS NULL OR e.aws_account_ref = $3::uuid)
              AND EXISTS (SELECT 1 FROM unnest($4::text[]) x WHERE e.resources @> jsonb_build_array(jsonb_build_object('id', x)))
-             ${lead ? "" : "AND e.category <> 'access'"}
+             ${lead ? "" : "AND e.category <> 'access'"} AND ($5::uuid[] IS NULL OR e.customer_id = ANY($5))
            ORDER BY e.occurred_at LIMIT 20`,
-          [id, e.occurred_at, e.aws_account_ref, ids],
+          [id, e.occurred_at, e.aws_account_ref, ids, allowedCustomers(req.auth)],
         )
       : [];
     return { ...shape(e, lead), related: related.map((r) => shape(r, lead)) };

@@ -67,7 +67,7 @@ class H(http.server.BaseHTTPRequestHandler):
                 return self.out(f"<GetCallerIdentityResponse {sts}><GetCallerIdentityResult><Arn>arn:aws:sts::{ACCOUNT}:assumed-role/{who}</Arn><UserId>AROATEST:x</UserId><Account>{ACCOUNT}</Account></GetCallerIdentityResult><ResponseMetadata><RequestId>1</RequestId></ResponseMetadata></GetCallerIdentityResponse>")
             if act == "AssumeRole":
                 want = pathlib.Path("/external-id")
-                if not want.exists() or q.get("ExternalId") != want.read_text().strip():
+                if not want.exists() or q.get("ExternalId") != want.read_text().strip() or "-Modify-" in q["RoleArn"]:  # only the routine role was made
                     return self.out("<ErrorResponse><Error><Type>Sender</Type><Code>AccessDenied</Code><Message>not authorized to perform: sts:AssumeRole</Message></Error></ErrorResponse>", 403)
                 k = f"ASIATEST{len(sessions)}"
                 sessions[k] = (q["RoleArn"].split("/")[-1], q["RoleSessionName"])
@@ -79,6 +79,8 @@ class H(http.server.BaseHTTPRequestHandler):
             if act == "DescribeInstanceStatus":
                 items = "".join(f"<item><instanceId>{i}</instanceId><systemStatus><status>ok</status></systemStatus><instanceStatus><status>ok</status></instanceStatus></item>" for i in ids if i in inst and state(i) == "running")
                 return self.out(f"<DescribeInstanceStatusResponse {ec2}><requestId>1</requestId><instanceStatusSet>{items}</instanceStatusSet></DescribeInstanceStatusResponse>")
+            if q.get("DryRun") == "true" and act in ("StartInstances", "StopInstances", "RebootInstances", "CreateTags", "CreateSnapshot"):
+                return self.refuse("DryRunOperation" if role.startswith("OpsX-Operator") else "UnauthorizedOperation", "Request would have succeeded, but DryRun flag is set.")
             if act in ("StartInstances", "StopInstances", "RebootInstances"):
                 if not role.startswith("OpsX-Operator"):
                     return self.refuse("UnauthorizedOperation", "You are not authorized to perform this operation.")

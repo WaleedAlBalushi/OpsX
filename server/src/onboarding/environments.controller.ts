@@ -3,6 +3,8 @@ import { audit, clientIp } from "../audit";
 import { allowedCustomers, CustomerScope } from "../auth/customer-scope";
 import { Roles, type AuthedRequest } from "../auth/guard";
 import { one, query, tx } from "../db";
+import { serversWithAccess } from "../execution/inventory";
+import { checkAccess } from "../execution/run";
 import { controlOf, readLive } from "../operations/splunk-control";
 import { agentOf, runAgent } from "../recovery/channel";
 import { fileAccessOf, runFs } from "../server-files/channel";
@@ -57,6 +59,8 @@ export class EnvironmentsController {
         await c.query("UPDATE enrollments SET capabilities = array_remove(capabilities, 'splunk_config_apply') WHERE server_id = $1 AND state <> 'cancelled' AND cardinality(capabilities) > 1", [server.id]);
         await c.query("DELETE FROM enrollment_steps WHERE key IN ('verify:splunk_config_apply', 'install:splunk_change') AND enrollment_id IN (SELECT id FROM enrollments WHERE server_id = $1 AND state <> 'cancelled')", [server.id]);
       });
+    } else if (cap === "commands") {
+      await query("UPDATE execution_bindings b SET enabled = $2 FROM server_capabilities c WHERE c.server_id = $1 AND c.capability = 'commands' AND b.server_id = c.server_id AND b.connection_id = c.connection_id", [server.id, on]);
     } else {
       const [table, key, value] = (
         { files: ["server_file_access", "server_id", server.id], discover: ["recovery_agents", "server_id", server.id], splunk_config_read: ["splunk_config_access", "splunk_connection_id", splunk], splunk_control: ["splunk_controls", "splunk_connection_id", splunk] } as Record<string, [string, string, string | null]>
@@ -79,6 +83,12 @@ export class EnvironmentsController {
         const i = await runAgent((await agentOf(serverId))!, "info");
         await query("UPDATE recovery_agents SET agent_info = $2, agent_info_at = NOW() WHERE server_id = $1", [serverId, JSON.stringify(i)]);
         detail = `The discovery agent ${String(i.version)} answered.`;
+      } else if (cap === "commands") {
+        const [v] = await serversWithAccess(serverId);
+        const route = v?.routes.find((r) => r.checkable);
+        const r = route ? await checkAccess(v!, route) : { status: "failed", detail: v?.capability.why ?? "No command route." };
+        ok = r.status === "ok";
+        detail = r.detail;
       } else if (cap === "splunk_control") {
         const live = await readLive((await controlOf(splunk!))!);
         ok = !!live.service;

@@ -1,6 +1,6 @@
 # OpsX Master Technical Guide
 
-The whole project in one document: why it exists, how it is built, how it decides, how it is secured, and how to run, maintain and extend it. Release 3.1.0, 13 December 2026.
+The whole project in one document: why it exists, how it is built, how it decides, how it is secured, and how to run, maintain and extend it. Release 3.2.0, 14 December 2026.
 
 You can read it from start to end without opening anything else. Every chapter links to the detailed guide and to the code.
 
@@ -331,7 +331,7 @@ OpsX/
 │   └── smoke-test.sh     a whole throwaway installation
 ├── docs/                 this documentation, diagrams, generators
 ├── server/
-│   ├── migrations/       80 SQL files, only added to
+│   ├── migrations/       82 SQL files, only added to
 │   ├── src/              22 module folders
 │   └── test/fixtures/
 ├── test/fixtures/        invented data for throwaway installations
@@ -658,7 +658,7 @@ More: [frontend/README.md](frontend/README.md), every address: [route-reference.
 
 ## 9. Database
 
-118 tables, 2 views, 250 foreign keys, 80 migrations. The core of it:
+122 tables, 2 views, 252 foreign keys, 82 migrations. The core of it:
 
 <!-- diagram: database/assurance -->
 ```mermaid
@@ -677,6 +677,7 @@ erDiagram
   customers |o--o{ kpi_snapshots : "customer_id"
   customers |o--o{ lab_runs : "customer_id"
   users |o--o{ lab_runs : "started_by"
+  connections ||--o{ volume_hours : "connection_id"
   assurance_results {
     uuid id PK
     uuid baseline_item_id FK
@@ -731,6 +732,11 @@ erDiagram
     uuid id PK
     uuid customer_id FK
     uuid started_by FK
+  }
+  volume_hours {
+    uuid connection_id PK, FK
+    text index_name PK
+    timestamptz hour PK
   }
   worker_cycles {
     bigint id PK
@@ -789,7 +795,7 @@ More: [database/README.md](database/README.md), every column: [schema-reference.
 
 ## 10. API
 
-431 routes under `/api`, used by the web app, `opsxctl` and scripts alike. Reads are `GET`. Writes need the header `X-OpsX-Request: 1`: a browser can't send a custom header to another site without asking first, and OpsX never agrees, so another site can't act in your name.
+433 routes under `/api`, used by the web app, `opsxctl` and scripts alike. Reads are `GET`. Writes need the header `X-OpsX-Request: 1`: a browser can't send a custom header to another site without asking first, and OpsX never agrees, so another site can't act in your name.
 
 ```bash
 curl -c jar -H 'Content-Type: application/json' -H 'X-OpsX-Request: 1' \
@@ -1012,7 +1018,7 @@ flowchart TB
 
 ### 12.5 Volume, quality, delay
 
-- **Volume:** last full hour ÷ median of the same hour on up to 7 earlier days. Below 50% Degraded, below 25% Broken. At least 3 days of history, at least 30 events an hour.
+- **Volume:** last full hour ÷ median of the same hour on up to 7 earlier days. Below 50% Degraded, below 25% Broken. At least 3 days of history, at least 30 events an hour. Every read stores all the hours it returned (8 days back), so hours missed while OpsX was off are filled in. An hour Splunk answered for without events is **zero**; an hour nobody measured is a **gap**, with its reason: OpsX wasn't running, or Splunk didn't answer.
 - **Quality:** the delay between event and index time, events from the future or over a day old, and Splunk's own parsing warnings, over the last hour.
 
 ### 12.6 Delivery proof
@@ -1412,6 +1418,43 @@ sequenceDiagram
 <sub>Source: [aws-assume-role.mmd](diagrams/integrations/aws-assume-role.mmd) · [SVG](diagrams/integrations/aws-assume-role.svg)</sub>
 <!-- /diagram -->
 
+**From read-only to approved changes.** One command, run with an administrator's own sign-in, creates OpsX's management role. OpsX finds it, proves what it allows with `DryRun`, and asks for approval on every change. The trust policy names the role AWS itself says OpsX runs as.
+
+<!-- diagram: integrations/aws-management -->
+```mermaid
+%% Purpose: from an account OpsX only reads to approved changes, without pasting a role, and where each step is proven.
+sequenceDiagram
+  autonumber
+  actor A as OpsX admin
+  participant O as OpsX
+  participant S as AWS CloudShell, administrator
+  participant W as AWS IAM and EC2
+  actor L as SOC lead
+  A->>O: Accounts › Enable management
+  O->>W: GetCallerIdentity: which role am I?
+  alt OpsX has no AWS role
+    O-->>A: says so, shows no command
+  else it has one
+    O-->>A: one command: template, that role, this account's Regions
+  end
+  A->>S: paste it
+  S->>S: right account? shows what it creates, asks
+  S->>W: stack OpsX-Manage-…: role OpsX-Operator-Routine-…
+  loop every 10 seconds while the page is open
+    O->>W: AssumeRole with the external id
+  end
+  O->>W: Start, Stop, Reboot, CreateTags, CreateSnapshot with DryRun
+  W-->>O: allowed or not, and nothing happens
+  O->>O: registers the role, adds one rule: approval needed
+  Note over O,L: From now on a change can be requested. Reading never stopped.
+  A->>O: request: stop an instance
+  L->>O: approves
+  O->>W: StopInstances, then reads the state back
+```
+
+<sub>Source: [aws-management.mmd](diagrams/integrations/aws-management.mmd) · [SVG](diagrams/integrations/aws-management.svg)</sub>
+<!-- /diagram -->
+
 ### 14.3 Conclusions
 
 | | |
@@ -1488,13 +1531,13 @@ More: [integrations/aws.md](integrations/aws.md).
 %% Purpose: the five programs OpsX may have on a server, and that none of them can do another's job.
 flowchart LR
   subgraph ch["One channel each"]
-    c1["OpsX-Diagnostic<br/>user opsx-diag"]
+    c1["OpsX-Commands<br/>user opsx-diag"]
     c2["OpsX-SplunkControl<br/>user opsx-splunkctl"]
     c3["OpsX-SplunkConfig<br/>user opsx-splunkconf"]
     c4["OpsX-FileRead<br/>user opsx-fsread"]
     c5["OpsX-RecoveryExport<br/>user opsx-recover"]
   end
-  p1["Allow-listed commands"]
+  p1["opsx-diag: a fixed list of read-only<br/>commands, each also an approved rule"]
   p2["opsx-splunkctl: status, logs,<br/>start, stop, restart"]
   p3["opsx-splunkconf: list, read, find,<br/>btool; secrets hidden"]
   p4["opsx-fsread: list, read, find;<br/>unprivileged, secrets hidden"]
@@ -1538,7 +1581,41 @@ flowchart TB
 <sub>Source: [ssh-ssm-execution.mmd](diagrams/integrations/ssh-ssm-execution.mmd) · [SVG](diagrams/integrations/ssh-ssm-execution.svg)</sub>
 <!-- /diagram -->
 
-**Allowed commands** for workflows follow the same idea. `df -h` is split into arguments by OpsX; a pipe, a semicolon or a quote is refused, not escaped; the arguments must match a pattern that someone else approved.
+**Diagnostic commands** for workflows follow the same idea, twice. `df -h` is split into arguments by OpsX; a pipe, a semicolon or a quote is refused, not escaped; the arguments must match a pattern that someone else approved. Then the server decides again: `opsx-diag` runs only read-only programs from its own fixed list, as an unprivileged user, and hides secrets in the answer.
+
+**Power and connection are two answers.** A server that doesn't answer may well be running, so OpsX never calls it stopped.
+
+<!-- diagram: engineering/server-status -->
+```mermaid
+%% Purpose: how a server's power and connection are decided as two separate answers.
+flowchart TB
+  aws["AWS inventory<br/>instance state, read every 15 min"]
+  ssm["Systems Manager<br/>agent online, every 5 min"]
+  ssh["SSH<br/>sign-in with the pinned key, every 5 min"]
+  fresh{"AWS read<br/>within 45 min?"}
+  reach{"Answered<br/>within 20 min?"}
+  pw["Power<br/>Running · Starting · Stopping · Stopped"]
+  run["Power: Running<br/>it answered, so it runs"]
+  unkp["Power: Unknown<br/>never guessed from silence"]
+  ok["Connection: Reachable"]
+  bad["Connection: Unreachable<br/>with the last time it answered"]
+  unk["Connection: Unknown<br/>no way in, or OpsX couldn't ask"]
+  aws --> fresh
+  fresh -->|"yes"| pw
+  fresh -->|"no, or not in AWS"| reach
+  ssm --> reach
+  ssh --> reach
+  reach -->|"yes"| ok
+  ok -.->|"proves"| run
+  reach -->|"no"| bad
+  bad -.->|"proves nothing about"| unkp
+  reach -->|"not asked"| unk
+  classDef u fill:#f2f4f7,stroke:#667085
+  class unkp,unk u
+```
+
+<sub>Source: [server-status.mmd](diagrams/engineering/server-status.mmd) · [SVG](diagrams/engineering/server-status.svg)</sub>
+<!-- /diagram -->
 
 More: [integrations/ssh-and-ssm.md](integrations/ssh-and-ssm.md).
 
@@ -1794,13 +1871,17 @@ Verification needs evidence from **after** the work. If none arrives by the dead
 %% Purpose: how every change is recorded by itself and ends in one tamper-evident history.
 flowchart LR
   w["Any write through the API"]
+  job["Background jobs, operator,<br/>the database itself"]
   rec["Change recorder<br/>handler's own entry, or a generic one;<br/>failures too; secrets removed"]
   aud[("audit_log<br/>append-only")]
+  trg["Database trigger<br/>every configuration row:<br/>before and after"]
+  rc2[("record_changes")]
   subgraph other["Other sources"]
     ct["CloudTrail events"]
     rc["AWS configuration changes"]
     wf["Workflow runs"]
     cv["Change verification"]
+    sp["Splunk's change tracker"]
   end
   ing["Worker, every minute:<br/>normalize, classify, find the customer"]
   chain[("activity_events<br/>each row holds the hash of the one before")]
@@ -1808,6 +1889,8 @@ flowchart LR
   mgr["Send to manager"]
   ver["Verify: walk the chain"]
   w --> rec --> aud --> ing
+  w --> trg --> rc2 --> ing
+  job --> trg
   other --> ing --> chain --> hist --> mgr
   chain --> ver
 ```
@@ -1815,7 +1898,58 @@ flowchart LR
 <sub>Source: [change-recording.mmd](diagrams/automation/change-recording.mmd) · [SVG](diagrams/automation/change-recording.svg)</sub>
 <!-- /diagram -->
 
-One history from five sources: OpsX's own writes, CloudTrail, AWS configuration differences, workflow runs and verifications. A difference in configuration isn't presented as someone's action unless CloudTrail says who did it.
+One history from seven sources: OpsX's own writes, the database's record of every changed configuration row, CloudTrail, AWS configuration differences, Splunk's change tracker, workflow runs and verifications. A difference in configuration isn't presented as someone's action unless CloudTrail says who did it.
+
+Three layers make sure nothing is missing: the handler's own entry, a recorder around every write, and database triggers that keep the value before and after whoever wrote it. Every entry has the person's permanent id and role at that moment, the origin, and one id that ties request, approval, execution and changed rows together. Where a source doesn't know who acted, OpsX says *unknown person*.
+
+<!-- diagram: security/audit-architecture -->
+```mermaid
+%% Purpose: the three layers that record a change, what each knows, and how they end in one history.
+flowchart LR
+  subgraph acts["Who acts"]
+    web["Person, web app"]
+    cli["Person, opsxctl or script"]
+    job["Background job, operator,<br/>workflow runner"]
+    psql["Someone in the database"]
+  end
+  guard["Guard<br/>refused: request.denied"]
+  hand["Handler's own entry"]
+  rec["Change recorder<br/>every other write, and failures"]
+  trig["Database trigger<br/>every configuration row:<br/>before and after, secrets hidden"]
+  ctx(["Request context:<br/>user, role, origin, one id"])
+  aud[("audit_log")]
+  rows[("record_changes")]
+  subgraph ext["Changed outside OpsX"]
+    ct["AWS CloudTrail"]
+    diff["AWS resource, two reads"]
+    spl["Splunk _configtracker"]
+  end
+  ing["Worker, every minute<br/>joins entry and values,<br/>finds the customer"]
+  chain[("activity_events<br/>hash chain, 365 days")]
+  page["Change history<br/>filter, follow one action, export"]
+  web --> guard
+  cli --> guard
+  guard --> hand --> aud
+  guard --> rec --> aud
+  hand -.-> trig
+  rec -.-> trig
+  job --> trig
+  psql --> trig
+  ctx -.-> aud
+  ctx -.-> trig
+  trig --> rows
+  aud --> ing
+  rows --> ing
+  ct --> ing
+  diff --> ing
+  spl --> ing
+  ing --> chain --> page
+```
+
+<sub>Source: [audit-architecture.mmd](diagrams/security/audit-architecture.mmd) · [SVG](diagrams/security/audit-architecture.svg)</sub>
+<!-- /diagram -->
+
+What is recorded where is a [generated list](security/audit-coverage.md): a writing route or a table without a decision stops the build. More: [audit and change history](security/audit.md).
 
 From any change an engineer can **send it to a manager**: OpsX shows exactly what will be sent, removes secrets, and offers only people who may see that customer.
 
@@ -2165,6 +2299,7 @@ flowchart TB
   no1["403 Missing request header"]
   no2["401 Sign in required"]
   no3["403 Finish signing in first"]
+  rec["A refused write is recorded:<br/>request.denied"]
   no4["403 Your role does not allow this"]
   no5["403 Not available to limited accounts"]
   no6["403 Your account doesn't include this customer"]
@@ -2188,6 +2323,9 @@ flowchart TB
   d -->|"a route parameter"| own
   own -->|"no"| no6
   own -->|"yes"| ok
+  no4 -.-> rec
+  no5 -.-> rec
+  no6 -.-> rec
   classDef stop fill:#fdeceb,stroke:#b42318
   classDef go fill:#e6f3f2,stroke:#0b7a75
   class no1,no2,no3,no4,no5,no6 stop
@@ -2379,10 +2517,10 @@ flowchart TB
 
 | Layer | Proves |
 |---|---|
-| 885 server and 132 web unit tests | The rules, at their edges |
+| 913 server and 132 web unit tests | The rules, at their edges |
 | Agent tests | The programs on servers refuse what they should |
 | Smoke test, 414 checks | A fresh installation works, with roles, isolation and every main feature |
-| EC2 operations, 35 checks | Start, stop, reboot from button to audit log, against a stand-in for AWS |
+| EC2 operations and audit, 68 checks | Enabling management, start, stop, reboot, the audit trail, filter counts, health reasons, against a stand-in for AWS |
 | Recovery flow | Backups end to end against an S3 gateway |
 | Page comparison | 112 pages unchanged by the finalization |
 | Lab | Real Splunk and AWS, by hand |

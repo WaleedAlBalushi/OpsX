@@ -42,6 +42,7 @@ erDiagram
   customers |o--o{ kpi_snapshots : "customer_id"
   customers |o--o{ lab_runs : "customer_id"
   users |o--o{ lab_runs : "started_by"
+  connections ||--o{ volume_hours : "connection_id"
   assurance_results {
     uuid id PK
     uuid baseline_item_id FK
@@ -96,6 +97,11 @@ erDiagram
     uuid id PK
     uuid customer_id FK
     uuid started_by FK
+  }
+  volume_hours {
+    uuid connection_id PK, FK
+    text index_name PK
+    timestamptz hour PK
   }
   worker_cycles {
     bigint id PK

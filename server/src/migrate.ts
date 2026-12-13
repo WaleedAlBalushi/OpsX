@@ -22,6 +22,7 @@ async function migrate(): Promise<void> {
     const client = await pool.connect();
     try {
       await client.query("BEGIN");
+      await client.query(`SELECT set_config('opsx.ctx', '{"o":"migration"}', true)`);
       await client.query(fs.readFileSync(path.join(dir, file), "utf8"));
       await client.query(
         "INSERT INTO schema_migrations (filename) VALUES ($1)",

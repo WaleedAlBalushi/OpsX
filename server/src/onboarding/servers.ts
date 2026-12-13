@@ -4,6 +4,8 @@ import { audit } from "../audit";
 import { one, query, tx } from "../db";
 import { ExecError, sshExec, ssmExec, ssmInstance } from "../execution/adapters";
 import { commandLine } from "../execution/commands";
+import { serversWithAccess } from "../execution/inventory";
+import { checkAccess, execDoctor } from "../execution/run";
 import { controlOf, readService, requestFor, runWrapper, SPLUNK_ACTIONS, SPLUNK_RESOURCE } from "../operations/splunk-control";
 import { agentOf, REC_USER, runAgent } from "../recovery/channel";
 import { claimDiscovery, runDiscovery as discoverRecovery } from "../recovery/discovery";
@@ -184,7 +186,7 @@ const install = (installer: string, needsSplunk: boolean) => async (e: Enrollmen
   }
 };
 
-const SSH_USERS: Partial<Record<ServerCapability, string>> = { files: FS_USER, discover: REC_USER, splunk_config_read: READER_USER, splunk_control: "opsx-splunkctl" };
+const SSH_USERS: Partial<Record<ServerCapability, string>> = { files: FS_USER, discover: REC_USER, splunk_config_read: READER_USER, splunk_control: "opsx-splunkctl", commands: "opsx-diag" };
 /** The connection for one capability. SSH: the session's key, the capability's own user, and the host key `reach` checked. */
 async function channel(e: Enrollment, cap: ServerCapability): Promise<string> {
   if (!viaSsh(e)) return ensureChannel(e, accountOf(e), regionOf(e), SERVER_DOCS[cap].channel);
@@ -237,6 +239,48 @@ async function verifyFiles(e: Enrollment): Promise<StepResult> {
   } catch (x) {
     return { state: "retry", detail: x instanceof FsError ? x.message : textOf(x) };
   }
+}
+
+/** Read-only starters, proposed by OpsX itself. None works before a SOC lead or admin approves it. */
+const STARTER_RULES: Array<[string, string, string]> = [
+  ["Uptime and load", "uptime", "How long the server runs, and its load."],
+  ["Disk space", "df -h", "Free space on every file system."],
+  ["Memory", "free -m", "Memory and swap in MB."],
+  ["Busiest processes", "ps -eo pid,user,pcpu,pmem,etime,comm --sort=-pcpu", "Programs by CPU use. Names only, never their command lines."],
+  ["A service's state", "systemctl status <unit> --no-pager", "One systemd service and its last log lines."],
+  ["Failed services", "systemctl --failed --no-pager", "Every systemd service that failed."],
+  ["A service's log", "journalctl -u <unit> -n <lines:1-500> --no-pager", "The last lines a service logged; secrets are hidden on the server."],
+  ["A log file", "tail -n <lines:1-500> <file:/var/log/>", "The last lines of a file under /var/log; secrets are hidden on the server."],
+];
+async function proposeRules(): Promise<number> {
+  let n = 0;
+  for (const [name, pattern, description] of STARTER_RULES)
+    // Proposed once ever: a rule someone disabled or removed isn't brought back for the next server.
+    if (await one(`INSERT INTO command_rules (name, pattern, description) SELECT $1, $2, $3 WHERE NOT EXISTS (SELECT 1 FROM command_rules WHERE os = 'linux' AND pattern = $2) ON CONFLICT DO NOTHING RETURNING id`, [name, pattern, description])) n++;
+  if (n) await audit({ system: "onboarding" }, "command_rule.proposed", null, { rules: n });
+  return n;
+}
+
+/** The command route: its connection, the binding for this one server, and a real `uname -s` through it. */
+async function verifyCommands(e: Enrollment): Promise<StepResult> {
+  const id = serverId(e);
+  const conn = await channel(e, "commands");
+  const checks = await execDoctor(conn);
+  await query("UPDATE connections SET status = $2, last_test_at = NOW(), last_test_result = $3, updated_at = NOW() WHERE id = $1", [conn, summarize(checks), JSON.stringify(checks)]);
+  const bad = checks.find((c) => c.state !== "ok");
+  if (bad) return { state: "retry", detail: `${bad.name}: ${bad.detail}`.slice(0, 350) };
+  // Switched off by an admin stays off; a way someone set up by hand stays as it is, next to this one.
+  const had = await one<{ enabled: boolean }>("SELECT enabled FROM execution_bindings WHERE server_id = $1 AND connection_id = $2 LIMIT 1", [id, conn]);
+  if (!had) await query("INSERT INTO execution_bindings (connection_id, server_id, note, created_by) VALUES ($1, $2, 'Add connection: diagnostic commands', $3)", [conn, id, e.created_by]);
+  else if (!had.enabled) return { state: "unavailable", detail: "An admin switched this server's command route off in Settings › Automation access. It stays off." };
+  const [v] = await serversWithAccess(id);
+  const route = v?.routes.find((r) => r.connectionId === conn);
+  if (!route?.checkable) return { state: "retry", detail: route?.why ?? "The command route isn't there yet." };
+  const r = await checkAccess(v!, route);
+  if (r.status !== "ok") return { state: "retry", detail: r.detail.slice(0, 350) };
+  await proposeRules();
+  const open = (await one<{ n: number }>("SELECT count(*)::int AS n FROM command_rules WHERE status = 'draft'"))!.n;
+  return { state: "done", detail: `Works, as the unprivileged user opsx-diag. ${open ? `${open} command rule${open > 1 ? "s wait" : " waits"} for a SOC lead's approval (Settings › Automation access › Allowed commands); none runs before that.` : "Only commands with an approved rule run."}` };
 }
 
 async function identify(e: Enrollment): Promise<StepResult> {
@@ -306,7 +350,7 @@ export async function knownServers(): Promise<KnownServer[]> {
   const out: KnownServer[] = [];
   for (const r of rows) {
     const keys = r.provider === "linux_ssh" ? await keysOf({ key_secret_id: r.key_secret_id } as Enrollment).catch(() => null) : null;
-    const flags = (r.capabilities.includes("splunk_control") ? 1 : 0) | (r.splunk === "ok" || r.splunk === "partial" ? 2 : 0) | (r.provider === "linux_ssh" ? 4 : 0) | (r.splunk ? 8 : 0);
+    const flags = (r.capabilities.includes("splunk_control") ? 1 : 0) | (r.splunk === "ok" || r.splunk === "partial" ? 2 : 0) | (r.provider === "linux_ssh" ? 4 : 0) | (r.splunk ? 8 : 0) | (r.capabilities.includes("commands") ? 16 : 0);
     out.push([r.instance, (r.keys ?? []).map((k) => k.slice(7, 23)), r.environment.slice(0, 1), flags, keys ? keyFp(sshPublicOf(keys.ssh)) : null]);
   }
   return out;
@@ -524,6 +568,10 @@ const CAPS: OnboardingAdapter["capabilities"] = [
 const CONTROL: OnboardingAdapter["capabilities"] = [
   { id: "splunk_control", label: "Splunk service control", what: "Status and logs. Start, stop and restart, each with its own approval.", sensitive: true, default: false },
 ];
+/** Allowed by the person who runs the script, separately from files and Splunk. */
+const COMMANDS: OnboardingAdapter["capabilities"] = [
+  { id: "commands", label: "Diagnostic commands", what: "Read-only commands from a fixed list on the server, as an unprivileged user. Each also needs an approved rule.", sensitive: true, default: false },
+];
 /** Switched on later, by an admin with their password (and a second person in production). */
 const CHANGE: OnboardingAdapter["capabilities"] = [
   { id: "splunk_config_apply", label: "Splunk configuration changes", what: "The apply step for approved configuration changes.", sensitive: true, default: false },
@@ -542,6 +590,7 @@ function steps(ssh: boolean) {
       { key: "verify:discover", stage: "identify", title: "Find what runs on it", run: identify },
       { key: "configure:owner", stage: "configure", title: "Confirm who it belongs to", run: askOwner },
       ...add(has("files"), ...inst("install:files", "Install the file reader", "OpsX-Install-Files", false), { key: "verify:files", stage: "verify", title: "Check the file reader", run: verifyFiles }),
+      ...add(has("commands"), ...inst("install:commands", "Install the diagnostic commands", "OpsX-Install-Diagnostic", false), { key: "verify:commands", stage: "verify", title: "Check the command route", run: verifyCommands }),
       ...add(has("splunk_config_read"), ...inst("install:splunk", "Install the Splunk tools", "OpsX-Install-Splunk", true),
         { key: "configure:splunk", stage: "configure", title: "Link Splunk with a read-only user", run: linkSplunk },
         { key: "verify:splunk", stage: "verify", title: "Check the Splunk connection", run: verifySplunk },
@@ -554,5 +603,5 @@ function steps(ssh: boolean) {
   };
 }
 
-export const linuxSsm: OnboardingAdapter = { id: "linux_ssm", label: "Linux server in AWS", kind: "server", available: true, what: "A server of a connected AWS account, reached through Systems Manager.", capabilities: [...CAPS, ...CONTROL, ...CHANGE], steps: steps(false) };
-export const linuxSsh: OnboardingAdapter = { id: "linux_ssh", label: "Linux server", kind: "server", available: true, what: "Any other Linux server, reached over a restricted SSH route.", capabilities: [...CAPS, ...CONTROL], steps: steps(true) };
+export const linuxSsm: OnboardingAdapter = { id: "linux_ssm", label: "Linux server in AWS", kind: "server", available: true, what: "A server of a connected AWS account, reached through Systems Manager.", capabilities: [...CAPS, ...COMMANDS, ...CONTROL, ...CHANGE], steps: steps(false) };
+export const linuxSsh: OnboardingAdapter = { id: "linux_ssh", label: "Linux server", kind: "server", available: true, what: "Any other Linux server, reached over a restricted SSH route.", capabilities: [...CAPS, ...COMMANDS, ...CONTROL], steps: steps(true) };

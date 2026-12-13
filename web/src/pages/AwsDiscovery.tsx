@@ -189,6 +189,7 @@ const covTag = (s: CovState | undefined) => {
 // --- Reads that didn't complete ------------------------------------------------------------------------------------------
 
 export interface Gap {
+  category?: string;
   account?: string;
   region: string;
   collector: string;

@@ -20,9 +20,9 @@ What could go wrong, which control answers it, and what is left. Boundaries are 
 | T4 | A stolen database | Secrets sealed, passwords and sessions hashed, backup keys not in it | Names, volumes and configuration are readable |
 | T5 | A stolen OpsX server | Read-only tokens, fixed programs, change roles limited to a catalog | It can read what OpsX can read, and the master key opens the stored credentials. Rotate every credential |
 | T6 | An insider changes something alone | Two-person rule, database trigger, override only outside production | Two people together |
-| T7 | An insider edits the history | Append-only trigger, hash chain, signed proofs | A database superuser could drop the trigger; the chain then shows the break |
+| T7 | An insider edits the history, or changes something past it | Append-only triggers, no `TRUNCATE`, hash chain, signed proofs; a configuration row changed in the database itself is recorded too | A database superuser could drop the trigger; the chain then shows the break |
 | T8 | A request reaches the wrong server | Target and channel pinned in the approval, server name typed for a stop or restart, state hash | — |
-| T9 | Command injection on a server | No shell: OpsX splits arguments, the program accepts fixed verbs | A fault in that program |
+| T9 | Command injection on a server | No shell: OpsX splits arguments, the program accepts fixed verbs. Diagnostic commands: a fixed read-only list on the server, as an unprivileged user, with secrets hidden | A fault in that program |
 | T10 | Reading secrets through the file or configuration reader | Protected names, masking on the server, unprivileged user | An unusual secret format that the masks don't know |
 | T11 | A fake Splunk or server | Pinned certificate and host key | The first trust is a person's comparison |
 | T12 | A workflow reaches internal services (SSRF) | Host fixed by the connection, address checked once, metadata address always refused | Private ranges where an admin allowed them |

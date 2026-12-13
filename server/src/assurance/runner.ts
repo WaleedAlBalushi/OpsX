@@ -1,3 +1,4 @@
+import { storeHours } from "./volume-hours";
 import { siemKinds } from "../siem/adapters";
 import { one, query } from "../db";
 import { Result } from "../connectors/http";
@@ -462,7 +463,10 @@ async function evaluateVolumeItem(
     );
   const key = `${conn.id}/${item.subject}/${Math.floor(now.getTime() / 3_600_000)}`;
   if (!hourlyCache.has(key)) {
-    hourlyCache.set(key, readHourly(conn.target, item.subject));
+    hourlyCache.set(key, readHourly(conn.target, item.subject).then(async (r) => {
+      if (r.ok) await storeHours(conn.id, item.subject, r.value, now).catch((e: Error) => console.error(`volume of ${item.subject}: ${e.message}`));
+      return r;
+    }));
     if (hourlyCache.size > 500)
       hourlyCache.delete(hourlyCache.keys().next().value!);
   }

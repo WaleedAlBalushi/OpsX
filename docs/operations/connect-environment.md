@@ -16,7 +16,7 @@ One button, one command (ADR-0021). Admins start; engineers and SOC leads can fo
 The command is short: it downloads OpsX's signed connection files from GitHub and checks them before anything runs. Start it
 within an hour of copying: it holds a one-time code for this connection, so don't share it. Copy it again for a new hour. It
 is safe to run again: it goes on where it was. **No internet there?** *Copy the offline command* carries the files itself,
-in **two pastes** (each within CloudShell's limit): part 1 saves half of the files, part 2 adds the rest and starts.
+in **two pastes** (each within CloudShell's limit): part 1 saves the larger part of the files, part 2 adds the rest and starts.
 
 ## What OpsX asks on its page
 
@@ -31,6 +31,8 @@ tick says whether engineers may *request* start, stop and restart of that Splunk
 | Environment | `lab`, `test`, `staging`; Enter = production (the strictest approvals) |
 | Read costs too? | About $0.01 per Cost Explorer request, at most 20 a day |
 | Read the Splunk service's status and logs, and start, stop or restart it? | Enter = yes. Each start, stop or restart still needs approval in OpsX |
+| Run read-only diagnostic commands? | Enter = yes. A fixed list on the server; each command also needs an approved rule in OpsX. [Guide](remote-commands.md) |
+| Manage EC2 here: start, stop, reboot, tags, snapshots? | Enter = no. A separate role; every action needs another person's approval. You can enable it later: *Cloud › Accounts › Enable management* |
 | Change Splunk's configuration files later? | Only a permission in AWS; see "Splunk changes" |
 | Where should OpsX keep application backups? | A bucket of this account, by number; Enter = none for now. Asked only while OpsX has no backup bucket. OpsX's roles and bucket policy go there, plus two lifecycle rules next to the bucket's own. A bucket policy OpsX didn't make is never replaced. See runbooks/recovery.md "Backup storage on S3" |
 | Continue? | Before this, nothing is changed |

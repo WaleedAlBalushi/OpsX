@@ -22,6 +22,8 @@ export interface PortfolioRow {
   overall: string | null;
   areas: Record<"telemetry" | "service" | "infrastructure", string | null>;
   checks: { total: number; healthy: number; unknown: number };
+  /** Why it isn't healthy: the checks in exactly that state. Null when healthy; absent from a server older than 3.2. */
+  why?: { total: number; checks: number; reasons: Array<{ area: "Telemetry" | "Service" | "Splunk"; what: string; condition: string; explanation: string; since: string | null; to: string; more: number }> } | null;
   licence: {
     // "customer": the customer allowance over all its data (ADR-0025); "index": an optional index allowance.
     scope: "customer" | "index";

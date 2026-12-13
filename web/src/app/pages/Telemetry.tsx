@@ -836,8 +836,17 @@ interface VqItem {
   explanation: string | null;
   expected_value: number | null;
   stale: boolean;
-  history: Array<{ at: string; condition: string; detail: Record<string, number | undefined> | null }>;
+  history: Array<{ at: string; condition: string; detail: Record<string, number | undefined> | null; why?: string | null; backfilled?: boolean }>;
+  /** Hours without a measurement, by reason. Absent from a server older than 3.2. */
+  gaps?: Array<{ why: string; hours: number }>;
 }
+/** "4 hours without a measurement: Splunk didn't answer in 1, reason not recorded for 3" */
+const gapText = (i: VqItem) => {
+  const n = i.gaps?.reduce((a, g) => a + g.hours, 0) ?? 0;
+  if (!n) return null;
+  const why = i.gaps!.map((g) => (g.why === "Not measured" ? `reason not recorded for ${g.hours}` : `${g.why} in ${g.hours}`)).join(", ");
+  return `${n} hour${n === 1 ? "" : "s"} without a measurement: ${why}.`;
+};
 const num = (v: unknown) => (typeof v === "number" ? v : null);
 type Parsing = { timestamp?: number; breaking?: number };
 const parsingOf = (d: unknown) => (d as { parsing?: Parsing } | null | undefined)?.parsing ?? null;
@@ -857,6 +866,8 @@ export function VolumeQualityPage() {
   // Unusual = a verdict of Degraded or Broken. Unknown (still learning, stale) is "not measured", not unusual:
   // the old page counted it as unusual, so its headline contradicted its own card.
   const unusual = volume.filter((i) => !i.stale && (i.condition === "degraded" || i.condition === "broken")).length;
+  // Nothing measured is not "within normal".
+  const judged = data?.items.filter((i) => !i.stale && i.condition && i.condition !== "unknown").length ?? 0;
   // many customers mean many charts. Past four, only what needs a look is drawn (unusual or not measured);
   // the rest is one click away. Charts sit two to a row on wide screens.
   const [every, setEvery] = useState(false);
@@ -865,8 +876,8 @@ export function VolumeQualityPage() {
   const hidden = volume.length + quality.length - trim(volume).length - trim(quality).length;
   return (
     <TelemetryFrame
-      title={data ? (unusual ? `${unusual} source${unusual > 1 ? "s" : ""} with unusual volume` : "Volume and quality within normal") : "Volume and quality"}
-      tone={data ? (unusual ? "warn" : "ok") : undefined}
+      title={!data || !data.items.length ? "Volume and quality" : unusual ? `${unusual} source${unusual > 1 ? "s" : ""} with unusual volume` : judged ? (judged < data.items.length ? `Within normal where measured: ${judged} of ${data.items.length} checks` : "Volume and quality within normal") : "Volume and quality: not measured now"}
+      tone={!data || !data.items.length ? undefined : unusual ? "warn" : judged === data.items.length ? "ok" : "unk"}
       sub={`Each source compared with its own normal for that hour, last ${span}. A drop is a reason to check, not proof of an outage.`}
     >
       <ErrorBlock error={error} what="volume and quality" />
@@ -882,7 +893,7 @@ export function VolumeQualityPage() {
             { label: "Volume checks", value: volume.length, note: `${unusual} unusual now`, tone: unusual ? "warn" : undefined },
             { label: "Worst indexing delay", value: worstDelay ? `${Math.round(worstDelay.p)} min` : "—", tone: worstDelay?.max != null && worstDelay.p > worstDelay.max ? "bad" : undefined, note: "95th percentile, latest hour" },
             { label: "Timestamp or parsing problems", value: parsingTotal ?? "—", tone: parsingTotal ? "warn" : undefined, note: "events, latest check" },
-            { label: "Not measured", value: data.items.filter((i) => !i.condition || i.stale).length, note: "checks without a fresh result" },
+            { label: "Not measured", value: data.items.length - judged, tone: judged < data.items.length ? "unk" : undefined, note: "checks without a fresh result" },
           ]}
         />
       )}
@@ -894,7 +905,7 @@ export function VolumeQualityPage() {
       )}
       <div className="grid gap-4 2xl:grid-cols-2">
       {trim(volume).map((i) => {
-        const pts = i.history.map((h) => ({ t: new Date(h.at).getTime(), count: num(h.detail?.count), normal: num(h.detail?.normal) }));
+        const pts = i.history.map((h) => ({ t: new Date(h.at).getTime(), count: num(h.detail?.count), normal: num(h.detail?.normal), why: h.why, filled: h.backfilled }));
         const normals = pts.map((p) => p.normal).filter((v): v is number => v !== null);
         const floor = (i.expected_value ?? 50) / 100;
         const low = pts.filter((p) => p.count !== null && p.normal && p.count < p.normal * floor).length;
@@ -905,7 +916,7 @@ export function VolumeQualityPage() {
           <Section
             key={i.id}
             title={`${i.subject} · events per hour`}
-            description={<><CustomerName id={i.customer_id} name={i.customer} section="telemetry?mode=volume" /> · hourly check · last {span}. A missing bar means no measurement that hour, never zero events.</>}
+            description={<><CustomerName id={i.customer_id} name={i.customer} section="telemetry?mode=volume" /> · hourly check · last {span}. A flat line is an hour with zero events, a dashed outline an hour nobody measured.</>}
             action={<StatusBadge condition={st} label={!st || st === "unknown" ? "Not measured" : st === "healthy" ? "Normal volume" : "Unusual volume"} />}
             className={st === "broken" ? "border-status-bad/40" : st === "degraded" ? "border-status-warn/40" : undefined}
           >
@@ -925,12 +936,13 @@ export function VolumeQualityPage() {
                 key: String(p.t),
                 value: p.count,
                 tone: p.count === null ? "unk" : p.normal && p.count < p.normal * floor ? "bad" : p.normal && p.count > p.normal * 2 ? "warn" : "info",
-                tip: `${clock(new Date(p.t).toISOString())}: ${p.count === null ? "not measured" : `${p.count.toLocaleString("en-US")} events`}${p.normal ? `, normal about ${Math.round(p.normal).toLocaleString("en-US")}` : ", no normal learned yet"}`,
+                tip: `${clock(new Date(p.t).toISOString())}: ${p.count === null ? `not measured${p.why && p.why !== "Not measured" ? `, ${p.why}` : ""}` : `${p.count.toLocaleString("en-US")} events${p.filled ? " (read later, after a gap)" : ""}`}${p.normal ? `, normal about ${Math.round(p.normal).toLocaleString("en-US")}` : ", no normal learned yet"}`,
               }))}
               band={normals.length ? { low: Math.min(...normals), high: Math.max(...normals), label: "normal for these hours" } : undefined}
               axis={pts.length ? [clock(new Date(pts[0]!.t).toISOString()), clock(new Date(pts[pts.length - 1]!.t).toISOString())] : undefined}
             />
             <div className="mt-2">
+              {gapText(i) && <p className="mb-1.5 text-xs text-muted-foreground">{gapText(i)} OpsX fills in up to 8 days back once Splunk answers again.</p>}
               <Legend
                 items={[
                   { tone: "info", name: "Measured, normal" },
@@ -967,6 +979,7 @@ export function VolumeQualityPage() {
                   ]}
                   limits={i.expected_value ? [{ value: i.expected_value, label: `allowed ${i.expected_value} min`, tone: "bad" }] : []}
                 />
+                {gapText(i) && <p className="text-xs text-muted-foreground">{gapText(i)} Delay is measured as events arrive and can't be filled in later.</p>}
                 <p className="text-xs text-muted-foreground"><Explain>{"Minutes between an event's own time and when Splunk indexed it. Late events can be missed by searches that run on event time."}</Explain></p>
               </div>
               <dl className="grid grid-cols-2 gap-2 lg:grid-cols-1">

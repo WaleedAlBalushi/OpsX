@@ -1,4 +1,3 @@
-import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash } from "node:crypto";
 import {
   HttpException,
@@ -10,6 +9,9 @@ import {
 import type { Response } from "express";
 import { catchError, from, mergeMap, Observable, throwError } from "rxjs";
 import type { AuthedRequest } from "./auth/guard";
+import { audit, clientIp } from "./audit";
+import { one } from "./db";
+import { context, runAs } from "./request-context";
 
 // One recorder for every change made through OpsX: "perform the work,
 // automatically track it and share it with management when needed". It wraps every writing request (POST, PUT, PATCH,
@@ -22,16 +24,6 @@ import type { AuthedRequest } from "./auth/guard";
 // The id of the entry goes back in the X-OpsX-Change header, so the page can offer "Send to manager" for exactly that
 // change. The worker copies audit entries into the hash-chained activity log (activity/ingest.ts), which is what Change
 // History shows. Reads sent as POST (previews, checks, tests, searches) are not changes and are skipped.
-
-interface Store {
-  audited: string[];
-}
-const changeContext = new AsyncLocalStorage<Store>();
-
-/** Called by audit(): the entry belongs to the request being served, if any. */
-export function noteAudit(id: string): void {
-  changeContext.getStore()?.audited.push(id);
-}
 
 const MUTATING = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 // Not changes: sign-in and generated reports (both audited by their handlers), reads and dry runs that happen to be POSTs, and a map's saved layout.
@@ -54,7 +46,7 @@ const SECRET_VALUE = /-----BEGIN [A-Z ]*PRIVATE KEY-----|AKIA[0-9A-Z]{16}|ASIA[0
 
 export function redact(v: unknown, depth = 0, key = ""): unknown {
   if (v === null || v === undefined) return v;
-  if (key && SECRET_KEY.test(key)) return "[hidden]";
+  if (key && typeof v !== "boolean" && SECRET_KEY.test(key)) return "[hidden]";
   if (typeof v === "string") {
     if (SECRET_VALUE.test(v)) return "[hidden]";
     if (key && CONTENT_KEY.test(key) && v.length > 80)
@@ -100,8 +92,12 @@ export class ChangeRecorder implements NestInterceptor {
   intercept(ctx: ExecutionContext, next: CallHandler): Observable<unknown> {
     const req = ctx.switchToHttp().getRequest<AuthedRequest>();
     const res = ctx.switchToHttp().getResponse<Response>();
-    if (!req.auth?.user || !isChangeRequest(req.method, req.originalUrl ?? req.url)) return next.handle();
-    const store: Store = { audited: [] };
+    if (!req.auth?.user || !MUTATING.has(req.method)) return next.handle();
+    const who = { id: req.auth.user.id, username: req.auth.user.username, role: req.auth.user.role };
+    // Browsers send Sec-Fetch-Site; opsxctl and scripts don't.
+    const origin = req.headers["sec-fetch-site"] ? "web" : "api";
+    // Not a change by itself (a test, a preview): no entry, but whatever it does write still names its author.
+    if (!isChangeRequest(req.method, req.originalUrl ?? req.url)) return new Observable((sub) => runAs(origin, who, () => next.handle().subscribe(sub)));
     const started = Date.now();
     const route = (req.route as { path?: string } | undefined)?.path ?? req.path;
     const base = () => {
@@ -122,12 +118,12 @@ export class ChangeRecorder implements NestInterceptor {
       };
     };
     const setHeader = () => {
-      const id = store.audited.at(-1);
+      const id = context()?.audited.at(-1);
       if (id && !res.headersSent) res.setHeader("X-OpsX-Change", id);
     };
     const onOk = async () => {
       try {
-        if (!store.audited.length) {
+        if (!context()?.audited.length) {
           const b = base();
           await recordAudit(req, actionOf(req.method, route), b.target, { ...b.detail, status: res.statusCode, ok: true });
         }
@@ -139,7 +135,7 @@ export class ChangeRecorder implements NestInterceptor {
     };
     const onFail = async (err: unknown) => {
       try {
-        if (!store.audited.length) {
+        if (!context()?.audited.length) {
           const b = base();
           const status = err instanceof HttpException ? err.getStatus() : 500;
           const message = err instanceof HttpException ? httpMessage(err) : "The request failed inside OpsX.";
@@ -152,7 +148,7 @@ export class ChangeRecorder implements NestInterceptor {
     };
     // The handler runs inside the store, so audit() calls it makes (however deep, however async) are seen here.
     return new Observable((sub) =>
-      changeContext.run(store, () =>
+      runAs(origin, who, () =>
         next
           .handle()
           .pipe(
@@ -175,15 +171,12 @@ function httpMessage(e: HttpException): string {
   return Array.isArray(m) ? m.join("; ") : typeof m === "string" ? m : e.message;
 }
 
-// Late import: audit.ts imports noteAudit from here.
 async function recordAudit(
   req: AuthedRequest,
   action: string,
   target: { type: string; id?: string } | null,
   detail: Record<string, unknown>,
 ): Promise<void> {
-  const { audit, clientIp } = await import("./audit");
-  const { one } = await import("./db");
   if (typeof detail.customer_id === "string") {
     const c = await one<{ name: string }>("SELECT name FROM customers WHERE id = $1", [detail.customer_id]);
     if (c) detail.customer = c.name;

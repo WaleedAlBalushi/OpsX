@@ -135,7 +135,7 @@ export function unavailable(
 ): string | null {
   if (c.self && SELF_REFUSED.includes(a.id)) return SELF_REASON;
   if (c.paused) return "All operations are paused by an admin.";
-  if (c.connection === "missing") return "OpsX can only read this account. An admin adds a change role in Cloud › Accounts › Change role and policies.";
+  if (c.connection === "missing") return "OpsX can only read this account. An admin enables management for it in Cloud › Accounts.";
   if (c.connection === "disabled") return "The change connection for this account is switched off.";
   if (c.policy.decision === "deny") return c.policy.reason;
   if (a.states && c.state && !a.states.includes(c.state)) return `It is ${c.state}; this needs it ${a.states.join(" or ")}.`;

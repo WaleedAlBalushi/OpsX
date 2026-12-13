@@ -3,6 +3,7 @@ import { gzipSync } from "node:zlib";
 import { billingPolicy } from "../aws/billing";
 import { policyDocument } from "../aws/policy";
 import { config } from "../config";
+import { tierPolicy, type Tier } from "../operations/catalog";
 import { proofPublicKey } from "../security/proof-signing";
 import { CONNECT_CONTENT, CONNECT_PAYLOAD } from "./connect-bundle";
 import { CONNECT_RELEASE } from "./connect-release";
@@ -18,11 +19,11 @@ export const instanceTag = (): string => proofPublicKey().keyId.slice(0, 8);
 export const externalId = (): string => createHmac("sha256", Buffer.from(config.masterKey(), "base64")).update("opsx-aws-external-id").digest("hex").slice(0, 40);
 
 export const ENROLL_TAG = { key: "opsx-enroll", value: "allowed" };
-export const roleNames = (tag = instanceTag()) => ({ read: `OpsX-Read-${tag}`, servers: `OpsX-Servers-${tag}`, cost: `OpsX-Cost-${tag}` });
+export const roleNames = (tag = instanceTag()) => ({ read: `OpsX-Read-${tag}`, servers: `OpsX-Servers-${tag}`, cost: `OpsX-Cost-${tag}`, routine: `OpsX-Operator-Routine-${tag}`, modify: `OpsX-Operator-Modify-${tag}` });
 /** Where the script writes its progress: names and states, never a secret. */
 export const reportName = (tag = instanceTag()) => `/opsx/connect/${tag}`;
 
-export type ServerCapability = "files" | "discover" | "splunk_config_read" | "splunk_control" | "splunk_config_apply";
+export type ServerCapability = "files" | "discover" | "splunk_config_read" | "splunk_control" | "splunk_config_apply" | "commands";
 /** Per capability: the document OpsX talks to, and the one that installs what it needs. */
 export const SERVER_DOCS: Record<ServerCapability, { channel: string; installer: string }> = {
   files: { channel: "OpsX-FileRead", installer: "OpsX-Install-Files" },
@@ -30,6 +31,7 @@ export const SERVER_DOCS: Record<ServerCapability, { channel: string; installer:
   splunk_config_read: { channel: "OpsX-SplunkConfig", installer: "OpsX-Install-Splunk" },
   splunk_control: { channel: "OpsX-SplunkControl", installer: "OpsX-Install-Splunk" },
   splunk_config_apply: { channel: "OpsX-SplunkConfigApply", installer: "OpsX-Install-SplunkChange" },
+  commands: { channel: "OpsX-Commands", installer: "OpsX-Install-Diagnostic" },
 };
 /**
  * Read-only server capabilities; service control (status and logs, and start, stop and restart as approved operations),
@@ -37,7 +39,7 @@ export const SERVER_DOCS: Record<ServerCapability, { channel: string; installer:
  */
 export const READ_CAPS: ServerCapability[] = ["discover", "files", "splunk_config_read"];
 export const CHANGE_CAPS: ServerCapability[] = ["splunk_config_apply"];
-export const serverCaps = (control: boolean): ServerCapability[] => [...READ_CAPS, ...(control ? (["splunk_control"] as const) : [])];
+export const serverCaps = (control: boolean, commands: boolean): ServerCapability[] => [...READ_CAPS, ...(control ? (["splunk_control"] as const) : []), ...(commands ? (["commands"] as const) : [])];
 
 export function parseInstall(stdout: string): { have: string | null; want: string; link: string | null } | null {
   const m = /^OPSXINSTALL1 \S+ have=(\S+) want=(\S+)$/m.exec(stdout);
@@ -62,8 +64,8 @@ export function iamTemplate(tag = instanceTag(), ext = externalId()): Record<str
   return {
     AWSTemplateFormatVersion: "2010-09-09",
     Description: `OpsX connection ${tag}: roles OpsX may assume. Delete this stack to disconnect.`,
-    Parameters: { Principal: { Type: "String", Description: "The IAM role OpsX runs as" }, Cost: { Type: "String", Default: "no", AllowedValues: ["yes", "no"] }, Control: { Type: "String", Default: "no", AllowedValues: ["yes", "no"] }, Change: { Type: "String", Default: "no", AllowedValues: ["yes", "no"] } },
-    Conditions: { Control: { "Fn::Equals": [{ Ref: "Control" }, "yes"] }, Cost: { "Fn::Equals": [{ Ref: "Cost" }, "yes"] }, Change: { "Fn::Equals": [{ Ref: "Change" }, "yes"] } },
+    Parameters: { Principal: { Type: "String", Description: "The IAM role OpsX runs as" }, Cost: { Type: "String", Default: "no", AllowedValues: ["yes", "no"] }, Control: { Type: "String", Default: "no", AllowedValues: ["yes", "no"] }, Change: { Type: "String", Default: "no", AllowedValues: ["yes", "no"] }, Commands: { Type: "String", Default: "no", AllowedValues: ["yes", "no"] } },
+    Conditions: { Control: { "Fn::Equals": [{ Ref: "Control" }, "yes"] }, Cost: { "Fn::Equals": [{ Ref: "Cost" }, "yes"] }, Change: { "Fn::Equals": [{ Ref: "Change" }, "yes"] }, Commands: { "Fn::Equals": [{ Ref: "Commands" }, "yes"] } },
     Resources: {
       ReadRole: role(n.read, "OpsX: read-only (inventory, security)", [{ PolicyName: "OpsXReadOnly", PolicyDocument: policyDocument([], null) }]),
       CostRole: { ...role(n.cost, "OpsX: read-only (cost)", [{ PolicyName: "OpsXBillingReadOnly", PolicyDocument: billingPolicy() }]), Condition: "Cost" },
@@ -76,9 +78,67 @@ export function iamTemplate(tag = instanceTag(), ext = externalId()): Record<str
         ]),
         { "Fn::If": ["Control", policy("OpsXSplunkControl", [{ Sid: "OnlyOpsXControlDocument", Effect: "Allow", Action: ["ssm:SendCommand", "ssm:GetDocument"], Resource: docs(["splunk_control"]).slice(0, 1) }]), { Ref: "AWS::NoValue" }] },
         { "Fn::If": ["Change", policy("OpsXSplunkChange", [{ Sid: "OnlyOpsXChangeDocuments", Effect: "Allow", Action: ["ssm:SendCommand", "ssm:GetDocument"], Resource: docs(CHANGE_CAPS) }]), { Ref: "AWS::NoValue" }] },
+        { "Fn::If": ["Commands", policy("OpsXDiagnosticCommands", [{ Sid: "OnlyOpsXCommandDocuments", Effect: "Allow", Action: ["ssm:SendCommand", "ssm:GetDocument"], Resource: docs(["commands"]) }]), { Ref: "AWS::NoValue" }] },
       ]),
     },
   };
+}
+
+/** The tiers OpsX sets up by itself. Building new infrastructure needs a deploy role too and stays a set-up by hand. */
+export const MANAGED_TIERS = ["routine", "modify"] as const satisfies readonly Tier[];
+export type ManagedTier = (typeof MANAGED_TIERS)[number];
+export const manageStack = (tag = instanceTag()): string => `OpsX-Manage-${tag}`;
+/**
+ * The roles OpsX changes AWS with, apart from every reading role: one per tier, only in the given Regions, only for OpsX's
+ * own role with its external id. The same template for every account; the connection script and Cloud › Accounts use it.
+ */
+export function manageTemplate(tag = instanceTag(), ext = externalId()): Record<string, unknown> {
+  const n = roleNames(tag);
+  const role = (tier: ManagedTier, description: string, condition?: string) => {
+    const p = tierPolicy(tier, [], "*");
+    // The account's own Regions, given when the stack is made (a list, which the generated policy leaves open).
+    const statements = p.Statement.map((s) => ("Condition" in s && s.Condition && "StringEquals" in s.Condition && "aws:RequestedRegion" in s.Condition.StringEquals
+      ? { ...s, Condition: { StringEquals: { ...s.Condition.StringEquals, "aws:RequestedRegion": { Ref: "Regions" } } } } : s));
+    return {
+      Type: "AWS::IAM::Role", ...(condition ? { Condition: condition } : {}),
+      Properties: {
+        RoleName: n[tier], Description: description, Tags: [{ Key: "opsx:instance", Value: tag }],
+        AssumeRolePolicyDocument: { Version: "2012-10-17", Statement: [{ Effect: "Allow", Principal: { AWS: { Ref: "Principal" } }, Action: "sts:AssumeRole", Condition: { StringEquals: { "sts:ExternalId": ext } } }] },
+        Policies: [{ PolicyName: `OpsX${tier === "routine" ? "Routine" : "Modify"}`, PolicyDocument: { Version: p.Version, Statement: statements } }],
+      },
+    };
+  };
+  return {
+    AWSTemplateFormatVersion: "2010-09-09",
+    Description: `OpsX connection ${tag}: roles for approved changes. Delete this stack to take them away; reading goes on.`,
+    Parameters: { Principal: { Type: "String", Description: "The IAM role OpsX runs as" }, Regions: { Type: "CommaDelimitedList", Description: "The only Regions OpsX may change something in" }, Modify: { Type: "String", Default: "no", AllowedValues: ["yes", "no"] } },
+    Conditions: { Modify: { "Fn::Equals": [{ Ref: "Modify" }, "yes"] } },
+    Resources: { RoutineRole: role("routine", "OpsX: start, stop and reboot instances, tags, snapshots (each approved in OpsX)"), ModifyRole: role("modify", "OpsX: changes to existing resources (each approved in OpsX)", "Modify") },
+  };
+}
+
+/**
+ * The one command that gives OpsX its management roles in an account it reads already (AWS CloudShell, an administrator's
+ * own sign-in). It shows what it makes and asks; nothing that exists is replaced, and an earlier stack is updated in place.
+ */
+export function manageCommand(c: { account: string; principal: string; regions: string[]; modify: boolean }): string {
+  if (!/^\d{12}$/.test(c.account) || !/^arn:aws[\w-]*:iam::\d{12}:role\/[\w+=,.@/-]+$/.test(c.principal) || !c.regions.length || !c.regions.every((r) => REGION.test(r))) throw new Error("Bad command data.");
+  const tag = instanceTag(), stack = manageStack(tag);
+  const own = c.principal.split(":")[4] === c.account;
+  const assume = JSON.stringify({ Version: "2012-10-17", Statement: [{ Effect: "Allow", Action: "sts:AssumeRole", Resource: `arn:aws:iam::${c.account}:role/OpsX-*-${tag}` }] });
+  const role = c.principal.split("/").pop()!;
+  // base64 of the template: nothing in it for the terminal to change. In a subshell, so a refusal doesn't close CloudShell.
+  return [
+    "(set -e",
+    `[ "$(aws sts get-caller-identity --query Account --output text)" = ${c.account} ] || { echo "OpsX: this is another AWS account. Open CloudShell in ${c.account}."; exit 1; }`,
+    `echo "OpsX will create ${c.modify ? "two roles" : "one role"} for approved changes (stack ${stack}), only in ${c.regions.join(", ")}, only usable by ${role}."`,
+    `read -r -p "Continue? [y/N] " a </dev/tty; [ "$a" = y ] || [ "$a" = Y ] || { echo "Nothing was changed."; exit 0; }`,
+    `T=$(mktemp); echo ${gzipSync(JSON.stringify(manageTemplate()), { level: 9 }).toString("base64")} | base64 -d | gunzip > "$T"`,
+    `R=${c.regions[0]}; for r in ${c.regions.join(" ")}; do aws cloudformation describe-stacks --region "$r" --stack-name ${stack} >/dev/null 2>&1 && R=$r; done`,
+    `aws cloudformation deploy --region "$R" --stack-name ${stack} --template-file "$T" --capabilities CAPABILITY_NAMED_IAM --no-fail-on-empty-changeset --tags opsx:instance=${tag} --parameter-overrides Principal=${c.principal} Regions=${c.regions.join(",")} Modify=${c.modify ? "yes" : "no"}`,
+    ...(own ? [`aws iam put-role-policy --role-name ${role} --policy-name OpsXAssume-${tag} --policy-document '${assume}'`] : []),
+    `rm -f "$T"; echo "Done. OpsX checks it by itself now.")`,
+  ].join("; ");
 }
 
 /** AWS CloudShell takes at most 65,412 characters as one command (AWS's quotas page). */
@@ -112,7 +172,7 @@ export interface CommandInput {
 /**
  * One connected server, as compact as possible (the command has a size limit): its EC2 instance, the first 16 characters of
  * its SSH host key fingerprints, its environment's first letter, flags (1 service control, 2 Splunk connection works,
- * 4 reached over SSH, 8 a Splunk connection exists) and the first 16 characters of the SSH key fingerprint OpsX signs in
+ * 4 reached over SSH, 8 a Splunk connection exists, 16 diagnostic commands) and the first 16 characters of the SSH key fingerprint OpsX signs in
  * with. No name, address or secret.
  */
 export type KnownServer = [string | null, string[], string, number, string | null];
@@ -144,11 +204,11 @@ function paramsOf(c: CommandInput, iat: number) {
 
 /**
  * The whole bundle inside the commands, for places without internet. Too large for one paste, so two lines, each within
- * CloudShell's limit: the first saves half of the (public) bundle, the second adds the rest, which xz checks as a whole,
+ * CloudShell's limit: the first saves the larger part of the (public) bundle, the second adds the rest, which xz checks as a whole,
  * and starts the script. Only the second carries the enrollment code. Pasted out of order or cut, nothing starts.
  */
 export function offlineParts(c: CommandInput, iat: number): [string, string] {
-  const half = Math.ceil(CONNECT_PAYLOAD.length / 2);
+  const half = Math.ceil(CONNECT_PAYLOAD.length * 0.54); // the second line also carries what the script needs to know
   const first = `mkdir -p ~/opsx-connect && printf %s '${CONNECT_PAYLOAD.slice(0, half)}' > ~/opsx-connect/.bundle-part1 && echo "OpsX: part 1 of 2 saved. Now paste part 2."`;
   const second =
     "python3 -c 'import base64,gzip,lzma,os,sys;os.umask(63);d=os.path.expanduser(\"~/opsx-connect\");os.makedirs(d+\"/agents\",448,True);" +
@@ -206,6 +266,8 @@ export interface Report {
   cost: boolean;
   control: boolean;
   change: boolean;
+  commands: boolean;
+  manage: boolean;
   environment: "production" | "staging" | "test" | "lab";
   servers: ReportServer[];
   message: string;
@@ -234,7 +296,7 @@ export function readReport(text: string): Report | null {
     return state && /^i-[0-9a-f]{8,17}$/.test(str(s.i, 30)) && REGION.test(str(s.r, 30)) ? [{ id: str(s.i, 30), region: str(s.r, 30), name: str(s.n, 40), ip: IP.test(str(s.ip, 20)) ? str(s.ip, 20) : null, state, detail: str(s.d, 120) }] : [];
   });
   return {
-    session: str(v.s, 40), stage, account: str(v.account, 20), regions, cost: v.cost === true, control: v.control === true, change: v.change === true,
+    session: str(v.s, 40), stage, account: str(v.account, 20), regions, cost: v.cost === true, control: v.control === true, change: v.change === true, commands: v.commands === true, manage: v.manage === true,
     environment: (["production", "staging", "test", "lab"] as const).find((x) => x === v.env) ?? "production", servers, message: str(v.msg, 300),
     storage: storageOf(v.storage),
   };

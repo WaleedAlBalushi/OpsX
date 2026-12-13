@@ -8,19 +8,19 @@ Every source file of the server package, with its purpose, exports, database tab
 
 | Folder | What it holds | Files |
 |---|---|---|
-| [`(root)`](#root) | Process entry points and the pieces every process shares: configuration, database, audit, validation, notifications. | 13 |
+| [`(root)`](#root) | Process entry points and the pieces every process shares: configuration, database, audit, validation, notifications. | 14 |
 | [`account`](#account) | Personal mailboxes connected with OAuth, used to send change emails as the engineer. | 2 |
 | [`activity`](#activity) | The hash-chained activity log and Change history (summary, sharing, evidence preview). | 4 |
 | [`admin`](#admin) | Users, roles and the audit log. | 1 |
-| [`assurance`](#assurance) | The core: baselines, checks, problems, situations, playbooks, telemetry views, reports, change requests. | 47 |
+| [`assurance`](#assurance) | The core: baselines, checks, problems, situations, playbooks, telemetry views, reports, change requests. | 48 |
 | [`auth`](#auth) | Sign-in, sessions, the global guard, roles and customer scope. | 5 |
 | [`aws`](#aws) | AWS discovery, security, cost, topology and investigations (read-only). | 28 |
 | [`aws/collectors`](#awscollectors) | One read-only collector per AWS service family. | 9 |
 | [`cloud`](#cloud) | The provider and account selector. | 1 |
-| [`connectors`](#connectors) | HTTP and the Splunk client: every search OpsX runs by itself. | 5 |
-| [`execution`](#execution) | Servers, remote channels (SSH, SSM), allowed commands, HTTP integrations. | 13 |
+| [`connectors`](#connectors) | HTTP and the Splunk client: every search OpsX runs by itself. | 6 |
+| [`execution`](#execution) | Servers, remote channels (SSH, SSM), allowed commands, HTTP integrations. | 14 |
 | [`onboarding`](#onboarding) | Add connection: one command that connects an AWS account or a server. | 18 |
-| [`operations`](#operations) | The operations engine: the only code that changes infrastructure. | 18 |
+| [`operations`](#operations) | The operations engine: the only code that changes infrastructure. | 19 |
 | [`recovery`](#recovery) | Recovery & Portability: discovery, backups to S3 with Restic, schedules, verification, upkeep. | 28 |
 | [`search-studio`](#search-studio) | Search Studio: SPL library, parameters, macros, runs on many Splunks. | 5 |
 | [`security`](#security) | Secret encryption, password hashing and proof signatures. | 3 |
@@ -39,25 +39,22 @@ Process entry points and the pieces every process shares: configuration, databas
 
 Writes the audit log: who did what to which target. Every write action calls it, or the change recorder does.
 
-*42 lines · tables: `audit_log` · no unit test of its own*
+*50 lines · tables: `audit_log` · no unit test of its own*
 
 - `clientIp(req)`
 - `audit(actor, action, target, detail, ip)`: Never put secrets in `detail`. Returns the entry's id; inside a request, the change recorder learns it too (change-recorder.ts), so the request isn't recorded twice and the page can share exactly this entry.
 
 ### [aws-collector.ts](../../server/src/aws-collector.ts)
 
-AWS collector: its own process and container (docs/integrations/aws.md), so AWS discovery never shares the assurance worker's time or limits. Strictly read-only towards AWS. If it stops, Splunk monitoring is unchanged and AWS pages say the collector isn't running.
-
-*72 lines · tables: `aws_collector_state` · no unit test of its own*
+*75 lines · tables: `aws_collector_state` · no unit test of its own*
 
 
 ### [change-recorder.ts](../../server/src/change-recorder.ts)
 
 One recorder for every change made through OpsX: "perform the work, automatically track it and share it with management when needed". It wraps every writing request (POST, PUT, PATCH, DELETE) of a signed-in user: - a handler that already writes its own audit entry (most do, with the right words and before/after values) is left alone; the recorder only remembers that entry's id; - a handler that changed something without an audit entry gets a generic one (who, what, where, the request with secrets removed, the result); - a request that fails gets a failure entry, unless its handler recorded the failure itself.
 
-*193 lines · tables: `customers` · tests: [change-recorder.test.ts](../../server/src/change-recorder.test.ts)*
+*186 lines · tables: `customers` · tests: [change-recorder.test.ts](../../server/src/change-recorder.test.ts)*
 
-- `noteAudit(id)`: Called by audit(): the entry belongs to the request being served, if any.
 - `isChangeRequest(method, path)`
 - `redact(v, depth, key)`
 - `actionOf(method, route)`: "/api/recovery/schedules/:id/state" → "recovery.schedules.state"; the verb says what happened to it.
@@ -75,7 +72,7 @@ Settings from the environment. A missing required value is an error that names i
 
 The one connection pool to PostgreSQL, with helpers for a query, one row and a transaction.
 
-*43 lines · no unit test of its own*
+*47 lines · no unit test of its own*
 
 - `pool`
 - `query(sql, params)`
@@ -93,7 +90,7 @@ The API process: registers the controllers, the global guard, the change recorde
 
 Applies migrations/*.sql in name order, each in its own transaction. Applied files are never re-run.
 
-*47 lines · no unit test of its own*
+*48 lines · no unit test of its own*
 
 
 ### [notify.ts](../../server/src/notify.ts)
@@ -109,9 +106,7 @@ Notifications go by email only (no chat channel). The organization's email sende
 
 ### [operator.ts](../../server/src/operator.ts)
 
-Operator: the only process that changes infrastructure (ADR-0010 rules 1 and 6; Splunk services: ADR-0011). Its own container: the worker, the aws-collector and the monitoring checks never import it, so a stuck or slow operation can only block this queue. Each operation: claim → precheck (unchanged since preview) → execute with the change role → read back → audit.
-
-*478 lines · tables: `aws_refresh_requests`, `aws_resources`, `operation_approvals`, `operations`, `restore_tests`, `users` · no unit test of its own*
+*482 lines · tables: `aws_refresh_requests`, `aws_resources`, `operation_approvals`, `operations`, `restore_tests`, `users` · no unit test of its own*
 
 
 ### [platform.controller.ts](../../server/src/platform.controller.ts)
@@ -121,6 +116,21 @@ OpsX's own health: processes, queues, database, jobs, and the public health chec
 *131 lines · tables: `assurance_results`, `baseline_items`, `change_requests`, `connections`, `customers`, `discovery_runs`, `issues`, `users`, `worker_cycles`, `worker_heartbeat` · no unit test of its own*
 
 - `PlatformController` (class)
+
+### [request-context.ts](../../server/src/request-context.ts)
+
+Who is acting right now, for every database write. The change recorder opens a context per request, the worker one per job and the operator one per operation; db.ts hands it to PostgreSQL, where a trigger writes every change of a configuration row with it (migrations/202612311600_accountability.sql). So no write depends on its code remembering to record it, and a change made without OpsX shows up as exactly that: a change nobody in OpsX made.
+
+*51 lines · tables: `users` · tests: [ingest.test.ts](../../server/src/activity/ingest.test.ts)*
+
+- `setProcessOrigin(origin)`: What this process is, for writes outside any request or job.
+- `context()`
+- `runAs(origin, actor, work, request)`
+- `runFor(origin, userId, id, work)`: The same for work a person started and a process carries out: an operation, a connection being set up, a workflow run.
+- `dbContext()`: What PostgreSQL's trigger reads (setting opsx.ctx).
+- `RECORDED_TABLES`: The configuration tables whose every change is recorded. The same list as the triggers; activity/ingest.test.ts compares them.
+- `writesRecorded(sql)`
+- Types: `ActionContext`
 
 ### [validate.ts](../../server/src/validate.ts)
 
@@ -142,14 +152,12 @@ Reads and checks request fields. A bad value becomes a 400 that names the field.
 
 The worker process: one loop that runs the checks, then every background job in a fixed order.
 
-*215 lines · tables: `assurance_results`, `connections`, `sessions`, `worker_cycles`, `worker_heartbeat` · no unit test of its own*
+*236 lines · tables: `assurance_results`, `connections`, `sessions`, `volume_hours`, `worker_cycles`, `worker_heartbeat` · no unit test of its own*
 
 
 ### [workflow-runner.ts](../../server/src/workflow-runner.ts)
 
-Workflow runner: its own process and container, separate from the assurance worker (ADR-0009). It only touches the workflow tables and the read-only connectors; if it stops, monitoring carries on unchanged.
-
-*94 lines · tables: `workflow_runs` · no unit test of its own*
+*98 lines · tables: `workflow_runs` · no unit test of its own*
 
 
 
@@ -196,11 +204,11 @@ The hash-chained activity log and Change history (summary, sharing, evidence pre
 
 Unified Activity Log API. Read-only. Sign-in and user-management activity and source IPs are shown to SOC leads and admins only (same rule as Settings › Audit log and CloudTrail IPs).
 
-*421 lines · tables: `activity_cursor`, `activity_events`, `audit_log`, `aws_accounts`, `aws_coverage`, `aws_resources`, `aws_trail_cursor`, `change_requests`, `change_targets`, `connections` · tests: [ingest.test.ts](../../server/src/activity/ingest.test.ts)*
+*451 lines · tables: `activity_cursor`, `activity_events`, `audit_log`, `aws_accounts`, `aws_coverage`, `aws_resources`, `aws_trail_cursor`, `change_requests`, `change_targets`, `connections` · tests: [ingest.test.ts](../../server/src/activity/ingest.test.ts)*
 
 - `RETENTION_DAYS`
 - `ROUTINE_ACTIONS`: Routine AWS calls: agents and services checking in, not someone changing something. On the lab, 98 of the last 100 AWS events were ssm:UpdateInstanceInformation. With ?routine=hide they are left out of the list and counted by GET /activity/routine.
-- `filters(q, lead)`
+- `filters(q, lead, only)`
 - `csvCell(v)`: Quotes every cell; a leading = + - @ is neutralized so a spreadsheet never runs it as a formula.
 - `ActivityController` (class)
 
@@ -217,13 +225,16 @@ Change History and "Send to manager". The list itself is the activity log filter
 
 Unified Activity Log (ADR-0010). The worker copies every source that already records activity into one normalized, append-only, hash-chained table. Nothing is guessed: a missing actor stays NULL, a confirmed configuration change is never presented as an API call (and the other way round).
 
-*630 lines · tables: `activity_cursor`, `activity_events`, `audit_log`, `aws_account_owners`, `aws_accounts`, `aws_cloudtrail_events`, `aws_customer_tag_rules`, `aws_resource_changes`, `aws_resources`, `change_events`, `change_requests`, `customers`, `users`, `workflow_runs`, `workflows` · tests: [ingest.test.ts](../../server/src/activity/ingest.test.ts), [operations.test.ts](../../server/src/operations/operations.test.ts)*
+*769 lines · tables: `activity_cursor`, `activity_events`, `audit_log`, `aws_account_owners`, `aws_accounts`, `aws_cloudtrail_events`, `aws_customer_tag_rules`, `aws_resource_changes`, `aws_resources`, `change_events`, `change_requests`, `connections`, `customers`, `operations`, `record_changes`, `servers`, `splunk_changes`, `users`, `workflow_runs`, `workflows` · tests: [ingest.test.ts](../../server/src/activity/ingest.test.ts), [operations.test.ts](../../server/src/operations/operations.test.ts)*
 
 - `canonical(v)`: Stable JSON: object keys sorted, so a value read back from JSONB hashes the same as the one written.
 - `hashOf(prev, e)`
 - `verifyChain(rows, head)`: Walks rows in id order. The first remaining row's prev_hash is the anchor (older rows may have been removed by retention); after that every row must point at the previous one and hash to its stored value.
 - `categoryOfAudit(action)`
+- `valuesOf(rows)`: Before and after of one request: the row itself when there is one, else one entry per row. Secrets are gone already; texts are shortened.
 - `fromAudit(a)`
+- `fromRecords(rows)`: Changes of configuration rows that no audit entry covers, one entry per request, table and kind of change: what a background job did, and what was changed in the database without OpsX. The actor is named only if OpsX knows it.
+- `fromSplunkChange(c)`
 - `fromTrail(e, owner)`
 - `fromResourceChange(c, owner)`: A confirmed change says what differs, not who did it: the actor stays unknown here (the matching API call, when CloudTrail recorded one, appears as its own activity and is shown as related).
 - `fromRun(r)`
@@ -231,7 +242,7 @@ Unified Activity Log (ADR-0010). The worker copies every source that already rec
 - `ingestActivity()`: One worker cycle: copy what's new from every source (at most 10 batches each, the rest next cycle).
 - `applyActivityRetention()`
 - `verifyAll()`: Checks the whole chain, oldest first (Activity page and `opsxctl activity-verify`).
-- Types: `Source`, `Result`, `Res`, `ActivityIn`, `AuditRow`, `Owner`, `TrailRow`, `ChangeRow`, `RunRow`, `VerifyRow`
+- Types: `Source`, `Result`, `Res`, `ActivityIn`, `AuditRow`, `RecordRow`, `SplunkChangeRow`, `Owner`, `TrailRow`, `ChangeRow`, `RunRow`, `VerifyRow`
 
 ### [verify-cli.ts](../../server/src/activity/verify-cli.ts)
 
@@ -380,7 +391,7 @@ Change Management (docs/automation/change-management.md). An engineer describes 
 
 Data for charts and diagrams. Everything comes from stored results or a live read-only Splunk search; a missing value stays null (drawn as a gap), never 0.
 
-*1306 lines · tables: `assurance_results`, `audit_log`, `baseline_items`, `change_requests`, `connections`, `customers`, `delivery_checks`, `discovered_facts`, `discovery_runs`, `issues`, `situations` · no unit test of its own*
+*1353 lines · tables: `assurance_results`, `audit_log`, `baseline_items`, `change_requests`, `connections`, `customers`, `delivery_checks`, `discovered_facts`, `discovery_runs`, `issues`, `situations` · no unit test of its own*
 
 - `cached(key, ms, load)`
 - `ChartsController` (class)
@@ -410,7 +421,7 @@ Assurance checks: approved expectation + actual evidence → explainable result.
 
 The engineer's first screen: every customer's dedicated Splunk at a glance. Read from recorded results only. A missing or old value stays Unknown. Owner of the Overview page.
 
-*375 lines · tables: `assurance_results`, `baseline_items`, `connections`, `customers`, `discovered_facts`, `issues` · tests: [states.test.ts](../../server/src/assurance/states.test.ts)*
+*392 lines · tables: `assurance_results`, `baseline_items`, `connections`, `customers`, `discovered_facts`, `issues` · tests: [states.test.ts](../../server/src/assurance/states.test.ts)*
 
 - `resourcesOf(hosts)`: The numbers an environment card shows: the busiest host's CPU and memory, and its fullest partition.
 - `infrastructureCondition(hosts, fresh)`: Server resources as Splunk records them. Unknown without a fresh reading, never Healthy.
@@ -654,7 +665,7 @@ Reports: proof for customers, managers and auditors, generated only from stored 
 
 Consecutive Healthy checks (5 min apart) before a recovery counts as verified.
 
-*984 lines · tables: `assurance_results`, `baseline_items`, `connections`, `customers`, `discovered_facts`, `issues` · tests: [searches.test.ts](../../server/src/assurance/searches.test.ts), [studio.test.ts](../../server/src/search-studio/studio.test.ts)*
+*988 lines · tables: `assurance_results`, `baseline_items`, `connections`, `customers`, `discovered_facts`, `issues` · tests: [searches.test.ts](../../server/src/assurance/searches.test.ts), [studio.test.ts](../../server/src/search-studio/studio.test.ts)*
 
 - `RECOVERY_CHECKS`
 - `STABLE_RECOVERY_CHECKS`: A platform condition such as Splunk health can flip on and off for hours, whatever the customer's size. It stays one open problem until it has been stable for an hour (12 checks, every 5 min) instead of reopening each time.
@@ -778,6 +789,20 @@ Read-only views for the area pages. Each page answers one question from data Ops
 
 - `ViewsController` (class)
 
+### [volume-hours.ts](../../server/src/assurance/volume-hours.ts)
+
+Events per hour, kept. Every read of an index's volume returns the last eight days hour by hour; this stores all of it, so the hours when OpsX or its connection was off are filled in by the next read. What stays empty was never measured, and the reason is said; an hour Splunk answered for with no events is a real zero.
+
+*94 lines · tables: `assurance_results`, `volume_hours`, `worker_cycles` · tests: [volume-hours.test.ts](../../server/src/assurance/volume-hours.test.ts)*
+
+- `KEEP_DAYS`
+- `measuredHours(rows, now)`: Pure: the whole span Splunk answered for. Hours it returned no row for are zero, but nothing is claimed before its first row.
+- `storeHours(connectionId, index, rows, now)`
+- `volumeSeries(f, span, now)`: Pure: one point per whole hour of the window, with its normal (the median of the same hour on the earlier days).
+- `gapsOf(points)`: The gaps of a series in words: how many hours, and why.
+- `volumeFacts(items, span)`: The stored facts of several checks at once. `items`: check id → its Splunk connection and index.
+- Types: `VolumePoint`, `VolumeFacts`
+
 ### [work.controller.ts](../../server/src/assurance/work.controller.ts)
 
 Playbooks, Change Approval and Lab & Scenarios. All read-only towards customer systems: playbooks only read, change requests are a decision record, lab runs are started by hand on the lab.
@@ -853,7 +878,7 @@ Customer scope. A user is limited either to nothing (all customers) or to a list
 
 The global guard: every route is denied unless the session, the role and the customer scope allow it.
 
-*104 lines · tables: `user_customers` · no unit test of its own*
+*123 lines · tables: `user_customers` · no unit test of its own*
 
 - `Public()`: Route needs no session (health, setup, login).
 - `AnyStage()`: Route is allowed while the user still has a temporary password.
@@ -896,7 +921,7 @@ AWS conditions that become OpsX issues (Stage D, docs/integrations/aws.md). Same
 
 Collectors whose reads make up the architecture diagram: its freshness is the oldest of their last reads.
 
-*1033 lines · tables: `aws_account_customers`, `aws_accounts`, `aws_cloudtrail_events`, `aws_collector_state`, `aws_coverage`, `aws_metrics`, `aws_refresh_requests`, `aws_resource_changes`, `aws_resource_links`, `aws_resources`, `aws_topology_layouts`, `connections`, `customers`, `secrets` · no unit test of its own*
+*1037 lines · tables: `aws_account_customers`, `aws_accounts`, `aws_cloudtrail_events`, `aws_collector_state`, `aws_coverage`, `aws_metrics`, `aws_refresh_requests`, `aws_resource_changes`, `aws_resource_links`, `aws_resources`, `aws_topology_layouts`, `connections`, `customers`, `secrets` · no unit test of its own*
 
 - `AwsController` (class)
 
@@ -904,7 +929,7 @@ Collectors whose reads make up the architecture diagram: its freshness is the ol
 
 Cost & Budgets (B1). A separate billing connection, read-only. The only writes are OpsX's own records. Role ARN and external ID are sealed and never returned. Refreshes run in the aws-collector, within the daily request budget.
 
-*537 lines · tables: `aws_account_customers`, `aws_accounts`, `aws_billing`, `aws_billing_data`, `aws_cost_points`, `aws_customer_tag_rules`, `aws_resource_changes`, `aws_resources`, `connections`, `customers`, `secrets` · no unit test of its own*
+*539 lines · tables: `aws_account_customers`, `aws_accounts`, `aws_billing`, `aws_billing_data`, `aws_cost_points`, `aws_customer_tag_rules`, `aws_resource_changes`, `aws_resources`, `connections`, `customers`, `secrets` · no unit test of its own*
 
 - `AwsBillingController` (class)
 
@@ -1419,6 +1444,16 @@ Shared HTTP client for connectors: timeouts, retries, size limit, typed failures
 - `requestJson(ep, path, opts)`: Calls a JSON API. Retries only when the server could not be reached in time; never on auth or data errors.
 - Types: `FailureKind`, `Result`, `Via`, `Endpoint`, `Limits`
 
+### [splunk-changes.ts](../../server/src/connectors/splunk-changes.ts)
+
+Configuration changed in Splunk itself, not through OpsX. Splunk 9 and newer writes every .conf change to its _configtracker index: which file, which setting, old and new value. It doesn't say who, so OpsX doesn't either.
+
+*73 lines · tables: `connections`, `splunk_changes` · tests: [ingest.test.ts](../../server/src/activity/ingest.test.ts)*
+
+- `parseChange(raw)`: One change per stanza of one event; null for a file Splunk writes by itself or an event of another shape. Pure.
+- `collectSplunkChanges()`: Every Splunk OpsX reads, the last 30 minutes, every 10. A Splunk that can't be read is skipped; Activity › visibility says what OpsX can't see.
+- Types: `SplunkChange`
+
 ### [splunk-reads.ts](../../server/src/connectors/splunk-reads.ts)
 
 Read-only Splunk reads used by discovery and checks. Vendor field names stop here.
@@ -1564,7 +1599,7 @@ Execution access (Workflow Studio U3, docs/automation/workflow-studio.md–3.2).
 
 Execution adapters (Workflow Studio U4). One interface: run one already-checked command line on one server and return what it printed. The adapters never decide what may run (commands.ts and the allow-list do) and never use a monitoring credential: SSH uses the SSH connection's own key, SSM its own role.
 
-*472 lines · tests: [tunnel.test.ts](../../server/src/execution/tunnel.test.ts), [splunk-control.test.ts](../../server/src/operations/splunk-control.test.ts), [siem.test.ts](../../server/src/siem/siem.test.ts)*
+*490 lines · tests: [tunnel.test.ts](../../server/src/execution/tunnel.test.ts), [splunk-control.test.ts](../../server/src/operations/splunk-control.test.ts), [siem.test.ts](../../server/src/siem/siem.test.ts)*
 
 - `ExecError` (class)
 - `fingerprint(key)`: OpenSSH's format: "SHA256:" + base64 of the SHA-256 of the raw host key, without padding.
@@ -1573,7 +1608,8 @@ Execution adapters (Workflow Studio U4). One interface: run one already-checked 
 - `SSM_DOCUMENT`
 - `ssmExec(s, instanceId, line, o)`
 - `ssmDoctor(s)`: Connection check for SSM (no server needed): identity, the OpsX document, and permission to see managed instances.
-- `ssmInstance(s, instanceId)`: Is this instance managed by SSM and online, and Linux?
+- `ssmInstances(s, ids)`: Is this instance managed by SSM and online, and Linux? /** Systems Manager's own view of several instances: their agent's state and when it was last heard. A missing one isn't managed.
+- `ssmInstance(s, instanceId)`
 - Types: `ExecOptions`, `ExecResult`, `ExecFailure`, `SshTarget`, `SsmSettings`
 
 ### [api.ts](../../server/src/execution/api.ts)
@@ -1631,7 +1667,7 @@ Integration packages (Workflow Studio U6, docs/automation/workflow-studio.md). A
 
 Reads servers, bindings and execution connections, and works out each server's access (access.ts).
 
-*64 lines · tables: `connections`, `customers`, `execution_bindings`, `server_access_checks`, `servers` · tests: [discovery.test.ts](../../server/src/aws/discovery.test.ts)*
+*67 lines · tables: `connections`, `customers`, `execution_bindings`, `server_access_checks`, `servers` · tests: [discovery.test.ts](../../server/src/aws/discovery.test.ts)*
 
 - `execConnections()`
 - `bindings()`
@@ -1682,7 +1718,7 @@ Servers & access (Workflow Studio U3). Servers are registered by a SOC lead or a
 
 OpsX's own SSM Command documents and how the Connection Doctor recognises them (pure). Each one runs exactly one fixed program with an anchored argument pattern; OpsX never uses AWS-RunShellScript. The Doctor checks the document the connection is configured with, and says which role it plays, so a reader connection never needs rights on the diagnostic document (or the other way round).
 
-*143 lines · tests: [ssm-documents.test.ts](../../server/src/execution/ssm-documents.test.ts), [connect.test.ts](../../server/src/onboarding/connect.test.ts)*
+*150 lines · tests: [ssm-documents.test.ts](../../server/src/execution/ssm-documents.test.ts), [connect.test.ts](../../server/src/onboarding/connect.test.ts)*
 
 - `KNOWN_DOCUMENTS`
 - `DOCUMENT_NAMES`
@@ -1690,6 +1726,19 @@ OpsX's own SSM Command documents and how the Connection Doctor recognises them (
 - `repeatProblem(pattern)`: Repeat counts above 1,000 are rejected by AWS (the SSM agent validates with Go's regexp).
 - `inspectDocument(name, content)`: What a document is and whether it's safe for its role. `name` is the configured document name.
 - Types: `DocKind`, `KnownDocument`, `Inspection`
+
+### [status.ts](../../server/src/execution/status.ts)
+
+What OpsX knows about a server right now, as separate answers: is it powered on, can OpsX reach it, and when did that last work. Each comes from evidence (AWS's own state, Systems Manager's agent, a real SSH sign-in with the pinned key), with its time. An unreachable server is never called stopped: only AWS can say that it is.
+
+*149 lines · tables: `aws_resources`, `connections`, `execution_bindings`, `recovery_agents`, `server_file_access`, `server_status`, `servers` · tests: [status.test.ts](../../server/src/execution/status.test.ts), [environment.test.ts](../../server/src/recovery/environment.test.ts)*
+
+- `POWER_FRESH_MIN`: AWS is read every few minutes; an older answer is not today's power state.
+- `REACH_FRESH_MIN`: Checked every 5 minutes; three missed rounds and the answer is Unknown.
+- `statusOf(r, now)`: Pure: the two answers from what is stored.
+- `serverStatuses()`
+- `checkServers()`: One round over every server OpsX has a way into. Systems Manager is asked once per account and Region, about all of its servers; an SSH server gets a sign-in with its own key and `uname -s`, through one of OpsX's restricted users.
+- Types: `Power`, `Reach`, `ServerStatus`, `StatusRow`
 
 ### [tunnel.ts](../../server/src/execution/tunnel.ts)
 
@@ -1711,7 +1760,7 @@ Add connection: one command that connects an AWS account or a server.
 
 Connecting an AWS account (ADR-0018). A connection session (session.ts) starts this when the script it gave out reports an account; from there OpsX connects, checks and starts reading by itself.
 
-*200 lines · tables: `aws_account_customers`, `aws_accounts`, `aws_billing`, `aws_coverage`, `aws_refresh_requests`, `connections`, `secrets` · no unit test of its own*
+*211 lines · tables: `aws_account_customers`, `aws_accounts`, `aws_billing`, `aws_coverage`, `aws_refresh_requests`, `connections`, `secrets` · no unit test of its own*
 
 - `accountOf(e)`
 - `regionsOf(e)`
@@ -1725,7 +1774,7 @@ Connecting an AWS account (ADR-0018). A connection session (session.ts) starts t
 
 The one connection command (ADR-0021), and the IAM roles its script creates in an AWS account (ADR-0018). Pure. OpsX never holds administrator rights: the script (deploy/connect/connect.py) runs with the person's own sign-in. Agents are installed by SSM documents whose content is fixed when the administrator creates them: OpsX may only start them, on instances tagged opsx-enroll=allowed, and has no right to change a document.
 
-*248 lines · tests: [connect.test.ts](../../server/src/onboarding/connect.test.ts)*
+*310 lines · tests: [connect.test.ts](../../server/src/onboarding/connect.test.ts)*
 
 - `instanceTag()`: The same for this OpsX on every run, so running the script again updates instead of duplicating.
 - `externalId()`
@@ -1735,11 +1784,15 @@ The one connection command (ADR-0021), and the IAM roles its script creates in a
 - `SERVER_DOCS`: Per capability: the document OpsX talks to, and the one that installs what it needs.
 - `READ_CAPS`: Read-only server capabilities; service control (status and logs, and start, stop and restart as approved operations), which the person running the script allows; and configuration changes (a separate yes there and in OpsX).
 - `CHANGE_CAPS`
-- `serverCaps(control)`
+- `serverCaps(control, commands)`
 - `parseInstall(stdout)`
 - `TEMPLATE_TAG`: In the bundle the template carries these; the script fills in its own OpsX's values (deploy/connect/connect.py).
 - `TEMPLATE_EXT`
 - `iamTemplate(tag, ext)`: The IAM part as a CloudFormation template: reviewable, repeatable, removable. The same for every account.
+- `MANAGED_TIERS`: The tiers OpsX sets up by itself. Building new infrastructure needs a deploy role too and stays a set-up by hand.
+- `manageStack(tag)`
+- `manageTemplate(tag, ext)`: The roles OpsX changes AWS with, apart from every reading role: one per tier, only in the given Regions, only for OpsX's own role with its external id. The same template for every account; the connection script and Cloud › Accounts use it.
+- `manageCommand(c)`: The one command that gives OpsX its management roles in an account it reads already (AWS CloudShell, an administrator's own sign-in). It shows what it makes and asks; nothing that exists is replaced, and an earlier stack is updated in place.
 - `COMMAND_LIMIT`: AWS CloudShell takes at most 65,412 characters as one command (AWS's quotas page).
 - `COMMAND_HOURS`
 - `KNOWN_SERVERS`
@@ -1747,12 +1800,12 @@ The one connection command (ADR-0021), and the IAM roles its script creates in a
 - `enrollToken(session, iat)`
 - `macOf(token, text)`
 - `verified(text, mac, tokens)`: The text if one of these codes signed it (hex MAC of the text), else null.
-- `offlineParts(c, iat)`: The whole bundle inside the commands, for places without internet. Too large for one paste, so two lines, each within CloudShell's limit: the first saves half of the (public) bundle, the second adds the rest, which xz checks as a whole, and starts the script.
+- `offlineParts(c, iat)`: The whole bundle inside the commands, for places without internet. Too large for one paste, so two lines, each within CloudShell's limit.
 - `offlineCommand(c, iat)`: Both parts, one per line (pasting this whole text in a terminal runs them in order).
 - `releaseReady(r)`
 - `shortCommand(c, iat, r)`: The short command (ADR-0024): downloads the bundle published for this OpsX version, checks its SHA-256 and its RSA signature (key pinned here by its SHA-256) before anything of it runs, then unpacks it like the offline command. Python's standard library only.
 - `readReport(text)`: Reads the progress parameter. It comes from outside, so every field is checked; null = not a report of this script.
-- Types: `ServerCapability`, `CommandInput`, `KnownServer`, `Release`, `ReportServer`, `Report`
+- Types: `ServerCapability`, `ManagedTier`, `CommandInput`, `KnownServer`, `Release`, `ReportServer`, `Report`
 
 ### [confirm.ts](../../server/src/onboarding/confirm.ts)
 
@@ -1796,7 +1849,7 @@ Disconnect an environment (ADR-0022): everything one connection made in OpsX, re
 
 Connections › Manage (ADR-0023): environments, their capabilities and owner, and Disconnect for any registered server, also one set up by hand. Adding rights to change Splunk stays with Add connection (password, second person in production).
 
-*143 lines · tables: `connections`, `enrollment_steps`, `enrollments`, `operations`, `recovery_agents`, `server_capabilities`, `server_file_access`, `servers`, `splunk_config_access` · no unit test of its own*
+*153 lines · tables: `connections`, `enrollment_steps`, `enrollments`, `execution_bindings`, `operations`, `recovery_agents`, `server_capabilities`, `server_file_access`, `servers`, `splunk_config_access` · no unit test of its own*
 
 - `EnvironmentsController` (class)
 
@@ -1842,7 +1895,7 @@ Environment adapters (ADR-0021). People never choose one: the connection script 
 
 Runs enrollments (ADR-0018) inside the operator process. One runner holds an enrollment at a time (a lease in the database). If OpsX stops in the middle, the lease runs out and the step is started again: every step looks before it acts, so that never creates anything twice.
 
-*91 lines · tables: `enrollment_steps`, `enrollments` · tests: [searches.test.ts](../../server/src/assurance/searches.test.ts), [studio.test.ts](../../server/src/search-studio/studio.test.ts)*
+*93 lines · tables: `enrollment_steps`, `enrollments` · tests: [searches.test.ts](../../server/src/assurance/searches.test.ts), [studio.test.ts](../../server/src/search-studio/studio.test.ts)*
 
 - `enrollmentOf(id)`
 - `onboardingTick()`: Called by the operator on every tick. Never throws; a paused OpsX starts nothing.
@@ -1852,7 +1905,7 @@ Runs enrollments (ADR-0018) inside the operator process. One runner holds an enr
 
 Enrolling one Linux server (ADR-0018, ADR-0021), by one of two routes: - linux_ssm: a server of a connected AWS account. No command on it: OpsX starts the installer documents the account's administrator created. - linux_ssh: any other server. The connection script installed the agents and an SSH route that can only run them. The checks, the Splunk link and monitoring are the same. Started by a connection session (session.ts).
 
-*558 lines · tables: `aws_resources`, `baseline_items`, `connections`, `customers`, `enrollments`, `operation_policies`, `recovery_agents`, `secrets`, `server_access_checks`, `server_file_access`, `servers`, `splunk_config_access`, `splunk_controls` · no unit test of its own*
+*607 lines · tables: `aws_resources`, `baseline_items`, `command_rules`, `connections`, `customers`, `enrollments`, `execution_bindings`, `operation_policies`, `recovery_agents`, `secrets`, `server_access_checks`, `server_file_access`, `servers`, `splunk_config_access`, `splunk_controls` · no unit test of its own*
 
 - `keysOf(e)`
 - `commandKeys(e)`: A session's keys for its command. An unreadable SSH key (see newSshKey) is replaced here: no command was ever made with it, so nothing outside OpsX knows it. The other key, the session and everything else stay. Returns whether it was replaced.
@@ -1878,7 +1931,7 @@ One connection session (ADR-0021): the person clicks Add connection, copies one 
 
 A session's keys, and reading what the connection script leaves for OpsX (ADR-0018, ADR-0021). Splunk's admin password never reaches OpsX: deploy/splunk-control/splunklink.py uses it on the Splunk server and keeps the read-only user's token there, encrypted for this session's key only. Pure.
 
-*138 lines · tests: [tunnel.test.ts](../../server/src/execution/tunnel.test.ts), [connect.test.ts](../../server/src/onboarding/connect.test.ts), [onboarding.test.ts](../../server/src/onboarding/onboarding.test.ts)*
+*140 lines · tests: [tunnel.test.ts](../../server/src/execution/tunnel.test.ts), [connect.test.ts](../../server/src/onboarding/connect.test.ts), [onboarding.test.ts](../../server/src/onboarding/onboarding.test.ts)*
 
 - `LINK_MARK`
 - `HOST_MARK`
@@ -1990,11 +2043,22 @@ Templates & Migration and Backup & Recovery (Cloud Operations Phases 3–5). Eve
 
 - `TemplatesController` (class)
 
+### [manage.ts](../../server/src/operations/manage.ts)
+
+Management roles of an AWS account (ADR-0027): from read-only to approved changes without pasting anything. The roles are made by the administrator's own sign-in (one command, or the connection script); OpsX knows their names and its external id, so it finds them by itself, proves what they allow with DryRun calls, and lets changes be requested, never run unasked.
+
+*128 lines · tables: `aws_accounts`, `aws_change_connections`, `aws_resources`, `connections`, `operation_policies`, `secrets` · no unit test of its own*
+
+- `testChangeRole(id)`: Signs in with a change role and asks AWS (DryRun: nothing happens) whether it may do each routine action. Stores the answer.
+- `addChangeRole(accountRef, account, tier, role, by)`: Registers a change role; the role ARN and external id are stored sealed. Throws 23505 when the account has this tier.
+- `enableManagement(accountRef, by)`: Looks for OpsX's management roles in an account and puts the ones that answer to use. Safe to repeat; asks AWS, changes nothing there.
+- Types: `RoleCheck`, `RoleTest`, `ManageResult`
+
 ### [operations.controller.ts](../../server/src/operations/operations.controller.ts)
 
 AWS Control Center API (ADR-0010). Every operation goes through here — the web UI, opsxctl and later workflow nodes — with the same catalog, policy, approval and audit. Nothing here calls a write API: the operator process executes queued operations.
 
-*1029 lines · tables: `aws_accounts`, `aws_change_connections`, `aws_resources`, `connections`, `customers`, `infra_templates`, `operation_approvals`, `operation_policies`, `operation_settings`, `operations`, `secrets`, `users` · no unit test of its own*
+*858 lines · tables: `aws_accounts`, `aws_change_connections`, `connections`, `customers`, `infra_templates`, `operation_approvals`, `operation_policies`, `operation_settings`, `operations`, `secrets`, `users` · no unit test of its own*
 
 - `OperationsController` (class)
 
@@ -2468,7 +2532,7 @@ Signature catalog (ADR-0026 §2): how OpsX recognises a program it finds running
 
 What OpsX knows about each saved item (ADR-0026 amendment 1): its newest backup, its newest usable one, its newest failure, whether it is being saved now, and the schedules that cover it. Read once per page load.
 
-*107 lines · tables: `recovery_jobs`, `recovery_packages`, `recovery_signatures` · tests: [environment.test.ts](../../server/src/recovery/environment.test.ts)*
+*107 lines · tables: `recovery_jobs`, `recovery_packages`, `recovery_signatures` · tests: [status.test.ts](../../server/src/execution/status.test.ts), [environment.test.ts](../../server/src/recovery/environment.test.ts)*
 
 - `OPSX_SERVER`
 - `tkey(serverId, key)`

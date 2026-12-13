@@ -9,13 +9,13 @@ How OpsX runs something on a server without ever having a shell there.
 %% Purpose: the five programs OpsX may have on a server, and that none of them can do another's job.
 flowchart LR
   subgraph ch["One channel each"]
-    c1["OpsX-Diagnostic<br/>user opsx-diag"]
+    c1["OpsX-Commands<br/>user opsx-diag"]
     c2["OpsX-SplunkControl<br/>user opsx-splunkctl"]
     c3["OpsX-SplunkConfig<br/>user opsx-splunkconf"]
     c4["OpsX-FileRead<br/>user opsx-fsread"]
     c5["OpsX-RecoveryExport<br/>user opsx-recover"]
   end
-  p1["Allow-listed commands"]
+  p1["opsx-diag: a fixed list of read-only<br/>commands, each also an approved rule"]
   p2["opsx-splunkctl: status, logs,<br/>start, stop, restart"]
   p3["opsx-splunkconf: list, read, find,<br/>btool; secrets hidden"]
   p4["opsx-fsread: list, read, find;<br/>unprivileged, secrets hidden"]
@@ -32,7 +32,7 @@ flowchart LR
 
 | Purpose | Program | Runs as | Reads or does | Installed from |
 |---|---|---|---|---|
-| Diagnostics for workflows | allow-listed commands | `opsx-diag` | `df -h`, `uptime`… as approved | [remote-commands.md](../operations/remote-commands.md) |
+| Diagnostic commands | `opsx-diag` | `opsx-diag`, never root | one command of a fixed read-only list, if a rule is approved | [deploy/diagnostics](../../deploy/diagnostics/README.md) |
 | Splunk service control | `opsx-splunkctl` | root, fixed words | status, logs, start, stop, restart | [deploy/splunk-control](../../deploy/splunk-control/README.md) |
 | Splunk configuration | `opsx-splunkconf` | the Splunk user | list, read, find, btool | [deploy/splunk-config](../../deploy/splunk-config/README.md) |
 | Server files | `opsx-fsread` | `opsx-fsread`, never root | list, read, find | [deploy/server-files](../../deploy/server-files/README.md) |
@@ -89,6 +89,8 @@ One verb and one base64url JSON argument go out; one line comes back: a marker (
 A workflow can run a command only if **every** condition holds, in this order ([run.ts](../../server/src/execution/run.ts)): remote commands are on; the target is a registered server; a connection reaches it and its last check passed; the command matches an approved pattern; nothing else runs there now.
 
 OpsX splits the line into arguments itself. Characters with a meaning for a shell (`; & | $ < > ( ) * ?`, quotes, backslash, newline) are refused, not escaped. A pattern is written with placeholders, such as `journalctl -u <word> -n <number>`. The author of a pattern can't approve it.
+
+The server decides again: `opsx-diag` runs only programs from its own list, each with reading options only, whatever OpsX asks for. `ps` never shows command lines, `tail` reads only under `/var/log`, and values that look like a secret are hidden before the answer leaves the server. Set up by *Add connection*: [guide](../operations/remote-commands.md).
 
 ## 5. Server discovery
 

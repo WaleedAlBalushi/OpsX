@@ -20,6 +20,7 @@ import {
   UserRow,
 } from "./session";
 import { CUSTOMER_SCOPE, scopeProblem, type ScopeRule } from "./customer-scope";
+import { audit, clientIp } from "../audit";
 import { query } from "../db";
 
 const PUBLIC = "opsx:public";
@@ -44,6 +45,20 @@ export interface AuthContext {
 export type AuthedRequest = Request & { auth: AuthContext };
 
 const MUTATING = new Set(["POST", "PUT", "PATCH", "DELETE"]);
+
+// A refused change is recorded: who tried what, and why not. Reads aren't (a page may ask for parts a role can't see), and
+// the same attempt counts once a minute, so a script can't flood the log.
+const recent = new Map<string, number>();
+async function denied(req: AuthedRequest, reason: string): Promise<void> {
+  if (!MUTATING.has(req.method)) return;
+  const route = (req.route as { path?: string } | undefined)?.path ?? req.path;
+  const key = `${req.auth.user.id} ${req.method} ${req.originalUrl}`;
+  if (Date.now() - (recent.get(key) ?? 0) < 60_000) return;
+  if (recent.size > 2000) recent.clear();
+  recent.set(key, Date.now());
+  const id = Object.values(req.params ?? {}).map(String)[0];
+  await audit(req.auth.user, "request.denied", id ? { type: route.replace(/^\/?(api\/)?/, "").split("/")[0]!.replace(/s$/, ""), id } : null, { method: req.method, route, params: req.params, role: req.auth.user.role, reason, ok: false, error: reason }, clientIp(req)).catch((e) => console.error(`recording a refused request: ${(e as Error).message}`));
+}
 
 // Global guard: everything is denied unless a route opts out with @Public().
 @Injectable()
@@ -91,6 +106,7 @@ export class AuthGuard implements CanActivate {
     }
     const roles = this.reflector.getAllAndOverride<Role[]>(ROLES, targets);
     if (roles && !roles.includes(loaded.user.role)) {
+      await denied(req as AuthedRequest, "Your role does not allow this.");
       throw new ForbiddenException("Your role does not allow this.");
     }
     const refused = scopeProblem(
@@ -98,7 +114,10 @@ export class AuthGuard implements CanActivate {
       customers,
       req.params as Record<string, string | undefined>,
     );
-    if (refused) throw new ForbiddenException(refused);
+    if (refused) {
+      await denied(req as AuthedRequest, refused);
+      throw new ForbiddenException(refused);
+    }
     return true;
   }
 }

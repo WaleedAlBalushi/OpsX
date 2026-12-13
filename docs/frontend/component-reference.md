@@ -10,7 +10,7 @@ Every source file of the web package. For structure, state and design read [the 
 |---|---|---|
 | [`(root)`](#root) | Entry point, API client, session, customer and time scope, and helpers shared by every page. | 12 |
 | [`app`](#app) | The application shell, navigation registry, and the shared components of the design system. | 36 |
-| [`app/aws`](#appaws) | Parts of the AWS workspace. | 10 |
+| [`app/aws`](#appaws) | Parts of the AWS workspace. | 11 |
 | [`app/pages`](#apppages) | One file per page or workspace. | 45 |
 | [`app/recovery`](#apprecovery) | Views of the Recovery & Portability workspace. | 5 |
 | [`app/report`](#appreport) | The report system: reading a page into a document, paging, figures, export. | 7 |
@@ -18,7 +18,7 @@ Every source file of the web package. For structure, state and design read [the 
 | [`console`](#console) | First-generation components still embedded by pages: charts, tables, cards. | 7 |
 | [`hooks`](#hooks) |  | 1 |
 | [`lib`](#lib) | Small libraries: class names, recovery-key generation. | 2 |
-| [`pages`](#pages) | First-generation views that pages in `app/pages` embed (operations, change forms, workflow editor, AWS map). | 39 |
+| [`pages`](#pages) | First-generation views that pages in `app/pages` embed (operations, change forms, workflow editor, AWS map). | 38 |
 | [`topology`](#topology) | Diagram model, layout (ELK) and canvas. | 4 |
 
 ## (root)
@@ -120,7 +120,7 @@ Meaning before raw information: what a Splunk health feature or an OpsX state me
 
 Every customer's current standing (GET /api/portfolio), shared by the sidebar, the search box, the Customers page and the customer page's previous/next buttons. Refreshed every minute.
 
-*114 lines · no unit test of its own*
+*116 lines · no unit test of its own*
 
 - `PortfolioProvider({ children })`
 - `usePortfolio()`
@@ -313,7 +313,7 @@ Disconnect environment (ADR-0022). One action for one connection: the list first
 
 Shared building blocks of the OpsX design language (docs/frontend/design-language.md), first built for Home and used on every page that shows the same kind of thing: panels, tags, a ranked problem row, a customer posture card.
 
-*133 lines · no unit test of its own*
+*138 lines · no unit test of its own*
 
 - `WORD`
 - `TEXT`
@@ -441,7 +441,7 @@ Who an environment belongs to (ADR-0023): an existing customer, a new one, or sh
 
 V3 page building blocks. Every rebuilt page uses these, so pages look and behave alike: one header that answers the page's question, sections as cards, figures with a unit and a source, and the four non-happy states (loading, empty, error, denied) always handled. A missing value is a dash with a reason, never 0.
 
-*636 lines · no unit test of its own*
+*639 lines · no unit test of its own*
 
 - `V3Page({ children, className })`
 - `InWorkspace`: Set by a workspace (a customer) around the pages it hosts as its sections. Their headers then draw as a compact section heading under the workspace's own header, instead of a second page-wide band.
@@ -637,7 +637,7 @@ What OpsX can and can't read in one AWS account, per service (collector) and per
 
 AWS account workspace: one page of compact boxes, each answering one question, with its actions beside it. Identity and connection health; what OpsX can't read and who fixes it (IAM, organisation SCP, support plan, not enabled, not in the Region, off in OpsX, temporary); coverage by service category and Region; Regions; collectors; ownership; management. Full lists, settings and AWS's raw answers open in a drawer beside the page (?panel=), so nothing is buried in a long page and no new page is needed. API: /api/aws/accounts/:id/{coverage, scope,doctor,refresh,policy}, /api/aws/collectors, /api/aws/operations/*.
 
-*773 lines · no unit test of its own*
+*778 lines · no unit test of its own*
 
 - `CATEGORY_LOOK`
 - `AccountWorkspace({ a, list, reload })`
@@ -661,6 +661,14 @@ AWS cost parts in the V3 language: where the money goes, increases with their ev
 - `IncreasesV3({ c })`
 - `ReconcileV3({ c })`
 - `PolicyCardV3()`
+
+### [enable-management.tsx](../../web/src/app/aws/enable-management.tsx)
+
+Cloud › Accounts › Enable management: from read-only to approved changes. One command for AWS CloudShell makes the roles; this page then looks for them by itself until they answer. Nothing is pasted back and reading never stops.
+
+*136 lines · no unit test of its own*
+
+- `EnableManagement({ id, onDone })`
 
 ### [findings.tsx](../../web/src/app/aws/findings.tsx)
 
@@ -808,7 +816,7 @@ Infrastructure › Cloud › Cost. "What does AWS cost us, what is covered, what
 
 AWS · Explore · Inventory (V3): "What did OpsX find in AWS, and where is it?" Read only: GET /api/aws/inventory (same filters as before: account, category, search, deleted). Replaces the old ResourceExplorerView inside V3; a row opens the resource's Resource 360°. Unread Regions or services are shown above the list, never as an empty list.
 
-*180 lines · no unit test of its own*
+*204 lines · no unit test of its own*
 
 - `Inventory({ accounts, initialCategory })`
 
@@ -843,7 +851,7 @@ Technical baselines (V3). "What must OpsX monitor, and what is waiting for a dec
 
 Change History. "What changed, who did it, where, and did it work?" One page for every change made in OpsX (recorded centrally by the API's change recorder), AWS configuration changes OpsX confirmed, workflow runs and change checks: the activity log filtered to changes (GET /api/activity?kind=changes). Each row opens in place with who, when, where, previous and new values, the evidence and the result, and can go to a manager. What managers were sent lives in the same page (Shared with me, Sent by me). Change requests and the operations queue keep their own pages for the approvals critical work still needs; the strip at the top leads there.
 
-*382 lines · no unit test of its own*
+*459 lines · no unit test of its own*
 
 - `ChangeHistoryPage()`
 
@@ -890,7 +898,7 @@ Customer allowance (ADR-0025): "Is this customer within the daily ingestion its 
 
 The customer list and the customer workspace: overview, environment, telemetry, problems, evidence, set-up.
 
-*1534 lines · no unit test of its own*
+*1561 lines · no unit test of its own*
 
 - `CustomersPage()`
 - `CustomerPage()`
@@ -1057,7 +1065,7 @@ Server files (ADR-0015), inside a server's workspace. One question per view: Exp
 
 Server workspace: one place per machine. A server is registered once (the server registry, /api/servers); its Splunk, its files (both readers, kept separate on the server) and its AWS instance link to it. Reached from a customer's Environment, Customers › Servers (All customers) or an investigation. Reads only; every action keeps its approvals (Splunk control runs through the operations engine).
 
-*631 lines · no unit test of its own*
+*688 lines · no unit test of its own*
 
 - `ownerOf(s)`: Whose server this is, from the registry: a customer's, or (no customer) internal or shared by its `ownership` tag.
 - `ServersPage()`: Customers › Servers (with All customers): every registered server, shared ones too, each opening its workspace.
@@ -1085,7 +1093,7 @@ Telemetry · Source detail (V3). Question: "Is this source delivering everything
 
 Infrastructure & Cloud · Splunk (V3). Environments: "Is each customer's Splunk reachable and working?" Environment: "What does OpsX read from this Splunk, and why is it under pressure?" Lost access is "Integration unavailable", never "Splunk down". Splunk's own health (the application) and the server under it are judged apart. Owner APIs (read only): GET /api/console/overview, /api/infrastructure, /api/infrastructure/:id?hours=, /api/telemetry/scheduled-searches, /api/logs/splunkd/:id, /api/splunk/forwarders.
 
-*840 lines · no unit test of its own*
+*853 lines · no unit test of its own*
 
 - `SplunkFrame({ title, tone, sub, actions, children })`
 - `EnvironmentsPage()`
@@ -1154,7 +1162,7 @@ Infrastructure & Cloud · Splunk (V3), the other four views. Every read is read-
 
 Telemetry workspace (V3): one frame (header + tabs) for every telemetry view. Here: the fleet overview, Matrix, History, Volume & quality, Blind spots. Sources is TelemetrySources.tsx, Delivery check is Delivery.tsx. Owner APIs: /api/telemetry/matrix, /telemetry/history, /console/volume-quality, /console/blindspots. Read only.
 
-*1343 lines · no unit test of its own*
+*1356 lines · no unit test of its own*
 
 - `TelemetryFrame({ title, tone, sub, actions, children, })`
 - `factText(f)`: "Windows (inferred)": the basis is always visible, so a guess never reads as a fact.
@@ -1611,7 +1619,7 @@ First-generation views that pages in `app/pages` embed (operations, change forms
 
 Unified Activity Log (docs/automation/operations.md). One question: what happened, who did it, and what can't OpsX see? Owner API: GET /api/activity (+ /facets, /visibility, /verify, /export, /:id). Activity without an approved change is labelled as such, never as "unauthorized".
 
-*414 lines · no unit test of its own*
+*415 lines · no unit test of its own*
 
 - `actionLabel(e)`
 - `VisibilityStrip({ v, error, lead, })`
@@ -1648,7 +1656,7 @@ Cost & Budgets (B1): what the account costs, whether a budget is close, and wher
 
 AWS Account Intelligence A1: coverage (what OpsX can see), the generated IAM policy, and the Resource Explorer. Owner APIs: /api/aws/collectors, /api/aws/accounts/:id/coverage, /policy, /scope, /api/aws/inventory. Every row here was read from AWS; a permission error is shown as such, never as an empty account.
 
-*1062 lines · no unit test of its own*
+*1063 lines · no unit test of its own*
 
 - `COV`
 - `TYPE_LABEL`
@@ -1937,14 +1945,6 @@ Issues · Situations. Primary question: "Which problems share one cause, and who
 - `who(s)`
 - `LEVEL_LABEL`
 - Types: `ChainLink`, `Analysis`, `Situation`
-
-### [Telemetry.tsx](../../web/src/pages/Telemetry.tsx)
-
-Telemetry area: Sources · Ingestion & licence · SIEM health (one tab bar, as in the design canvas).
-
-*354 lines · no unit test of its own*
-
-- `TelemetrySiem({ only })`
 
 ### [Topology.tsx](../../web/src/pages/Topology.tsx)
 

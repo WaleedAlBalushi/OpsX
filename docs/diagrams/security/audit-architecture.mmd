@@ -1,0 +1,40 @@
+%% Purpose: the three layers that record a change, what each knows, and how they end in one history.
+flowchart LR
+  subgraph acts["Who acts"]
+    web["Person, web app"]
+    cli["Person, opsxctl or script"]
+    job["Background job, operator,<br/>workflow runner"]
+    psql["Someone in the database"]
+  end
+  guard["Guard<br/>refused: request.denied"]
+  hand["Handler's own entry"]
+  rec["Change recorder<br/>every other write, and failures"]
+  trig["Database trigger<br/>every configuration row:<br/>before and after, secrets hidden"]
+  ctx(["Request context:<br/>user, role, origin, one id"])
+  aud[("audit_log")]
+  rows[("record_changes")]
+  subgraph ext["Changed outside OpsX"]
+    ct["AWS CloudTrail"]
+    diff["AWS resource, two reads"]
+    spl["Splunk _configtracker"]
+  end
+  ing["Worker, every minute<br/>joins entry and values,<br/>finds the customer"]
+  chain[("activity_events<br/>hash chain, 365 days")]
+  page["Change history<br/>filter, follow one action, export"]
+  web --> guard
+  cli --> guard
+  guard --> hand --> aud
+  guard --> rec --> aud
+  hand -.-> trig
+  rec -.-> trig
+  job --> trig
+  psql --> trig
+  ctx -.-> aud
+  ctx -.-> trig
+  trig --> rows
+  aud --> ing
+  rows --> ing
+  ct --> ing
+  diff --> ing
+  spl --> ing
+  ing --> chain --> page

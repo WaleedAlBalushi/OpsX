@@ -29,6 +29,14 @@
     "yes",
     "no"
    ]
+  },
+  "Commands": {
+   "Type": "String",
+   "Default": "no",
+   "AllowedValues": [
+    "yes",
+    "no"
+   ]
   }
  },
  "Conditions": {
@@ -52,6 +60,14 @@
    "Fn::Equals": [
     {
      "Ref": "Change"
+    },
+    "yes"
+   ]
+  },
+  "Commands": {
+   "Fn::Equals": [
+    {
+     "Ref": "Commands"
     },
     "yes"
    ]
@@ -402,6 +418,38 @@
             },
             {
              "Fn::Sub": "arn:aws:ssm:*:${AWS::AccountId}:document/OpsX-Install-SplunkChange"
+            }
+           ]
+          }
+         ]
+        }
+       },
+       {
+        "Ref": "AWS::NoValue"
+       }
+      ]
+     },
+     {
+      "Fn::If": [
+       "Commands",
+       {
+        "PolicyName": "OpsXDiagnosticCommands",
+        "PolicyDocument": {
+         "Version": "2012-10-17",
+         "Statement": [
+          {
+           "Sid": "OnlyOpsXCommandDocuments",
+           "Effect": "Allow",
+           "Action": [
+            "ssm:SendCommand",
+            "ssm:GetDocument"
+           ],
+           "Resource": [
+            {
+             "Fn::Sub": "arn:aws:ssm:*:${AWS::AccountId}:document/OpsX-Commands"
+            },
+            {
+             "Fn::Sub": "arn:aws:ssm:*:${AWS::AccountId}:document/OpsX-Install-Diagnostic"
             }
            ]
           }

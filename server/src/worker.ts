@@ -3,12 +3,16 @@ import { siemKinds } from "./siem/adapters";
 import { hostname } from "os";
 import { config } from "./config";
 import { pool, query } from "./db";
+import { runAs } from "./request-context";
+import { checkServers } from "./execution/status";
+import { KEEP_DAYS } from "./assurance/volume-hours";
 import { runDiscovery } from "./assurance/discovery";
 import { runAwsChecks } from "./aws/aws-checks";
 import { runChecks, runHealthChecks, skipReason } from "./assurance/runner";
 import { correlate } from "./assurance/correlate";
 import { applyChangeRetention, verifyChanges } from "./assurance/change-verify";
 import { applyActivityRetention, ingestActivity } from "./activity/ingest";
+import { collectSplunkChanges } from "./connectors/splunk-changes";
 import { recoveryTick } from "./recovery/tick";
 import {
   recheckBlindPeriods,
@@ -25,6 +29,7 @@ function due(name: string, everyMs: number): boolean {
   lastRun.set(name, now);
   return true;
 }
+let serverRound: Promise<void> | null = null;
 const MINUTE = 60_000;
 
 // Each job runs on its own: one failing job never stops the others or the loop.
@@ -69,6 +74,14 @@ const jobs: Array<{ name: string; run: () => Promise<void> }> = [
     name: "aws-checks",
     run: async () => {
       if (due("aws-checks", 5 * MINUTE)) await runAwsChecks();
+    },
+  },
+  {
+    // Can OpsX reach its servers? A round of its own, so a server that doesn't answer holds nobody else up.
+    name: "server-status",
+    run: async () => {
+      if (!due("server-status", 5 * MINUTE)) return;
+      if (!serverRound) serverRound = runAs("worker:server-status", null, checkServers).catch((e: Error) => console.error(`server status: ${e.message}`)).finally(() => (serverRound = null));
     },
   },
   {
@@ -131,6 +144,7 @@ const jobs: Array<{ name: string; run: () => Promise<void> }> = [
         await query(
           "DELETE FROM assurance_results WHERE evaluated_at < NOW() - interval '30 days'",
         );
+        await query("DELETE FROM volume_hours WHERE hour < NOW() - make_interval(days => $1)", [KEEP_DAYS]);
     },
   },
   {
@@ -144,6 +158,13 @@ const jobs: Array<{ name: string; run: () => Promise<void> }> = [
     name: "change-retention",
     run: async () => {
       if (due("change-retention", 1440 * MINUTE)) await applyChangeRetention();
+    },
+  },
+  {
+    // What was changed in Splunk itself, without OpsX.
+    name: "splunk-changes",
+    run: async () => {
+      if (due("splunk-changes", 10 * MINUTE)) await collectSplunkChanges();
     },
   },
   {
@@ -174,7 +195,7 @@ async function cycle(): Promise<void> {
   for (const job of jobs) {
     const t = Date.now();
     try {
-      await job.run();
+      await runAs(`worker:${job.name}`, null, () => job.run());
     } catch (error) {
       failed++;
       console.error(`job ${job.name} failed: ${(error as Error).message}`);

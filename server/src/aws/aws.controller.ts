@@ -887,27 +887,33 @@ export class AwsController {
     @Query("q") q?: string,
     @Query("gone") gone?: string,
   ) {
-    const params = [
+    const inScope = [
       accountId ? uuid(accountId) : null,
-      category && /^[a-z]{2,20}$/.test(category) ? category : null,
-      type && /^[a-z][a-z0-9_]{1,63}$/.test(type) ? type : null,
-      region && (REGION.test(region) || region === GLOBAL) ? region : null,
       q ? `%${q.slice(0, 80).replace(/[%_\\]/g, (m) => `\\${m}`)}%` : null,
       gone === "1",
     ];
-    const where = `($1::uuid IS NULL OR r.account_id = $1) AND ($2::text IS NULL OR r.category = $2) AND ($3::text IS NULL OR r.type = $3)
-       AND ($4::text IS NULL OR r.region = $4) AND ($6 OR r.gone_at IS NULL)
-       AND ($5::text IS NULL OR r.resource_id ILIKE $5 OR r.name ILIKE $5 OR r.tags::text ILIKE $5 OR r.config->>'resourceType' ILIKE $5)
+    const narrowed = [
+      ...inScope,
+      category && /^[a-z]{2,20}$/.test(category) ? category : null,
+      type && /^[a-z][a-z0-9_]{1,63}$/.test(type) ? type : null,
+      region && (REGION.test(region) || region === GLOBAL) ? region : null,
+    ];
+    // A row without a category still counts somewhere: it is listed and counted as "other".
+    const cat = "COALESCE(NULLIF(r.category, ''), 'other')";
+    // The scope every count shares: account, deleted or not, and the search. Category, type and Region narrow the rows only,
+    // so choosing one never empties the others' counts.
+    const scope = `($1::uuid IS NULL OR r.account_id = $1) AND ($3 OR r.gone_at IS NULL)
+       AND ($2::text IS NULL OR r.resource_id ILIKE $2 OR r.name ILIKE $2 OR r.tags::text ILIKE $2 OR r.config->>'resourceType' ILIKE $2)
        AND NOT (r.source = 'resource_explorer' AND EXISTS (SELECT 1 FROM aws_resources m WHERE m.account_id = r.account_id
          AND m.source = 'api' AND m.resource_id = regexp_replace(r.resource_id, '^.*[:/]', '')))`;
     const rows = await query(
-      `SELECT r.id, r.account_id, k.name AS account, r.region, r.type, r.resource_id, r.name, r.state, r.tags, r.category,
+      `SELECT r.id, r.account_id, k.name AS account, r.region, r.type, r.resource_id, r.name, r.state, r.tags, ${cat} AS category,
          r.service, r.source, r.collector, r.arn, r.observed_at, r.first_seen, r.gone_at, r.source_time,
          CASE WHEN r.source = 'resource_explorer' THEN r.config->>'resourceType' END AS resource_type
        FROM aws_resources r JOIN aws_accounts a ON a.id = r.account_id JOIN connections k ON k.id = a.connection_id
-       WHERE ${where}
-       ORDER BY r.gone_at IS NOT NULL, r.category, r.type, lower(COALESCE(r.name, r.resource_id)) LIMIT 1000`,
-      params,
+       WHERE ${scope} AND ($4::text IS NULL OR ${cat} = $4) AND ($5::text IS NULL OR r.type = $5) AND ($6::text IS NULL OR r.region = $6)
+       ORDER BY r.gone_at IS NOT NULL, ${cat}, r.type, lower(COALESCE(r.name, r.resource_id)) LIMIT 1000`,
+      narrowed,
     );
     const facets = await query<{
       category: string;
@@ -915,13 +921,10 @@ export class AwsController {
       region: string;
       n: number;
     }>(
-      `SELECT r.category, r.type, r.region, count(*)::int AS n FROM aws_resources r WHERE ${where} GROUP BY 1, 2, 3`,
-      params,
+      `SELECT ${cat} AS category, r.type, r.region, count(*)::int AS n FROM aws_resources r WHERE ${scope} GROUP BY 1, 2, 3`,
+      inScope,
     );
-    // Reads that didn't complete for this filter: an empty list must never be mistaken for an empty account.
-    const inCategory = COLLECTORS.filter(
-      (c) => !params[1] || c.category === params[1],
-    );
+    // Reads that didn't complete in this account and Region, with their category: an empty list must never be mistaken for an empty account.
     const gapRows = await query<{
       account: string;
       region: string;
@@ -934,11 +937,12 @@ export class AwsController {
        WHERE ($1::uuid IS NULL OR c.account_id = $1) AND c.state NOT IN ('complete', 'partial') AND c.collector = ANY($2)
          AND NOT (c.collector = ANY(a.collectors_off)) AND ($3::text IS NULL OR c.region = $3)
        ORDER BY c.collector, c.region LIMIT 500`,
-      [params[0], inCategory.map((c) => c.id), params[3]],
+      [inScope[0], COLLECTORS.map((c) => c.id), region && REGION.test(region) ? region : null],
     );
     const gaps = gapRows.map((g) => ({
       ...g,
       title: collector(g.collector)?.title ?? g.collector,
+      category: collector(g.collector)?.category ?? "other",
     }));
     return { rows, facets, limit: 1000, gaps };
   }

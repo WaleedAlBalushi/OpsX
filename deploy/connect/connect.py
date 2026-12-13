@@ -52,8 +52,12 @@ def signed(text):
 SERVER_DOCS = ["OpsX-FileRead", "OpsX-RecoveryExport", "OpsX-SplunkConfig"]
 CONTROL_DOCS = ["OpsX-SplunkControl"]
 CHANGE_DOCS = ["OpsX-SplunkConfigApply"]
+COMMAND_DOCS = ["OpsX-Commands"]
 CONTROL = "Let OpsX read the Splunk service's status and logs, and start, stop or restart it? Each start, stop or restart needs approval in OpsX."
+COMMANDS = "Let OpsX run read-only diagnostic commands (uptime, df, systemctl status, logs…)? The list is fixed on the server, and each command also needs an approved rule in OpsX."
+MANAGE = "Let OpsX manage EC2 here: start, stop and reboot instances, tags and snapshots? Every one of them needs approval in OpsX."
 STACK = "OpsX-Connect-" + TAG
+MANAGE_STACK = "OpsX-Manage-" + TAG
 REPORT = "/opsx/connect/" + TAG
 SSM_POLICY = "arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore"
 
@@ -71,6 +75,7 @@ BUNDLES = {
                               ["bash ./install.sh " + " ".join(map(shlex.quote, REC_ARGS))], "/usr/local/bin/opsx-recover"),
     "OpsX-Install-Splunk": (SPLUNK_FILES, [LINKER, "bash ./install.sh --config"], "/usr/local/bin/opsx-splunkconf"),
     "OpsX-Install-SplunkChange": (dict(SPLUNK_FILES, **{"opsx-splunkconf-apply": "opsx-splunkconf-apply"}), [LINKER, "bash ./install.sh --config --apply"], "/usr/local/bin/opsx-splunkconf-apply"),
+    "OpsX-Install-Diagnostic": ({"opsx-diag": "opsx-diag", "diag.py": "diag.py", "install.sh": "diag-install.sh"}, ["bash ./install.sh"], "/usr/local/bin/opsx-diag"),
 }
 # Where the installers put each file, byte for byte: what is installed is compared with this bundle.
 INSTALLED = {
@@ -78,9 +83,10 @@ INSTALLED = {
     "OpsX-Install-Files": {"opsx-fsread": "/usr/local/bin/opsx-fsread", "fsread.py": "/usr/local/lib/opsx/fsread.py"},
     "OpsX-Install-Splunk": {"opsx-splunkconf": "/usr/local/bin/opsx-splunkconf", "opsx-splunkctl": "/usr/local/bin/opsx-splunkctl", "splunkconf.py": "/usr/local/lib/opsx/splunkconf.py",
                             "splunklink.py": "/usr/local/lib/opsx/splunklink.py"},
+    "OpsX-Install-Diagnostic": {"opsx-diag": "/usr/local/bin/opsx-diag", "diag.py": "/usr/local/lib/opsx/diag.py"},
 }
-LABELS = {"OpsX-Install-Recovery": "Discovery and backup agent", "OpsX-Install-Files": "File reader", "OpsX-Install-Splunk": "Splunk tools", "OpsX-Install-SplunkChange": "Splunk change tools"}
-SSH_USERS = {"OpsX-Install-Recovery": ["opsx-recover"], "OpsX-Install-Files": ["opsx-fsread"], "OpsX-Install-Splunk": ["opsx-splunkconf"]}
+LABELS = {"OpsX-Install-Recovery": "Discovery and backup agent", "OpsX-Install-Files": "File reader", "OpsX-Install-Splunk": "Splunk tools", "OpsX-Install-SplunkChange": "Splunk change tools", "OpsX-Install-Diagnostic": "Diagnostic commands"}
+SSH_USERS = {"OpsX-Install-Recovery": ["opsx-recover"], "OpsX-Install-Files": ["opsx-fsread"], "OpsX-Install-Splunk": ["opsx-splunkconf"], "OpsX-Install-Diagnostic": ["opsx-diag"]}
 LINK_FILE = "/var/lib/opsx/splunk-link"
 RECOVERY_CONF = "/etc/opsx/recovery.conf"
 ENVS = {"p": "production", "s": "staging", "t": "test", "l": "lab"}
@@ -163,10 +169,10 @@ def installer_document(name):
     })
 
 
-def documents(control, change):
-    out = {d: (HERE / "agents" / (d + ".json")).read_text() for d in SERVER_DOCS + (CONTROL_DOCS if control else []) + (CHANGE_DOCS if change else [])}
+def documents(control, change, commands):
+    out = {d: (HERE / "agents" / (d + ".json")).read_text() for d in SERVER_DOCS + (CONTROL_DOCS if control else []) + (CHANGE_DOCS if change else []) + (COMMAND_DOCS if commands else [])}
     for n in BUNDLES:
-        if change or n != "OpsX-Install-SplunkChange":
+        if {"OpsX-Install-SplunkChange": change, "OpsX-Install-Diagnostic": commands}.get(n, True):
             out[n] = installer_document(n)
     return out
 
@@ -190,7 +196,7 @@ class Aws:
     def __init__(self):
         self.account = aws(["sts", "get-caller-identity"])["Account"]
         self.report_region = None
-        self.state = {"v": 1, "s": SESSION, "stage": "discovering", "account": self.account, "regions": [], "cost": False, "control": False, "change": False, "env": "production", "servers": [], "msg": ""}
+        self.state = {"v": 1, "s": SESSION, "stage": "discovering", "account": self.account, "regions": [], "cost": False, "control": False, "change": False, "commands": False, "manage": False, "env": "production", "servers": [], "msg": ""}
 
     def report(self, stage=None, msg=None):
         """Progress for OpsX's page: one SSM parameter with names and states, never a secret. Failing to write it is no reason to stop."""
@@ -291,6 +297,28 @@ def deploy_stack(region, principal, **on):
         json.dump(template(), f)
         f.flush()
         return cfn_deploy(STACK, region, f.name, ["Principal=" + principal] + [k + "=" + ("yes" if v else "no") for k, v in sorted(on.items())], "opsx:instance=" + TAG)
+
+
+def manage_stack(regions):
+    """Where this account's management roles are, and their stack; (None, {}) when there are none."""
+    for r in regions:
+        st = (aws(["cloudformation", "describe-stacks", "--stack-name", MANAGE_STACK], r, allow="does not exist") or {}).get("Stacks", [])
+        if st:
+            return r, st[0]
+    return None, {}
+
+
+def deploy_manage(home, principal, regions):
+    """The roles OpsX changes EC2 with (the same stack as Cloud › Accounts › Enable management makes). What they allow is
+    kept apart from reading, and an earlier yes to the larger role stays."""
+    at, st = manage_stack(regions)
+    had = {p["ParameterKey"]: p["ParameterValue"] for p in st.get("Parameters", [])}
+    all_regions = sorted(set(regions) | set(filter(None, had.get("Regions", "").split(","))))
+    path = str(HERE / "agents" / "manage-template.json")
+    with tempfile.NamedTemporaryFile("w", suffix=".json") as f:
+        f.write(pathlib.Path(path).read_text().replace("@@TAG@@", TAG).replace("@@EXTERNAL_ID@@", P["ext"]))
+        f.flush()
+        cfn_deploy(MANAGE_STACK, at or home, f.name, ["Principal=" + principal, "Regions=" + ",".join(all_regions), "Modify=" + had.get("Modify", "no")], "opsx:instance=" + TAG)
 
 
 def attach_profile(i, name):
@@ -613,17 +641,21 @@ def connect_account(a):
     a.state["cost"] = ask("Read costs too? AWS charges about $0.01 per Cost Explorer request; OpsX makes at most 20 a day.", old.get("Cost") == "yes")
     a.state["control"] = bool(chosen) and ask(CONTROL, old.get("Control", "yes") == "yes")
     a.state["change"] = bool(chosen) and ask("Let OpsX change Splunk's configuration files later? Off in OpsX until an admin switches it on, and every change there needs approval.", old.get("Change") == "yes")
+    a.state["commands"] = bool(chosen) and ask(COMMANDS, old.get("Commands", "yes") == "yes")
     home = (host or {}).get("region") or (chosen or [{}])[0].get("region") or os.environ.get("AWS_REGION") or "us-east-1"
     regions = list(dict.fromkeys([home] + [i["region"] for i in found]))[:10]
     a.state["regions"] = regions
+    a.state["manage"] = bool(found) and ask(MANAGE, bool(manage_stack(regions)[0]))
     storage = storage_plan(a, principal, "--change" in sys.argv)
 
     fixes, plan = ssm_fixes(chosen, host, principal)
-    docs = documents(a.state["control"], a.state["change"])
+    docs = documents(a.state["control"], a.state["change"], a.state["commands"])
     say("\nThis will create or update in account %s:" % a.account)
     if not principal:
         say("  - on the OpsX server %s: a role%s, and instance metadata set to IMDSv2 only, hop limit 2 (OpsX runs in containers)" % (label(host), " (kept, gets one right: use OpsX's roles)" if host["profile"] else " that may only use OpsX's roles"))
-    say("  - IAM roles OpsX may use (stack %s in %s): read-only%s%s%s%s" % (STACK, home, ", cost" if a.state["cost"] else "", ", OpsX's own agents on the servers you chose" if chosen else "", ", Splunk service control" if a.state["control"] else "", ", Splunk configuration changes" if a.state["change"] else ""))
+    say("  - IAM roles OpsX may use (stack %s in %s): read-only%s%s%s%s" % (STACK, home, ", cost" if a.state["cost"] else "", ", OpsX's own agents on the servers you chose" if chosen else "", ", Splunk service control" if a.state["control"] else "", ", Splunk configuration changes" if a.state["change"] else "") + (", diagnostic commands" if a.state["commands"] else ""))
+    if a.state["manage"]:
+        say("  - a separate role to start, stop and reboot instances, tag and snapshot (stack %s), only in: %s" % (MANAGE_STACK, ", ".join(regions)))
     if chosen:
         say("  - SSM documents %s" % ", ".join(sorted(docs)))
         say("  - the tag opsx-enroll=allowed on %s" % ", ".join(i["name"] or i["id"] for i in chosen))
@@ -640,7 +672,9 @@ def connect_account(a):
             attach_profile(host, "OpsX-Server-" + TAG)
         aws(["ec2", "modify-instance-metadata-options", "--instance-id", host["id"], "--http-tokens", "required", "--http-put-response-hop-limit", "2"], host["region"])
     say("OpsX's role: " + principal)
-    deploy_stack(home, principal, Cost=a.state["cost"], Control=a.state["control"], Change=a.state["change"])
+    deploy_stack(home, principal, Cost=a.state["cost"], Control=a.state["control"], Change=a.state["change"], Commands=a.state["commands"])
+    if a.state["manage"]:
+        deploy_manage(home, principal, regions)
     roles = "arn:aws:iam::%s:role/OpsX-*-%s" % (a.account, TAG)
     if principal.split(":")[4] == a.account:
         aws(["iam", "put-role-policy", "--role-name", principal.split("/")[-1], "--policy-name", "OpsXAssume-" + TAG, "--policy-document",
@@ -774,12 +808,14 @@ def update_account(a, linux, host, principal, old, home):
     say("OpsX knows this account already%s. Comparing it with this OpsX version…" % (" (environment %s)" % env if env else ""))
     if not env:
         env = ask_environment()
-    on = {"Cost": old.get("Cost") == "yes", "Control": old.get("Control") == "yes", "Change": old.get("Change") == "yes"}
+    on = {"Cost": old.get("Cost") == "yes", "Control": old.get("Control") == "yes", "Change": old.get("Change") == "yes", "Commands": old.get("Commands") == "yes"}
+    if "Commands" not in old and any(i["tags"].get("opsx-enroll") == "allowed" for i in linux):
+        on["Commands"] = ask(COMMANDS, True)  # new in this version, so never answered here
     chosen = [i for i in linux if i["tags"].get("opsx-enroll") == "allowed"][:25]
     others = [i for i in linux if i not in chosen and not (host and i["id"] == host["id"])]
     regions = list(dict.fromkeys([home] + [i["region"] for i in linux]))[:10]
-    a.state.update(env=env, cost=on["Cost"], control=on["Control"], change=on["Change"], regions=regions)
-    docs = documents(on["Control"], on["Change"])
+    a.state.update(env=env, cost=on["Cost"], control=on["Control"], change=on["Change"], commands=on["Commands"], regions=regions)
+    docs = documents(on["Control"], on["Change"], on["Commands"])
     todo, fine = [], []
 
     stack = stack_state(home, principal, on)
@@ -796,6 +832,15 @@ def update_account(a, linux, host, principal, old, home):
         else:
             todo.append("Let OpsX's role %s use its roles here (missing or changed)" % role)
             policy_todo = True
+    # The management roles, if this account has them, follow this version too.
+    at, st = manage_stack(regions)
+    a.state["manage"] = bool(at)
+    manage_todo = False
+    if at:
+        body = (aws(["cloudformation", "get-template", "--stack-name", MANAGE_STACK], at) or {}).get("TemplateBody")
+        want = json.loads((HERE / "agents" / "manage-template.json").read_text().replace("@@TAG@@", TAG).replace("@@EXTERNAL_ID@@", P["ext"]))
+        manage_todo = (json.loads(body) if isinstance(body, str) else body) != want
+        (todo if manage_todo else fine).append("Management roles (stack %s): older → update to this OpsX version" % MANAGE_STACK if manage_todo else "management roles")
     doc_todo = {}
     for r in sorted({i["region"] for i in chosen}):
         for n, c in sorted(docs.items()):
@@ -816,7 +861,7 @@ def update_account(a, linux, host, principal, old, home):
     up = {r: online(r) for r in {i["region"] for i in chosen}}
     reachable = [i for i in chosen if i["state"] == "running" and i["id"] in up[i["region"]]]
     known = {x[0]: x for x in P.get("servers", []) if x and x[0]}
-    names = ["OpsX-Install-Recovery", "OpsX-Install-Files", "OpsX-Install-Splunk"]
+    names = ["OpsX-Install-Recovery", "OpsX-Install-Files", "OpsX-Install-Splunk"] + (["OpsX-Install-Diagnostic"] if on["Commands"] else [])
     have_docs = {r: {n for n in names if doc_state(r, n, docs[n]) != "missing"} for r in {i["region"] for i in reachable}}
     with concurrent.futures.ThreadPoolExecutor(8) as pool:
         seen = dict(zip([i["id"] for i in reachable], pool.map(lambda i: agents_on(i, [n for n in names if n in have_docs[i["region"]]]), reachable)))
@@ -856,6 +901,8 @@ def update_account(a, linux, host, principal, old, home):
 
     if stack != "same":
         deploy_stack(home, principal, **on)
+    if manage_todo:
+        deploy_manage(home, principal, regions)
     if policy_todo:
         aws(["iam", "put-role-policy", "--role-name", role, "--policy-name", "OpsXAssume-" + TAG, "--policy-document", json.dumps(policy)])
     a.report_region = home
@@ -876,7 +923,7 @@ def remove_aws():
         raise Stop("Nothing was changed.")
     regions = [r["RegionName"] for r in aws(["ec2", "describe-regions"], os.environ.get("AWS_REGION") or "us-east-1")["Regions"]]
     for r in regions:
-        for d in SERVER_DOCS + CONTROL_DOCS + CHANGE_DOCS + list(BUNDLES):
+        for d in SERVER_DOCS + CONTROL_DOCS + CHANGE_DOCS + COMMAND_DOCS + list(BUNDLES):
             if mine(r, d):
                 aws(["ssm", "delete-document", "--name", d], r)
                 say("  removed %s (%s)" % (d, r))
@@ -884,6 +931,9 @@ def remove_aws():
             aws(["cloudformation", "delete-stack", "--stack-name", STACK], r)
             aws(["ssm", "delete-parameter", "--name", REPORT], r, allow="ParameterNotFound")
             say("  removing the roles (stack %s in %s)" % (STACK, r))
+        if aws(["cloudformation", "describe-stacks", "--stack-name", MANAGE_STACK], r, allow="does not exist"):
+            aws(["cloudformation", "delete-stack", "--stack-name", MANAGE_STACK], r)
+            say("  removing the management roles (stack %s in %s)" % (MANAGE_STACK, r))
         st = backup_stack(r)
         if st:
             b = {p["ParameterKey"]: p["ParameterValue"] for p in st.get("Parameters", [])}.get("Bucket", "?")
@@ -965,10 +1015,11 @@ def connect_server():
         raise Stop("Nothing was changed.")
     env = ask_environment()
     control = splunk and ask(CONTROL, True)
-    names = ["OpsX-Install-Recovery", "OpsX-Install-Files"] + (["OpsX-Install-Splunk"] if splunk else [])
+    commands = not via_aws and ask(COMMANDS, True)  # through AWS the account's own answer counts
+    names = ["OpsX-Install-Recovery", "OpsX-Install-Files"] + (["OpsX-Install-Splunk"] if splunk else []) + (["OpsX-Install-Diagnostic"] if commands else [])
     splunk = install_local(names, via_aws, True, control) and splunk
     link = sign_in() if splunk else None
-    give_line(osname, port, ec2, {"splunk": link, "hasSplunk": splunk, "control": bool(control and splunk), "env": env})
+    give_line(osname, port, ec2, {"splunk": link, "hasSplunk": splunk, "control": bool(control and splunk), "commands": bool(commands), "env": env})
 
 
 def install_local(names, via_aws, key, control):
@@ -977,7 +1028,7 @@ def install_local(names, via_aws, key, control):
     ssh = ["--ssh-key", P["ssh"]] if key and not via_aws else []
     ok = True
     for name in names:
-        extra = {"OpsX-Install-Recovery": ssh + REC_ARGS, "OpsX-Install-Files": ssh}.get(name, ["--config-ssh-key", P["ssh"]] if ssh else [])
+        extra = {"OpsX-Install-Recovery": ssh + REC_ARGS, "OpsX-Install-Files": ssh, "OpsX-Install-Diagnostic": ssh}.get(name, ["--config-ssh-key", P["ssh"]] if ssh else [])
         files = BUNDLES[name][0]
         with tempfile.TemporaryDirectory() as d:
             for n, f in files.items():
@@ -1028,7 +1079,7 @@ def known_server(ec2, keys):
     fps = {k[7:23] for k in keys}
     for x in P.get("servers", []):
         if (ec2 and x[0] == ec2["instance"]) or fps & set(x[1]):
-            return {"env": ENVS.get(x[2], "production"), "control": bool(x[3] & 1), "splunkOk": bool(x[3] & 2), "ssh": bool(x[3] & 4), "splunk": bool(x[3] & 8), "sshKey": x[4] if len(x) > 4 else None}
+            return {"env": ENVS.get(x[2], "production"), "control": bool(x[3] & 1), "splunkOk": bool(x[3] & 2), "ssh": bool(x[3] & 4), "splunk": bool(x[3] & 8), "commands": bool(x[3] & 16), "sshKey": x[4] if len(x) > 4 else None}
     return None
 
 
@@ -1102,7 +1153,8 @@ def update_server(known, splunk, via_aws, ec2, osname, port):
     token stay unless they don't work: a new SSH key only when OpsX's key isn't here or a new Splunk sign-in needs it."""
     control = known["control"] and splunk
     say("OpsX knows this server already (environment %s%s). Comparing it with this OpsX version…" % (known["env"], ", service control on" if control else ""))
-    names = ["OpsX-Install-Recovery", "OpsX-Install-Files"] + (["OpsX-Install-Splunk"] if splunk else [])
+    commands = not via_aws and (known["commands"] or ask(COMMANDS, True))
+    names = ["OpsX-Install-Recovery", "OpsX-Install-Files"] + (["OpsX-Install-Splunk"] if splunk else []) + (["OpsX-Install-Diagnostic"] if commands else [])
     users = [u for n in names for u in SSH_USERS[n]] + (["opsx-splunkctl"] if control else [])
     # OpsX's own check of its Splunk connection decides; a connection made by hand has no link file here and still works.
     relink = splunk and not known["splunkOk"]
@@ -1146,7 +1198,7 @@ def update_server(known, splunk, via_aws, ec2, osname, port):
     want_fp = key_fp(P["ssh"].split()[1]) if new_key else known["sshKey"]
     bad = [LABELS[n] for n in names if installed_state(n) != "ok"] + (["SSH access"] if not via_aws and not all(want_fp in authorized_fps(u) for u in users) else [])
     say("Checked: %s." % ("everything is current" if not bad else "still not right: " + ", ".join(bad)))
-    give_line(osname, port, ec2, {"splunk": link, "hasSplunk": splunk, "control": bool(control), "env": known["env"], "update": True, "sshKept": not via_aws and not new_key})
+    give_line(osname, port, ec2, {"splunk": link, "hasSplunk": splunk, "control": bool(control), "commands": bool(commands), "env": known["env"], "update": True, "sshKept": not via_aws and not new_key})
     if not todo:
         say("Pasting it is optional: OpsX then checks the whole connection again.")
 
@@ -1170,7 +1222,8 @@ def review():
     (out / "opsx-iam.json").write_text(json.dumps(template(), indent=1))
     (out / "opsx-backup-storage.yaml").write_text(pathlib.Path(backup_template_path()).read_text())
     (out / "opsx-backup-lifecycle.json").write_text(json.dumps({"Rules": BACKUP_RULES}, indent=1))
-    for n, c in documents(True, True).items():
+    (out / "opsx-manage-iam.json").write_text((HERE / "agents" / "manage-template.json").read_text().replace("@@TAG@@", TAG).replace("@@EXTERNAL_ID@@", P["ext"]))
+    for n, c in documents(True, True, True).items():
         (out / (n + ".json")).write_text(c)
     say("Written to ./opsx-review; this script and the agents are in %s. Nothing was changed." % HERE)
 

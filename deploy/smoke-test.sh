@@ -514,7 +514,7 @@ check "engineer cannot pause operations" 'HTTP403' "$(call "$JAR2" POST /aws/ope
 check "admin pauses all operations" '"paused":true' "$(call "$JAR" POST /aws/operations/settings '{"paused":true}')"
 check "nothing can be requested while paused" 'paused by an admin' "$(call "$JAR2" POST /aws/operations "{\"action\":\"ec2.start\",\"resourceRow\":\"$ROW\",\"idempotencyKey\":\"$(cat /proc/sys/kernel/random/uuid)\"}")"
 check "admin resumes operations" '"paused":false' "$(call "$JAR" POST /aws/operations/settings '{"paused":false}')"
-check "change-role policies generated from the catalog" '"sts:ExternalId"' "$(call "$JAR" GET "/aws/operations/iam?accountRef=$ACC")"
+check "no change-role policy is shown while OpsX has no AWS role to trust" 'no AWS role of its own' "$(call "$JAR" GET "/aws/operations/iam?accountRef=$ACC")"
 check "change connection refuses a role in another account" 'must be in account 123456789012' "$(call "$JAR" POST /aws/operations/connections "{\"accountRef\":\"$ACC\",\"roleArn\":\"arn:aws:iam::999999999999:role/OpsX-Operator-Routine\",\"externalId\":\"0123456789abcdef0123\"}")"
 CONN=$(call "$JAR" POST /aws/operations/connections "{\"accountRef\":\"$ACC\",\"roleArn\":\"arn:aws:iam::123456789012:role/OpsX-Operator-Routine\",\"externalId\":\"0123456789abcdef0123\"}")
 check "admin adds a change connection" '"id"' "$CONN"
@@ -530,7 +530,7 @@ echo "Phases 2b–5: critical approvals, tiers, templates, cloning, recovery, po
 CRIT=$(dc exec -T db psql -tA -U opsx -d opsx -c "INSERT INTO operations (action, tier, risk, account_ref, region, resource_row, resource_type, resource_id, preview, state_hash, decision, approvals_needed, status, requested_by, idempotency_key, expires_at) SELECT 'ec2.start', 'routine', 'critical', r.account_id, 'eu-north-1', r.id, 'ec2_instance', r.resource_id, '{\"live\":{},\"changes\":[],\"warnings\":[],\"cost\":\"\",\"policy\":{\"reason\":\"smoke\"}}', 'x', 'approve', 2, 'pending_approval', u.id, gen_random_uuid()::text, NOW() + interval '1 day' FROM aws_resources r, users u WHERE r.id = '$ROW' AND u.email = 'eve@lab.io' RETURNING id" | head -1)
 check "critical approval refused without the password" 'enter your current password' "$(call "$JAR" POST "/aws/operations/$CRIT/approve" '{}')"
 check "critical approval with the password counts one of two" '"approvals":1' "$(call "$JAR" POST "/aws/operations/$CRIT/approve" '{"password":"long-password-123"}')"
-check "build-tier IAM: deletes only restore-test volumes, plus the deploy role" 'OpsXDeleteOnlyRestoreTests' "$(call "$JAR" GET "/aws/operations/iam?accountRef=$ACC&tier=build")"
+check "the same for the build tier" 'no AWS role of its own' "$(call "$JAR" GET "/aws/operations/iam?accountRef=$ACC&tier=build")"
 check "IAM refuses an unknown tier" 'HTTP400' "$(call "$JAR" GET "/aws/operations/iam?accountRef=$ACC&tier=admin")"
 check "modify-tier change connection added" '"id"' "$(call "$JAR" POST /aws/operations/connections "{\"accountRef\":\"$ACC\",\"tier\":\"modify\",\"roleArn\":\"arn:aws:iam::123456789012:role/OpsX-Operator-Modify\",\"externalId\":\"0123456789abcdef0123\"}")"
 check "catalog: an EC2 instance offers resize and image too" '"id":"ec2.resize"' "$(call "$JAR2" GET "/aws/operations/catalog?resourceRow=$ROW")"

@@ -28,6 +28,12 @@ Words for certainty, used the same way on every page and in reports:
 | **Unknown** | There should be an answer, but the evidence isn't there |
 | **Not available** | OpsX can't get this evidence (no permission, not supported) and says why |
 
+### Why a customer is Broken when Splunk is healthy
+
+A customer takes its **worst current check** across three areas: its telemetry (sources, log types, volume, quality, forwarders), its service (allowances and retention) and its Splunk (health report). One broken check is enough: a healthy Splunk doesn't prove that a firewall still sends to it. Closed problems don't count, and a result older than 15 minutes counts as Unknown, not as its last value.
+
+The customer's card and page name the checks that decide the state, since when, and what each one found ([charts.controller.ts](../../server/src/assurance/charts.controller.ts), `whyOf`). Problems of servers and AWS accounts are shown beside it, not mixed in.
+
 ## 2. The loop
 
 <!-- diagram: engineering/monitoring-lifecycle -->
@@ -499,6 +505,49 @@ The [topology](../../server/src/assurance/topology-model.ts) knows how a link ca
 A window for a customer or a Splunk mutes notifications. Checks, problems and evidence go on being recorded.
 
 ## 10. Servers and infrastructure
+
+A server has separate answers, and one never stands in for another: **power**, **connection**, **applications**, **files** and **commands** ([status.ts](../../server/src/execution/status.ts)).
+
+<!-- diagram: engineering/server-status -->
+```mermaid
+%% Purpose: how a server's power and connection are decided as two separate answers.
+flowchart TB
+  aws["AWS inventory<br/>instance state, read every 15 min"]
+  ssm["Systems Manager<br/>agent online, every 5 min"]
+  ssh["SSH<br/>sign-in with the pinned key, every 5 min"]
+  fresh{"AWS read<br/>within 45 min?"}
+  reach{"Answered<br/>within 20 min?"}
+  pw["Power<br/>Running · Starting · Stopping · Stopped"]
+  run["Power: Running<br/>it answered, so it runs"]
+  unkp["Power: Unknown<br/>never guessed from silence"]
+  ok["Connection: Reachable"]
+  bad["Connection: Unreachable<br/>with the last time it answered"]
+  unk["Connection: Unknown<br/>no way in, or OpsX couldn't ask"]
+  aws --> fresh
+  fresh -->|"yes"| pw
+  fresh -->|"no, or not in AWS"| reach
+  ssm --> reach
+  ssh --> reach
+  reach -->|"yes"| ok
+  ok -.->|"proves"| run
+  reach -->|"no"| bad
+  bad -.->|"proves nothing about"| unkp
+  reach -->|"not asked"| unk
+  classDef u fill:#f2f4f7,stroke:#667085
+  class unkp,unk u
+```
+
+<sub>Source: [server-status.mmd](../diagrams/engineering/server-status.mmd) · [SVG](../diagrams/engineering/server-status.svg)</sub>
+<!-- /diagram -->
+
+| Situation | Power | Connection |
+|---|---|---|
+| AWS says running, the agent doesn't answer | Running | Unreachable |
+| AWS says stopped | Stopped | Not a problem: a stopped server can't answer |
+| Not in AWS, doesn't answer | **Unknown** | Unreachable, with the last time it answered |
+| Not in AWS, answers | Running | Reachable |
+| AWS was read too long ago | Unknown, unless it answers | As checked |
+| AWS doesn't answer OpsX | As last read | Unknown: that says nothing about the server |
 
 <!-- diagram: engineering/infrastructure-investigation -->
 ```mermaid

@@ -167,6 +167,8 @@ Cost Explorer charges per request, so every call first takes a unit from a daily
 
 In production each is one level higher. Tags, stop and reboot always need an approver. The path from request to result: [operations](../automation/operations.md). There is no delete action.
 
+**Set up:** *Cloud › Accounts › Enable management* gives one command for CloudShell; OpsX finds and checks the role by itself ([how](../operations/aws-control-center.md#set-up-admin-once-per-account)). The trust policy always names the role AWS says OpsX runs as.
+
 ## 9. When something is missing
 
 | You see | Meaning | Do |

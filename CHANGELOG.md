@@ -2,6 +2,26 @@
 
 Versions follow [Semantic Versioning](https://semver.org). What a user must do is marked **Do**.
 
+## 3.2.0 — 14 December 2026
+
+### New
+- **Commands** are part of the connection. The script asks once; OpsX installs a program with a fixed list of read-only commands, checks it, and proposes eight rules a SOC lead approves. No shell ([ADR-0027](docs/decisions/ADR-0027-automatic-access-and-accountability.md)).
+- **Enable management** of an AWS account with one command. Nothing is pasted back; OpsX finds the role, checks it with `DryRun` and asks for approval on every change.
+- **Server status:** power, connection, applications, files and commands as separate answers with their evidence, on cards, lists and the server's page. A server that doesn't answer is never called stopped.
+- **Change history records everything:** refused requests, sign-out, background jobs, and any configuration row changed in the database, with the person's id and role at that moment, the origin, values before and after, the approver, and one id that ties an action together. Changes made in Splunk itself appear where its change tracker can be searched. New filters, *What OpsX can and can't see*, and a [coverage list](docs/security/audit-coverage.md) that stops the build when something isn't decided.
+- **Why a customer isn't healthy** stands on its card and page, check by check.
+
+### Changed
+- *Health & queues* is gone from the Splunk page. Queues and forwarders are in *Performance*, recovered problems in *Overview*. Old links still work.
+- *Cloud › Resources*: every category stays visible, counts don't change with the category you choose, *All* is their sum, and a category OpsX couldn't read says so instead of 0. Type and Region filter all resources, not only the first 1,000.
+- *Volume & Quality*: hours missed while OpsX was off are filled in from Splunk (8 days back). Zero events and "not measured" look different, and the reason for a gap is written out.
+
+### Fixed
+- The trust policy shown for a change role could name a sentence instead of a role, which AWS refuses.
+- CloudTrail entries and AWS changes now name the customer of a registered server.
+
+**Do** to update: `cli/opsxctl backup`, `git pull`, set `OPSX_VERSION='3.2.0'` in `deploy/.env`, `cli/opsxctl start`. Two migrations run by themselves and only add. Then **do** once: *Add connection* on each server for commands, *Enable management* for each AWS account you want to change.
+
 ## 3.1.0 — 13 December 2026
 
 - **EC2 instances:** Start, Stop and Reboot stand under the instance's name and follow the state AWS reports at that moment. Approval, read-back and history are as before. When a button is off, the page says why, in one sentence.

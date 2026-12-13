@@ -23,10 +23,10 @@
 | Frontend | [Guide](frontend/README.md), [navigation](frontend/navigation.md), [design language](frontend/design-language.md) | [Routes](frontend/route-reference.md), [components](frontend/component-reference.md) |
 | Backend | [Guide](backend/README.md) | [Modules](backend/module-reference.md) |
 | Database | [Guide](database/README.md) | [Schema](database/schema-reference.md) |
-| API | [Guide](api/README.md) | [431 routes](api/reference.md), [openapi.json](api/openapi.json) |
+| API | [Guide](api/README.md) | [433 routes](api/reference.md), [openapi.json](api/openapi.json) |
 | Integrations | [Overview](integrations/README.md), [Splunk](integrations/splunk.md), [AWS](integrations/aws.md), [SSH and SSM](integrations/ssh-and-ssm.md), [email](integrations/email.md), [HTTP](integrations/http-apis.md) | |
 | Engineering logic | [How OpsX decides](engineering/README.md) | [Every check](engineering/assurance-checks.md) |
-| Security | [Architecture](security/README.md), [threat model](security/threat-model.md) | |
+| Security | [Architecture](security/README.md), [threat model](security/threat-model.md), [audit](security/audit.md) | [What is recorded](security/audit-coverage.md) |
 | Automation and change | [Overview](automation/README.md), [operations](automation/operations.md), [workflows](automation/workflow-studio.md), [change requests](automation/change-management.md), [change history](automation/change-tracking.md) | |
 | Recovery | [Guide](recovery/README.md), [without OpsX](recovery/independent-recovery.md) | |
 | Deployment | [Install, update, roll back](deployment/README.md) | |

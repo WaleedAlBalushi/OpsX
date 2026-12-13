@@ -3,6 +3,9 @@ import { pool, query } from "./db";
 import { expireApprovals } from "./workflows/approvals";
 import { executeRun, loadSettings } from "./workflows/engine";
 import { registerAll } from "./workflows/nodes";
+import { runFor, setProcessOrigin } from "./request-context";
+
+setProcessOrigin("workflow");
 
 // Workflow runner: its own process and container, separate from the assurance worker (ADR-0009). It only touches the
 // workflow tables and the read-only connectors; if it stops, monitoring carries on unchanged.
@@ -29,7 +32,8 @@ async function start(id: string) {
   const ac = new AbortController();
   active.set(id, ac);
   try {
-    await executeRun(id, ac.signal);
+    const who = (await query<{ started_by: string | null }>("SELECT started_by::text FROM workflow_runs WHERE id = $1", [id]))[0];
+    await runFor("workflow", who?.started_by ?? null, id, () => executeRun(id, ac.signal));
   } catch (e) {
     await query(
       "UPDATE workflow_runs SET status = 'failed', error = $2, finished_at = NOW() WHERE id = $1 AND status = 'running'",

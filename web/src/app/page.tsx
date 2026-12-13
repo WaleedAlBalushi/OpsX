@@ -320,7 +320,8 @@ export function FilterChips({
   label: string;
   value: string;
   onChange: (k: string) => void;
-  options: Array<{ key: string; label: string; count: number; tone?: Tone }>;
+  /** `note` says what the count can't: a part of it wasn't read. */
+  options: Array<{ key: string; label: string; count: number; tone?: Tone; note?: string; title?: string }>;
 }) {
   return (
     <div role="group" aria-label={label} className="flex flex-wrap items-center gap-1.5">
@@ -329,13 +330,15 @@ export function FilterChips({
           key={o.key}
           type="button"
           aria-pressed={value === o.key}
+          title={o.title}
           onClick={() => onChange(value === o.key && o.key ? "" : o.key)}
           className={cn(
             "ox-chip",
           )}
         >
           {o.label}
-          <span className={cn("font-medium tabular-nums", o.count && o.tone ? toneText(o.tone) : "text-foreground")}>{o.count}</span>
+          <span className={cn("font-medium tabular-nums", o.count && o.tone ? toneText(o.tone) : "text-foreground")}>{o.note === "not read" ? "?" : o.count}</span>
+          {o.note && <span className="text-xs text-status-warn">{o.note}</span>}
         </button>
       ))}
     </div>

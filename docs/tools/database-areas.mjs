@@ -12,7 +12,7 @@ export const AREAS = [
     show: { customers: ["code", "timezone"], connections: ["host", "settings"], customer_indexes: ["index_name"] },
   },
   {
-    id: "assurance", title: "Assurance: facts, baselines, results", match: /^(discovery_runs|discovered_facts|baseline_items|assurance_results|worker_.*|kpi_snapshots|delivery_checks|lab_runs)$/,
+    id: "assurance", title: "Assurance: facts, baselines, results", match: /^(discovery_runs|discovered_facts|baseline_items|assurance_results|worker_.*|kpi_snapshots|delivery_checks|lab_runs|volume_hours)$/,
     text: "What discovery found, what a person approved as expected, what each check answered, and the proofs built on it.",
     show: { discovered_facts: ["value", "observed_at"], baseline_items: ["expected_value", "version", "sensitivity", "provenance"], assurance_results: ["evidence", "evaluated_at", "explanation"], delivery_checks: ["fingerprint", "signature"] },
   },
@@ -26,7 +26,7 @@ export const AREAS = [
     text: "Resources and relationships a person recorded, and saved diagram positions. Everything else on a map is computed from other tables.",
   },
   {
-    id: "changes", title: "Changes, sharing and reports", match: /^(change_.*|activity_.*|report_documents)$/,
+    id: "changes", title: "Changes, sharing and reports", match: /^(change_.*|activity_.*|report_documents|record_changes|splunk_changes)$/,
     text: "Change requests with their whole history, the hash-chained activity log, what was sent to a manager, and generated reports.",
     show: { activity_events: ["prev_hash", "hash", "occurred_at"], report_documents: ["fingerprint", "signature", "audience"], change_shares: ["kind"] },
   },
