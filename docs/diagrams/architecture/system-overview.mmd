@@ -1,0 +1,51 @@
+%% Purpose: the system on one A4 page, release 3.2.0. Thin line: reads. Thick line: a change, only after approval. Red: can change infrastructure. Dashed: a key. Numbered boxes are the security boundaries. Full detail: opsx-master-architecture.
+flowchart TB
+  subgraph b1["1 · Users' browsers"]
+    people["Viewer, Engineer,<br/>SOC lead, Admin"]
+    webui["Web app<br/>React, served by nginx"]
+  end
+
+  subgraph b2["2 · OpsX server · Docker containers"]
+    api["NestJS API<br/>deny by default: session, role,<br/>customer scope, CSRF header<br/>every write audited"]
+    db[("PostgreSQL 17<br/>state, audit log,<br/>sealed secrets")]
+    key["Master key<br/>deploy/.env,<br/>outside the database"]
+    subgraph bg["Background processes"]
+      worker["worker<br/>discovery, checks, situations,<br/>recovery checks, backups"]
+      runner["workflow-runner<br/>diagnostic workflows,<br/>sandbox"]
+      collector["aws-collector<br/>inventory, exposure,<br/>cost"]
+      operator["operator<br/>approved changes only:<br/>recheck, run once, read back"]
+    end
+    readpath["Read-only connections<br/>Splunk read-only token · fixed read commands<br/>AWS Describe, List, Get"]
+    changepath["Change connections<br/>catalogued actions · fixed programs<br/>AWS change role"]
+  end
+
+  subgraph b3["3 · Customer environments"]
+    splunk[("Splunk Enterprise<br/>REST API, port 8089")]
+    linux["Linux servers<br/>fixed OpsX programs,<br/>SSH or SSM"]
+  end
+
+  subgraph b4["4 · AWS"]
+    awsread["Monitoring role<br/>read APIs"]
+    awschange["Change role<br/>start, stop, reboot,<br/>tags, EBS snapshot"]
+    s3[("S3 backup bucket<br/>encrypted Restic data")]
+  end
+
+  people --> webui
+  webui -->|"HTTPS, session cookie"| api
+  api <-->|"SQL"| db
+  bg <-->|"SQL: jobs, results"| db
+  key -.->|"opens secrets"| db
+
+  api & worker & runner & collector --> readpath
+  operator ==>|"after approval"| changepath
+  readpath --> splunk & linux & awsread
+  changepath ==> splunk & linux & awschange
+  worker ==>|"backups, approved policy"| linux
+  linux -->|"encrypted on the server"| s3
+
+  classDef change fill:#fdeceb,stroke:#b42318,color:#131c2e
+  classDef trust fill:#fff8e6,stroke:#e0b54a,color:#131c2e
+  classDef brand fill:#e6f3f2,stroke:#0b7a75,color:#131c2e
+  class operator,changepath,awschange change
+  class key,api trust
+  class readpath brand
