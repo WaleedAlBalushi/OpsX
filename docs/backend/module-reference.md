@@ -2305,9 +2305,9 @@ Recovery support routes (ADR-0026): discover everything now, OpsX's own backup n
 
 ### [exports.controller.ts](../../server/src/recovery/exports.controller.ts)
 
-Application backups to S3 (ADR-0016 amendment 4): backups, history, keys and backup policies. Home: Infrastructure › Recovery. One backup = one application, straight from its server to S3 with Restic. Engineers request; a SOC lead or admin other than the requester approves (Admin Override only for an admin's own low or medium backup in a permitted non-production environment). An approved backup policy is the standing approval for that application's routine runs, scheduled or "Back up now"; secrets or downtime need an approval each time. OpsX restores nothing: the backup is the engineer's. Downloads, retrieval commands and deletions need the password again.
+Application backups to S3 (ADR-0016 amendment 4): backups, history, keys and backup policies. Home: Infrastructure › Recovery. One backup = one application, straight from its server to S3 with Restic. Backups are started in workspace.controller.ts (ADR-0026 amendment 1, decision 3): an engineer's "Back up now" and saved schedules start at once, secrets need a SOC lead or admin with their password, and a backup that needs downtime is not started. This controller lists jobs and keeps approve/reject for a job that still waits for a decision (a SOC lead or admin other than the requester; Admin Override only for an admin's own low or medium backup in a permitted non-production environment).
 
-*521 lines · tables: `backup_policies`, `recovery_agents`, `recovery_jobs`, `recovery_keys`, `recovery_packages`, `recovery_stores`, `recovery_tests`, `servers`, `users` · tests: [environment.test.ts](../../server/src/recovery/environment.test.ts)*
+*523 lines · tables: `backup_policies`, `recovery_agents`, `recovery_jobs`, `recovery_keys`, `recovery_packages`, `recovery_stores`, `recovery_tests`, `servers`, `users` · tests: [environment.test.ts](../../server/src/recovery/environment.test.ts)*
 
 - `partsThatCount(cs)`: The parts that decide a backup's status: the system settings next to an application are extra; a backup of the system settings alone is decided by them.
 - `packageStatus(p)`: Verified = the agent's completeness checks all passed and OpsX re-read every file against the signed index (L1). A package in a server folder can't be re-read by OpsX: complete at most. Older packages have no completeness record.
@@ -2341,7 +2341,7 @@ Backup jobs (ADR-0016 amendment 4): after an approval, OpsX signs a plan, hands 
 - `planChunks(job, plan)`: Splits a signed plan into the agent's prepare calls (each argument stays under the channel's 6,000 characters).
 - `sealKeyOf(a)`: The server's own public key (agent 0.4.1+), asked again once when OpsX's copy has none.
 - `recipients()`: Active recovery keys (public only). At least one primary is required: each repository's password is escrowed to them.
-- `startExport(jobId)`: Called once a person (or a policy's standing approval) approved a backup: repository → sealed plan → agent → start.
+- `startExport(jobId)`: Called once a backup job is approved (Back up now, a schedule, or a decision): repository → sealed plan → agent → start.
 - `renewSession(j, a)`: A new one-hour session for a running or resumed backup, sealed to the server's key and signed by OpsX.
 - `continueJob(j, a)`: Resumes an interrupted backup: a fresh session, then the agent goes on (parts already in S3 aren't sent again).
 - `pollJob(jobId)`: One look at a running job on its agent (the worker calls this every 15 s).
@@ -2415,9 +2415,9 @@ Backup policies (ADR-0026 §4, §6): when a policy runs (time zones, days, inter
 
 ### [policy-run.ts](../../server/src/recovery/policy-run.ts)
 
-Running backup policies (ADR-0026 §4): each run expands the policy's scope against the newest discoveries and queues one job per target under the policy's standing approval. Secrets or downtime wait for an approval each time. The queue starts jobs one per server and at most OPSX_BACKUP_CONCURRENCY at once. Failed runs are retried (an interrupted one resumes) up to the policy's limit; then a notice goes out. Retention keeps the last usable backup.
+Running backup policies (ADR-0026 §4): each run expands the policy's scope against the newest discoveries and queues one job per target under the schedule, approved by the person who saved it. Secrets go in only when a SOC lead or admin authorised them for that schedule; a target that needs downtime is skipped, never queued. The queue starts jobs one per server and at most OPSX_BACKUP_CONCURRENCY at once. Failed runs are retried (an interrupted one resumes) up to the policy's limit; then a notice goes out. Retention keeps the last usable backup.
 
-*167 lines · tables: `backup_policies`, `recovery_agents`, `recovery_custom_paths`, `recovery_jobs`, `recovery_packages`, `servers` · no unit test of its own*
+*168 lines · tables: `backup_policies`, `recovery_agents`, `recovery_custom_paths`, `recovery_jobs`, `recovery_packages`, `servers` · no unit test of its own*
 
 - `CONCURRENCY`
 - `scopeServers(customers)`: Servers a policy may reach (agents set up, not deleted), with their newest discovery.

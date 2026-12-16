@@ -3661,7 +3661,7 @@ Back up what is ticked, now. Routine items start at once (one per server at a ti
 
 The package as one tar file (its encrypted parts, index, README and the restore tool).
 
-- **Handler:** [`RecoveryTransferController.downloadFile`](../../server/src/recovery/exports.controller.ts#L491)
+- **Handler:** [`RecoveryTransferController.downloadFile`](../../server/src/recovery/exports.controller.ts#L493)
 - **Who:** nobody needs to sign in
 - **Path:** `token`
 - **Returns:** 200 written by the handler (a file or a redirect)
@@ -3692,7 +3692,7 @@ The one command to paste on a server (agent + installer, readable). Nothing runs
 
 Backup jobs, newest first, with their progress.
 
-- **Handler:** [`RecoveryExportsController.jobs`](../../server/src/recovery/exports.controller.ts#L222)
+- **Handler:** [`RecoveryExportsController.jobs`](../../server/src/recovery/exports.controller.ts#L224)
 - **Who:** engineer, soc_lead, admin · **Scope:** refused to accounts limited to some customers
 - **Query:** `serverId`, `policyId`
 - **Returns:** 200 [object]
@@ -3703,7 +3703,7 @@ Backup jobs, newest first, with their progress.
 
 One backup job with its steps.
 
-- **Handler:** [`RecoveryExportsController.job`](../../server/src/recovery/exports.controller.ts#L229)
+- **Handler:** [`RecoveryExportsController.job`](../../server/src/recovery/exports.controller.ts#L231)
 - **Who:** engineer, soc_lead, admin · **Scope:** refused to accounts limited to some customers
 - **Path:** `id`
 - **Returns:** 200 object
@@ -3714,7 +3714,7 @@ One backup job with its steps.
 
 A SOC lead or admin other than the requester approves; high risk needs the password again.
 
-- **Handler:** [`RecoveryExportsController.approve`](../../server/src/recovery/exports.controller.ts#L243)
+- **Handler:** [`RecoveryExportsController.approve`](../../server/src/recovery/exports.controller.ts#L245)
 - **Who:** soc_lead, admin · **Scope:** refused to accounts limited to some customers
 - **Path:** `id`
 - **Body:** `password`, `note`
@@ -3726,7 +3726,7 @@ A SOC lead or admin other than the requester approves; high risk needs the passw
 
 Stop a backup job: the agent is told to stop, then its temporary files on the server are removed.
 
-- **Handler:** [`RecoveryExportsController.cancel`](../../server/src/recovery/exports.controller.ts#L285)
+- **Handler:** [`RecoveryExportsController.cancel`](../../server/src/recovery/exports.controller.ts#L287)
 - **Who:** engineer, soc_lead, admin · **Scope:** refused to accounts limited to some customers
 - **Path:** `id`
 - **Returns:** 201 { cancelled }
@@ -3737,7 +3737,7 @@ Stop a backup job: the agent is told to stop, then its temporary files on the se
 
 Resumes an interrupted backup with a fresh S3 session: what reached S3 already isn't sent again.
 
-- **Handler:** [`RecoveryExportsController.continueJob`](../../server/src/recovery/exports.controller.ts#L306)
+- **Handler:** [`RecoveryExportsController.continueJob`](../../server/src/recovery/exports.controller.ts#L308)
 - **Who:** engineer, soc_lead, admin · **Scope:** refused to accounts limited to some customers
 - **Path:** `id`
 - **Returns:** 201 { continued }
@@ -3748,7 +3748,7 @@ Resumes an interrupted backup with a fresh S3 session: what reached S3 already i
 
 Reject a backup that waits for approval.
 
-- **Handler:** [`RecoveryExportsController.reject`](../../server/src/recovery/exports.controller.ts#L272)
+- **Handler:** [`RecoveryExportsController.reject`](../../server/src/recovery/exports.controller.ts#L274)
 - **Who:** soc_lead, admin · **Scope:** refused to accounts limited to some customers
 - **Path:** `id`
 - **Body:** `note`
@@ -3760,7 +3760,7 @@ Reject a backup that waits for approval.
 
 Add a recovery public key (age). OpsX never sees the private key.
 
-- **Handler:** [`RecoveryExportsController.addKey`](../../server/src/recovery/exports.controller.ts#L194)
+- **Handler:** [`RecoveryExportsController.addKey`](../../server/src/recovery/exports.controller.ts#L196)
 - **Who:** admin · **Scope:** refused to accounts limited to some customers
 - **Body:** `name`, `publicKey`, `role`
 - **Returns:** 201 { id }
@@ -3771,7 +3771,7 @@ Add a recovery public key (age). OpsX never sees the private key.
 
 Retire a recovery key: nothing new is sealed to it. Older backups still need its private part.
 
-- **Handler:** [`RecoveryExportsController.retireKey`](../../server/src/recovery/exports.controller.ts#L210)
+- **Handler:** [`RecoveryExportsController.retireKey`](../../server/src/recovery/exports.controller.ts#L212)
 - **Who:** admin · **Scope:** refused to accounts limited to some customers
 - **Path:** `id`
 - **Returns:** 200 { retired }
@@ -3792,7 +3792,7 @@ OpsX's own backup now (database, settings, history, schedules; the master key es
 
 The backups, newest first, with their verification.
 
-- **Handler:** [`RecoveryExportsController.packages`](../../server/src/recovery/exports.controller.ts#L321)
+- **Handler:** [`RecoveryExportsController.packages`](../../server/src/recovery/exports.controller.ts#L323)
 - **Who:** engineer, soc_lead, admin · **Scope:** refused to accounts limited to some customers
 - **Query:** `serverId`
 - **Returns:** 200 [{ status, results: {  }, state, integrity_ok, components: [{ adapter, complete }], level, job_state }]
@@ -3803,7 +3803,7 @@ The backups, newest first, with their verification.
 
 One backup with its contents, checks and verification.
 
-- **Handler:** [`RecoveryExportsController.pkg`](../../server/src/recovery/exports.controller.ts#L340)
+- **Handler:** [`RecoveryExportsController.pkg`](../../server/src/recovery/exports.controller.ts#L342)
 - **Who:** engineer, soc_lead, admin · **Scope:** refused to accounts limited to some customers
 - **Path:** `id`
 - **Returns:** 200 { tests: [object], results: {  }, signingKey: { pem, keyId }, state, integrity_ok, components: [{ adapter, complete }], level, job_state }
@@ -3814,7 +3814,7 @@ One backup with its contents, checks and verification.
 
 Delete one backup after the admin's password. A held backup is refused until it is released.
 
-- **Handler:** [`RecoveryExportsController.deletePkg`](../../server/src/recovery/exports.controller.ts#L461)
+- **Handler:** [`RecoveryExportsController.deletePkg`](../../server/src/recovery/exports.controller.ts#L463)
 - **Who:** admin · **Scope:** refused to accounts limited to some customers
 - **Path:** `id`
 - **Body:** `password`
@@ -3826,7 +3826,7 @@ Delete one backup after the admin's password. A held backup is refused until it 
 
 A download link valid for 10 minutes, after the password again (SOC lead or admin, and the server's download roles).
 
-- **Handler:** [`RecoveryExportsController.download`](../../server/src/recovery/exports.controller.ts#L434)
+- **Handler:** [`RecoveryExportsController.download`](../../server/src/recovery/exports.controller.ts#L436)
 - **Who:** soc_lead, admin · **Scope:** refused to accounts limited to some customers
 - **Path:** `id`
 - **Body:** `password`, `file`
@@ -3838,7 +3838,7 @@ A download link valid for 10 minutes, after the password again (SOC lead or admi
 
 The files of a backup in S3 (each one Restic snapshot), for downloads one by one.
 
-- **Handler:** [`RecoveryExportsController.files`](../../server/src/recovery/exports.controller.ts#L375)
+- **Handler:** [`RecoveryExportsController.files`](../../server/src/recovery/exports.controller.ts#L377)
 - **Who:** engineer, soc_lead, admin · **Scope:** refused to accounts limited to some customers
 - **Path:** `id`
 - **Returns:** 200 [{ name, bytes, sha256, snapshot, folder, files, paths: [string] \\| null, downloadable }]
@@ -3849,7 +3849,7 @@ The files of a backup in S3 (each one Restic snapshot), for downloads one by one
 
 Hold a backup so nothing removes it, or release it.
 
-- **Handler:** [`RecoveryExportsController.hold`](../../server/src/recovery/exports.controller.ts#L423)
+- **Handler:** [`RecoveryExportsController.hold`](../../server/src/recovery/exports.controller.ts#L425)
 - **Who:** soc_lead, admin · **Scope:** refused to accounts limited to some customers
 - **Path:** `id`
 - **Body:** `held`
@@ -3861,7 +3861,7 @@ Hold a backup so nothing removes it, or release it.
 
 Records a restore test an engineer did on a separate machine (OpsX restores nothing itself): the "restore tested" result.
 
-- **Handler:** [`RecoveryExportsController.restoreTest`](../../server/src/recovery/exports.controller.ts#L356)
+- **Handler:** [`RecoveryExportsController.restoreTest`](../../server/src/recovery/exports.controller.ts#L358)
 - **Who:** engineer, soc_lead, admin · **Scope:** refused to accounts limited to some customers
 - **Path:** `id`
 - **Body:** `summary`, `destination`, `evidence`, `checks`
@@ -3873,7 +3873,7 @@ Records a restore test an engineer did on a separate machine (OpsX restores noth
 
 A command that fetches the backup onto another machine straight from S3 (one-hour read-only session), after the password.
 
-- **Handler:** [`RecoveryExportsController.retrieve`](../../server/src/recovery/exports.controller.ts#L386)
+- **Handler:** [`RecoveryExportsController.retrieve`](../../server/src/recovery/exports.controller.ts#L388)
 - **Who:** soc_lead, admin · **Scope:** refused to accounts limited to some customers
 - **Path:** `id`
 - **Body:** `password`, `os`
@@ -3885,7 +3885,7 @@ A command that fetches the backup onto another machine straight from S3 (one-hou
 
 Read every file of a backup back from S3 and compare it with the recorded SHA-256.
 
-- **Handler:** [`RecoveryExportsController.verifyPkg`](../../server/src/recovery/exports.controller.ts#L403)
+- **Handler:** [`RecoveryExportsController.verifyPkg`](../../server/src/recovery/exports.controller.ts#L405)
 - **Who:** engineer, soc_lead, admin · **Scope:** refused to accounts limited to some customers
 - **Path:** `id`
 - **Returns:** 201 { ok, detail } or { ok, started, detail }
@@ -4064,7 +4064,7 @@ Add a custom path to what can be backed up on a server.
 
 What backups need and whether it is ready: storage, keys, agents.
 
-- **Handler:** [`RecoveryExportsController.setup`](../../server/src/recovery/exports.controller.ts#L176)
+- **Handler:** [`RecoveryExportsController.setup`](../../server/src/recovery/exports.controller.ts#L178)
 - **Who:** engineer, soc_lead, admin · **Scope:** refused to accounts limited to some customers
 - **Returns:** 200 { keys: [object], signingKey: { pem, keyId }, s3: { s3Bytes, measuredRepositories, unmeasuredRepositories, measureErrors, oldestMeasurement, resticBytes, logicalBytes, repositories, backups, priceGbMonth, estimatedMonthlyCost, storedBytes, monthlyCost } \\| null }
 - **Used by:** [settings.tsx](../../web/src/app/recovery/settings.tsx)
@@ -4174,7 +4174,7 @@ Removes the test's repositories and probe objects (OpsX's upkeep role; real cust
 
 The standalone restore tool, for packages made before backups moved to S3 (format opsx-recovery/1).
 
-- **Handler:** [`RecoveryExportsController.tool`](../../server/src/recovery/exports.controller.ts#L185)
+- **Handler:** [`RecoveryExportsController.tool`](../../server/src/recovery/exports.controller.ts#L187)
 - **Who:** engineer, soc_lead, admin · **Scope:** refused to accounts limited to some customers
 - **Returns:** 200 written by the handler (a file or a redirect)
 - **Used by:** [RecoveryExport.tsx](../../web/src/app/pages/RecoveryExport.tsx)

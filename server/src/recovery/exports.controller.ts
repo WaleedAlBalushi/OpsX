@@ -32,11 +32,13 @@ import { outOfScope, planExport, type ExportOptions } from "./planner";
 import { packagePath, STORE_DIR } from "./store";
 
 // Application backups to S3 (ADR-0016 amendment 4): backups, history, keys and backup policies. Home: Infrastructure ›
-// Recovery. One backup = one application, straight from its server to S3 with Restic. Engineers request; a SOC lead or
-// admin other than the requester approves (Admin Override only for an admin's own low or medium backup in a permitted
-// non-production environment). An approved backup policy is the standing approval for that application's routine runs,
-// scheduled or "Back up now"; secrets or downtime need an approval each time. OpsX restores nothing: the backup is the
-// engineer's. Downloads, retrieval commands and deletions need the password again. Packages made before S3 (format
+// Recovery. One backup = one application, straight from its server to S3 with Restic. Backups are started in
+// workspace.controller.ts (ADR-0026 amendment 1, decision 3): an engineer's "Back up now" and saved schedules start at
+// once, secrets need a SOC lead or admin with their password, and a backup that needs downtime is not started. This
+// controller lists jobs and keeps approve/reject for a job that still waits for a decision (a SOC lead or admin other
+// than the requester; Admin Override only for an admin's own low or medium backup in a permitted non-production
+// environment). OpsX restores nothing: the backup is the engineer's. Downloads, retrieval commands and deletions need
+// the password again. Packages made before S3 (format
 // opsx-recovery/1) stay listed, downloadable (OpsX's volume) and deletable; nothing new goes there.
 
 type B = Record<string, unknown> | undefined;

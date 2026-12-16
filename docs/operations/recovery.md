@@ -77,7 +77,7 @@ file is not read again on the next run (Restic's parent snapshot). Only what cha
 **A backup is never called complete if something is missing.** Every file must be read (an unreadable one is named),
 every index folder and database dump must be there. A disabled Splunk index (e.g. `splunklogger`) has no folder: "nothing
 on disk", not missing. Leaving hot buckets out (*live-no-hot*) makes it incomplete; a stopped copy (*two-pass*) needs
-downtime and is approved each time, never scheduled.
+downtime, and OpsX 3.2.0 doesn't start one: *Back up now* and schedules skip such an item as "needs downtime".
 
 **Secrets are left out unless a backup includes them** (SOC lead or admin): TLS and SSH private keys, cloud and
 registry credentials, `.pgpass`/`.netrc` in home folders, compose `.env` files, Wazuh keys and `splunk.secret`. Each is
@@ -164,7 +164,7 @@ cli/opsxctl restart
 |---|---|---|
 | Back up now, save/edit/pause/run a schedule, add a path | engineer and up | — |
 | Include secrets | SOC lead, admin | password |
-| Downtime (two-pass) | approved by another SOC lead or admin, each time | never scheduled |
+| Downtime (two-pass) | not started in 3.2.0: skipped as "needs downtime" | never scheduled |
 | Download, retrieve (API only) | SOC lead, admin | password |
 | Remove a repository no longer used (after OpsX's proof) | admin | password |
 | Delete a backup | admin | password |

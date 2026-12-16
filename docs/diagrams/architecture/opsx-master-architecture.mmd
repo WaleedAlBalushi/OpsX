@@ -2,7 +2,7 @@
 flowchart TB
   subgraph people["1 · People and roles"]
     viewer["Viewer<br/>reads"]
-    engineer["Engineer<br/>investigates, requests"]
+    engineer["Engineer<br/>investigates, requests,<br/>starts routine backups"]
     lead["SOC lead<br/>approves, decides baselines"]
     admin["Admin<br/>connects, sets policies"]
     keyholder["Recovery key owner<br/>holds the private key, offline"]
@@ -115,7 +115,8 @@ flowchart TB
   ctrl -->|"live views, searches"| sconn
   wf --> sconn & exec & httpc
   collector --> awsc
-  backup --> exec & awsc
+  backup -->|"Back up now or a schedule, no second person;<br/>secrets need a SOC lead or admin"| exec
+  backup --> awsc
   corr -->|"notices"| mailc
   ctrl -->|"approvals, reports"| mailc
   ops ==>|"approved only"| exec

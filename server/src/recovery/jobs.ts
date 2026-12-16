@@ -93,7 +93,7 @@ export async function recipients(): Promise<{ keys: string[]; labels: string[]; 
   return { keys: rows.map((r) => r.public_key), labels: rows.map((r) => `${r.name} (${r.role}, ${r.public_key.slice(0, 12)}…)`), problem, warning };
 }
 
-/** Called once a person (or a policy's standing approval) approved a backup: repository → sealed plan → agent → start. */
+/** Called once a backup job is approved (Back up now, a schedule, or a decision): repository → sealed plan → agent → start. */
 export async function startExport(jobId: string): Promise<void> {
   // Claim it first (the API and the worker's queue may both try): only one caller moves it out of "approved".
   if (!(await one("UPDATE recovery_jobs SET state = 'preparing' WHERE id = $1 AND kind = 'export' AND state = 'approved' RETURNING id", [jobId]))) return;

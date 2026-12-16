@@ -104,7 +104,8 @@ independently.
 2. **D2: one backup per application, a policy approved once.** A backup policy (schedule + retention) per application is
    approved by a SOC lead or admin other than its creator. That standing approval covers its scheduled runs and
    *Back up now*. Secrets or downtime still need an approval each time (a scheduled run with secrets waits for one).
-   A run without a policy waits for an approval as before.
+   A run without a policy waits for an approval as before. *Superseded by ADR-0026 amendment 1, decision 3: routine
+   backups and schedules by an engineer start at once; secrets need a SOC lead or admin once.*
 3. **D3: `APPLICATION.md` is encrypted in the package** (`APPLICATION.md.age`): contents, versions, formats, Linux and
    Windows commands, dependencies, platform-specific files, compatibility, secrets left out, completeness results.
 4. **D4: PostgreSQL stays in `pg_dump` custom format**, documented (any OS, same or newer `pg_restore`).

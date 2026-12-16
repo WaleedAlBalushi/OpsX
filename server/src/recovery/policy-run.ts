@@ -9,7 +9,8 @@ import { runSelfBackup } from "./self";
 import { ensureS3Store } from "./store";
 
 // Running backup policies (ADR-0026 §4): each run expands the policy's scope against the newest discoveries and queues
-// one job per target under the policy's standing approval. Secrets or downtime wait for an approval each time. The
+// one job per target under the schedule, approved by the person who saved it. Secrets go in only when a SOC lead or
+// admin authorised them for that schedule; a target that needs downtime is skipped, never queued. The
 // queue starts jobs one per server and at most OPSX_BACKUP_CONCURRENCY at once. Failed runs are retried (an
 // interrupted one resumes) up to the policy's limit; then a notice goes out. Retention keeps the last usable backup.
 

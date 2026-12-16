@@ -225,19 +225,19 @@ AWS Regions without CloudTrail access. *Change History › What OpsX can see* sh
 | `POST /recovery/backup` | own entry | `backup.opsx.done` `backup.opsx.failed` `backup.password.escrowed` `backup.repository.created` `backup.verified` `backup.verify_failed` `recovery.export.failed` `recovery.export.requested` `recovery.export.started` `recovery.package.expired` | [recovery/workspace.controller.ts:104](../../server/src/recovery/workspace.controller.ts#L104) |
 | `POST /recovery/environment/discover` | own entry | `recovery.discovery.all` `recovery.discovery.done` `recovery.discovery.failed` | [recovery/environment.controller.ts:25](../../server/src/recovery/environment.controller.ts#L25) |
 | `POST /recovery/install-command` | not a change | Writes a command for a person; nothing runs | [recovery/recovery.controller.ts:113](../../server/src/recovery/recovery.controller.ts#L113) |
-| `POST /recovery/jobs/:id/approve` | own entry | `backup.password.escrowed` `backup.repository.created` `recovery.export.failed` `recovery.export.started` `recovery.….…` | [recovery/exports.controller.ts:243](../../server/src/recovery/exports.controller.ts#L243) |
-| `POST /recovery/jobs/:id/cancel` | own entry | `recovery.….cancelled` | [recovery/exports.controller.ts:285](../../server/src/recovery/exports.controller.ts#L285) |
-| `POST /recovery/jobs/:id/continue` | own entry | `recovery.….continued` | [recovery/exports.controller.ts:306](../../server/src/recovery/exports.controller.ts#L306) |
-| `POST /recovery/jobs/:id/reject` | own entry | `recovery.….rejected` | [recovery/exports.controller.ts:272](../../server/src/recovery/exports.controller.ts#L272) |
-| `POST /recovery/keys` | own entry | `recovery.key.added` | [recovery/exports.controller.ts:194](../../server/src/recovery/exports.controller.ts#L194) |
-| `DELETE /recovery/keys/:id` | own entry | `recovery.key.retired` | [recovery/exports.controller.ts:210](../../server/src/recovery/exports.controller.ts#L210) |
+| `POST /recovery/jobs/:id/approve` | own entry | `backup.password.escrowed` `backup.repository.created` `recovery.export.failed` `recovery.export.started` `recovery.….…` | [recovery/exports.controller.ts:245](../../server/src/recovery/exports.controller.ts#L245) |
+| `POST /recovery/jobs/:id/cancel` | own entry | `recovery.….cancelled` | [recovery/exports.controller.ts:287](../../server/src/recovery/exports.controller.ts#L287) |
+| `POST /recovery/jobs/:id/continue` | own entry | `recovery.….continued` | [recovery/exports.controller.ts:308](../../server/src/recovery/exports.controller.ts#L308) |
+| `POST /recovery/jobs/:id/reject` | own entry | `recovery.….rejected` | [recovery/exports.controller.ts:274](../../server/src/recovery/exports.controller.ts#L274) |
+| `POST /recovery/keys` | own entry | `recovery.key.added` | [recovery/exports.controller.ts:196](../../server/src/recovery/exports.controller.ts#L196) |
+| `DELETE /recovery/keys/:id` | own entry | `recovery.key.retired` | [recovery/exports.controller.ts:212](../../server/src/recovery/exports.controller.ts#L212) |
 | `POST /recovery/opsx/backup` | own entry | `backup.opsx.done` `backup.opsx.failed` `backup.opsx.requested` `backup.password.escrowed` `backup.repository.created` `backup.verified` `backup.verify_failed` `recovery.package.expired` | [recovery/environment.controller.ts:43](../../server/src/recovery/environment.controller.ts#L43) |
-| `POST /recovery/packages/:id/delete` | own entry | `recovery.package.deleted` | [recovery/exports.controller.ts:461](../../server/src/recovery/exports.controller.ts#L461) |
-| `POST /recovery/packages/:id/download` | own entry | `recovery.package.download_link` | [recovery/exports.controller.ts:434](../../server/src/recovery/exports.controller.ts#L434) |
-| `POST /recovery/packages/:id/hold` | own entry | `recovery.package.held` `recovery.package.released` | [recovery/exports.controller.ts:423](../../server/src/recovery/exports.controller.ts#L423) |
-| `POST /recovery/packages/:id/restore-tests` | own entry | `recovery.package.restore_tested` | [recovery/exports.controller.ts:356](../../server/src/recovery/exports.controller.ts#L356) |
-| `POST /recovery/packages/:id/retrieve` | own entry | `backup.retrieval_command` | [recovery/exports.controller.ts:386](../../server/src/recovery/exports.controller.ts#L386) |
-| `POST /recovery/packages/:id/verify` | own entry | `backup.verified` `backup.verify_failed` `recovery.package.expired` `recovery.package.verified` `recovery.package.verify_requested` | [recovery/exports.controller.ts:403](../../server/src/recovery/exports.controller.ts#L403) |
+| `POST /recovery/packages/:id/delete` | own entry | `recovery.package.deleted` | [recovery/exports.controller.ts:463](../../server/src/recovery/exports.controller.ts#L463) |
+| `POST /recovery/packages/:id/download` | own entry | `recovery.package.download_link` | [recovery/exports.controller.ts:436](../../server/src/recovery/exports.controller.ts#L436) |
+| `POST /recovery/packages/:id/hold` | own entry | `recovery.package.held` `recovery.package.released` | [recovery/exports.controller.ts:425](../../server/src/recovery/exports.controller.ts#L425) |
+| `POST /recovery/packages/:id/restore-tests` | own entry | `recovery.package.restore_tested` | [recovery/exports.controller.ts:358](../../server/src/recovery/exports.controller.ts#L358) |
+| `POST /recovery/packages/:id/retrieve` | own entry | `backup.retrieval_command` | [recovery/exports.controller.ts:388](../../server/src/recovery/exports.controller.ts#L388) |
+| `POST /recovery/packages/:id/verify` | own entry | `backup.verified` `backup.verify_failed` `recovery.package.expired` `recovery.package.verified` `recovery.package.verify_requested` | [recovery/exports.controller.ts:405](../../server/src/recovery/exports.controller.ts#L405) |
 | `POST /recovery/retrieve` | own entry | `backup.retrieval_command` | [recovery/workspace.controller.ts:296](../../server/src/recovery/workspace.controller.ts#L296) |
 | `POST /recovery/schedules` | own entry | `backup.schedule.saved` | [recovery/workspace.controller.ts:171](../../server/src/recovery/workspace.controller.ts#L171) |
 | `DELETE /recovery/schedules/:id` | own entry | `backup.schedule.removed` | [recovery/workspace.controller.ts:230](../../server/src/recovery/workspace.controller.ts#L230) |

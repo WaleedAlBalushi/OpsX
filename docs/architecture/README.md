@@ -50,7 +50,7 @@ flowchart TB
   operator ==>|"after approval"| changepath
   readpath --> splunk & linux & awsread
   changepath ==> splunk & linux & awschange
-  worker ==>|"backups, approved policy"| linux
+  worker -->|"backups: an engineer's Back up now or schedule;<br/>secrets need a SOC lead or admin"| linux
   linux -->|"encrypted on the server"| s3
 
   classDef change fill:#fdeceb,stroke:#b42318,color:#131c2e
