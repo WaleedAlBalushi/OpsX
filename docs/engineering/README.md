@@ -396,17 +396,17 @@ A problem opens on the first result that isn't Healthy, also on Unknown: silence
 
 <!-- diagram: engineering/problem-correlation -->
 ```mermaid
-%% Purpose: how open problems become one situation with a probable cause.
+%% Purpose: how open problems become one situation with a probable cause. Customers are not compared: on a shared Splunk, problems of different customers can form one situation, which then belongs to no single customer.
 flowchart TB
   i["All open problems"]
   t{"Started within 30 min<br/>of each other?"}
-  p{"On the same path: same Splunk,<br/>forwarder, host or index?<br/>Never across customers"}
+  p{"On the same path: same Splunk,<br/>forwarder, host or index?<br/>Customers are not compared"}
   g["One situation"]
   alone["Its own situation"]
   order["Probable cause = the highest link:<br/>1 OpsX access<br/>2 Splunk server<br/>3 forwarder<br/>4 source (whole index before one host)<br/>5 volume and quality"]
   eff["Everything below it<br/>is an effect"]
   add["Added facts: what is affected, what was ruled out,<br/>changes in the 2 h before, seen before"]
-  person["A person may split or merge;<br/>the worker never undoes it"]
+  person["A person may split or merge,<br/>never two customers' situations;<br/>the worker never undoes it"]
   note["Notify once: when it opens,<br/>gets worse, or is resolved"]
   i --> t
   t -->|"no"| alone
@@ -421,9 +421,15 @@ flowchart TB
 
 *Simulated example:* a forwarder loses its connection. Within 12 minutes OpsX sees the forwarder gone, two hosts silent and an index below its normal volume. One situation: "Forwarder lost", with three effects. One email, not four.
 
-- **Never grouped:** different customers; "can't read" with "Broken"; a licence overrun with anything.
+- **Never grouped:** "can't read" with "Broken"; a licence overrun with anything.
+- **Customers are not compared.** Grouping follows the Splunk, the time and the path
+  ([situations.ts](../../server/src/assurance/situations.ts) `linkBetween`). On a shared Splunk, problems of different
+  customers can form one situation, and "can't read" alarms of several Splunks always do. Such a situation belongs to no
+  single customer, so the facts that need one (checks that may be hit next, changed expectations) are left out
+  ([correlate.ts](../../server/src/assurance/correlate.ts)). A person can't merge situations of two customers, and
+  accounts limited to some customers can't open situations.
 - **Several Splunks unreadable at once** is one situation "on OpsX's side", as a hypothesis.
-- **Seen before:** earlier situations of the same customer, in the last 180 days, that recovered and have a confirmed cause. It is a hint, not proof.
+- **Seen before:** earlier situations of the same customer (with no single customer: of the same Splunk), in the last 180 days, that recovered and have a confirmed cause. It is a hint, not proof.
 
 ### Automatic investigations
 
