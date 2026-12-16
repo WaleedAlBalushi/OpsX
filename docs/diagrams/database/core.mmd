@@ -1,0 +1,98 @@
+%% Purpose: the core tables on one A4 page, release 3.2.0. Each line runs from the one side to the many side. Solid: the row on the many side must have one. Dashed: optional. situations.root_issue_id is a plain column, not a foreign key. Full detail: the area diagrams.
+erDiagram
+  customers |o--o{ connections : "customer_id"
+  connections ||--o{ discovered_facts : "connection_id"
+  discovered_facts |o--o{ baseline_items : "fact_id"
+  customers ||--o{ baseline_items : "customer_id"
+  users |o--o{ baseline_items : "decided_by"
+  baseline_items ||--o{ assurance_results : "baseline_item_id"
+  customers ||--o{ assurance_results : "customer_id"
+  baseline_items |o--o{ issues : "baseline_item_id"
+  customers |o--o{ issues : "customer_id"
+  connections |o--o{ issues : "connection_id"
+  situations |o--o{ issues : "situation_id"
+  users |o--o{ issues : "acknowledged_by, assigned_to, cause_by"
+  customers |o--o{ situations : "customer_id"
+  connections |o--o{ situations : "connection_id"
+  situations |o--o{ situations : "merged_into"
+  users ||--o{ user_customers : "user_id"
+  customers ||--o{ user_customers : "customer_id"
+  customers {
+    uuid id PK
+    text name
+    text code
+    customer_status status
+    text timezone
+  }
+  connections {
+    uuid id PK
+    uuid customer_id FK
+    text name
+    connection_kind kind
+    connection_status status
+  }
+  users {
+    uuid id PK
+    text username
+    user_role role
+    text customer_scope
+  }
+  user_customers {
+    uuid user_id PK, FK
+    uuid customer_id PK, FK
+  }
+  discovered_facts {
+    uuid id PK
+    uuid connection_id FK
+    text kind
+    text subject
+    jsonb value
+    timestamptz observed_at
+  }
+  baseline_items {
+    uuid id PK
+    uuid customer_id FK
+    uuid fact_id FK
+    text kind
+    text subject
+    numeric expected_value
+    baseline_status status
+    integer version
+    uuid decided_by FK
+    timestamptz decided_at
+  }
+  assurance_results {
+    uuid id PK
+    uuid baseline_item_id FK
+    uuid customer_id FK
+    check_condition condition
+    evidence_state evidence
+    text explanation
+    timestamptz evaluated_at
+  }
+  issues {
+    uuid id PK
+    text key
+    uuid customer_id FK
+    uuid baseline_item_id FK
+    uuid connection_id FK
+    uuid situation_id FK
+    check_condition condition
+    timestamptz opened_at
+    timestamptz closed_at
+    integer healthy_streak
+    uuid acknowledged_by FK
+    uuid assigned_to FK
+    uuid cause_by FK
+  }
+  situations {
+    uuid id PK
+    uuid customer_id FK
+    uuid connection_id FK
+    uuid root_issue_id
+    text title
+    check_condition condition
+    timestamptz opened_at
+    timestamptz closed_at
+    uuid merged_into FK
+  }
