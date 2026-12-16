@@ -1,17 +1,18 @@
-%% Purpose: how the AWS lab feeds Splunk with BOTSv3 and how a failure is caused and judged. The replay scripts run on the lab server and belong to the lab owner; they are not in this repository, so only what lab-validation.md and the 5 Nov 2026 lab notes record is drawn. Thick line: a person's action. Dashed: control, not data.
+%% Purpose: the current AWS lab feed and how OpsX judges a failure test. The simulator was checked on the Aster Finance server on 16 Dec 2026; it belongs to the lab owner and is not in this repository. It has no stop for one host or log type, so a test can only stop the whole feed or change something on the Splunk side. Thick line: a person's action.
 flowchart TB
   eng["Engineer"]
-  data[("BOTSv3<br/>Splunk's public dataset")]
-  control["replay_control.py · lab server<br/>status · stop · resume HOST [SOURCETYPE]<br/>the lab owner's script, not in this repository"]
-  replay["Replay (aster_replay.py) · lab server<br/>tmux aster-live, started by simulator.sh<br/>the lab owner's script, not in this repository"]
-  splunk[("Lab Splunk<br/>customer indexes")]
-  checks["OpsX checks<br/>reporting, log types, volume"]
-  issue["OpsX issue and situation"]
-  run["OpsX Lab & scenarios<br/>did a matching issue open in time?"]
+  data[("data/events.jsonl<br/>BOTSv3 events")]
+  replay["~/opsx-lab/replay.py<br/>on the Aster Finance server<br/>2 events/s by default<br/>replays the file without end<br/>keeps host, source, sourcetype, raw<br/>stops below 8 GiB free disk<br/>no stop for one host or log type"]
+  side["Splunk-side test<br/>approved first: a search,<br/>port 8089 or low disk"]
+  splunk[("Aster Finance Splunk<br/>index opsx_sim_live")]
+  checks["OpsX checks<br/>reporting, log types,<br/>volume"]
+  issue["OpsX issue<br/>and situation"]
+  run["OpsX Lab & scenarios<br/>matching issue<br/>opened in time?"]
   eng ==>|"1 · start a scenario"| run
-  eng ==>|"2 · stop, later resume"| control
-  control -.->|"stop list: the replay skips that host or log type"| replay
+  eng ==>|"2 · stop replay.py:<br/>the whole feed"| replay
+  eng ==>|"2 · or"| side
+  side ==> splunk
   data --> replay
-  replay -->|"events stamped with the replay's time"| splunk
-  checks -->|"read-only searches, port 8089"| splunk
+  replay -->|"HEC, timestamp =<br/>time of sending"| splunk
+  checks -->|"read-only searches,<br/>port 8089"| splunk
   checks --> issue --> run

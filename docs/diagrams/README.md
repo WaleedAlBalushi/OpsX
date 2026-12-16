@@ -153,5 +153,5 @@ Shapes mean the same everywhere: a cylinder stores, a diamond decides, a pill st
 
 | Diagram | Shows | Kind | Used by |
 |---|---|---|---|
-| [lab-simulation](testing/lab-simulation.svg) ([source](testing/lab-simulation.mmd)) | How the AWS lab feeds Splunk with BOTSv3 and how a failure is caused and judged. The replay scripts run on the lab server and belong to the lab owner; they are not in this repository, so only what lab-validation.md and the 5 Nov 2026 lab notes record is drawn. Thick line: a person's action. Dashed: control, not data. | flow | [testing/lab-validation.md](../testing/lab-validation.md) |
+| [lab-simulation](testing/lab-simulation.svg) ([source](testing/lab-simulation.mmd)) | The current AWS lab feed and how OpsX judges a failure test. The simulator was checked on the Aster Finance server on 16 Dec 2026; it belongs to the lab owner and is not in this repository. It has no stop for one host or log type, so a test can only stop the whole feed or change something on the Splunk side. Thick line: a person's action. | flow | [testing/lab-validation.md](../testing/lab-validation.md) |
 | [test-layers](testing/test-layers.svg) ([source](testing/test-layers.mmd)) | Which test proves what, from fastest to closest to reality. | flow | [OPSX-MASTER-TECHNICAL-GUIDE.md](../OPSX-MASTER-TECHNICAL-GUIDE.md), [testing](../testing/README.md) |
