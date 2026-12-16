@@ -15,7 +15,7 @@ What is documented, drawn and tested, and where. A gap fails the documentation c
 | Frontend source files | 183 | 183 | 100% | [frontend/component-reference.md](frontend/component-reference.md) |
 | Page addresses | 87 | 87 | 100% | [frontend/route-reference.md](frontend/route-reference.md) |
 | Operational scripts and programs | 33 | 33 | 100% | the README of each folder |
-| Diagrams in use | 94 | 94 | 100% | [diagrams/README.md](diagrams/README.md) |
+| Diagrams in use | 95 | 95 | 100% | [diagrams/README.md](diagrams/README.md) |
 
 Tests that cover files directly: 153 of 247 backend files have a unit test of their own; controllers and processes are covered by the smoke test instead.
 

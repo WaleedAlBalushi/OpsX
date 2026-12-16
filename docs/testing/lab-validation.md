@@ -3,6 +3,30 @@
 Proves what OpsX really does on one real Splunk in a lab. A failure is caused on purpose, and OpsX's answer is compared
 with the evidence in Splunk. Group A only pauses the replay; every other group needs an explicit approval first.
 
+<!-- diagram: testing/lab-simulation -->
+```mermaid
+%% Purpose: how the AWS lab feeds Splunk with BOTSv3 and how a failure is caused and judged. The replay scripts run on the lab server and belong to the lab owner; they are not in this repository, so only what lab-validation.md and the 5 Nov 2026 lab notes record is drawn. Thick line: a person's action. Dashed: control, not data.
+flowchart TB
+  eng["Engineer"]
+  data[("BOTSv3<br/>Splunk's public dataset")]
+  control["replay_control.py · lab server<br/>status · stop · resume HOST [SOURCETYPE]<br/>the lab owner's script, not in this repository"]
+  replay["Replay (aster_replay.py) · lab server<br/>tmux aster-live, started by simulator.sh<br/>the lab owner's script, not in this repository"]
+  splunk[("Lab Splunk<br/>customer indexes")]
+  checks["OpsX checks<br/>reporting, log types, volume"]
+  issue["OpsX issue and situation"]
+  run["OpsX Lab & scenarios<br/>did a matching issue open in time?"]
+  eng ==>|"1 · start a scenario"| run
+  eng ==>|"2 · stop, later resume"| control
+  control -.->|"stop list: the replay skips that host or log type"| replay
+  data --> replay
+  replay -->|"events stamped with the replay's time"| splunk
+  checks -->|"read-only searches, port 8089"| splunk
+  checks --> issue --> run
+```
+
+<sub>Source: [lab-simulation.mmd](../diagrams/testing/lab-simulation.mmd) · [SVG](../diagrams/testing/lab-simulation.svg)</sub>
+<!-- /diagram -->
+
 ## Rules
 
 - Lab only. Never reset Splunk data, Docker volumes, BOTSv3 or the replay checkpoints.
