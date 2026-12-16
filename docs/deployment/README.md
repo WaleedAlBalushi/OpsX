@@ -37,7 +37,7 @@ flowchart TB
 
 ```bash
 git clone https://github.com/WaleedAlBalushi/OpsX.git && cd OpsX
-git checkout v3.0.0           # a release tag; main is the latest verified state
+git checkout v3.2.0           # a release tag; main is the latest verified state
 cli/opsxctl init              # writes deploy/.env (mode 600) with new secrets
 cli/opsxctl start             # builds, migrates, starts, waits until healthy
 cli/opsxctl doctor
@@ -66,7 +66,7 @@ All in `deploy/.env`:
 | `OPSX_BIND` | `127.0.0.1` | Address the web and database ports listen on |
 | `OPSX_WEB_PORT`, `OPSX_DB_PORT` | 5180, 5440 | Ports on the host |
 | `OPSX_COOKIE_SECURE` | `false` | `true` behind TLS |
-| `OPSX_VERSION` | `3.0.0` | Image tag, and the version shown |
+| `OPSX_VERSION` | `3.2.0` | Image tag, and the version shown |
 | `OPSX_AWS_CONCURRENCY` | 3 | AWS reads at once |
 | `OPSX_SESSION_HOURS` | 8 | How long a sign-in lasts |
 | `OPSX_WORKER_INTERVAL_MS` | 30000 | Pause between the worker's rounds |
