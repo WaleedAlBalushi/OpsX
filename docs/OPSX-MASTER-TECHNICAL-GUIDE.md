@@ -545,34 +545,75 @@ flowchart TB
 
 <!-- diagram: frontend/navigation-map -->
 ```mermaid
-%% Purpose: every destination of the sidebar and the views below it.
-flowchart LR
-  root["OpsX"]
-  subgraph ws["Workspace"]
-    home["Home"]
-    cust["Customers<br/>Customers · Servers · Splunk · Telemetry ·<br/>Ingestion & licence · Baselines"]
-    search["Search<br/>Search · Library · Macros · Runs · Access"]
-  end
-  subgraph pr["Problems"]
-    queue["Queue"]
-    sit["Situations & maintenance"]
-  end
-  subgraph inf["Infrastructure"]
-    cloud["Cloud<br/>Overview · Resources · Security ·<br/>Cost · Accounts"]
-    map["Fleet map<br/>Fleet · Architecture · Flow · Impact ·<br/>Dependencies · AWS network"]
-    rec["Recovery & Portability<br/>Environment · Storage · Schedules ·<br/>Activity · Settings"]
-  end
-  subgraph oth["Changes, automation, reporting"]
-    chg["Change history"]
-    wf["Workflows<br/>Workflows · Runs & approvals"]
-    rep["Reports"]
-  end
-  subgraph set["Settings"]
-    s1["Add connection · Connections"]
-    s2["Integrations & access · Automation access ·<br/>Automatic investigations"]
-    s3["Users · Email sign-in · Audit log ·<br/>Platform health · Lab"]
-  end
-  root --> ws & pr & inf & oth & set
+%% Purpose: the navigation registry (web/src/app/nav.ts) on one landscape page: OpsX, its nine sections in sidebar order with the question each answers, and under each section its pages in registry order (address, then its tabs). ° not in the sidebar: opened from a tab row, search or a link. Roles in brackets; leads = SOC lead and admin.
+flowchart TB
+  opsx["OpsX<br/>Sections in sidebar order, each with its pages below (name, address, tabs)<br/>° not in the sidebar: opened from a tab row, search or a link · leads = SOC lead and admin"]:::root
+
+  home["Home<br/>What needs me now,<br/>across every customer?"]:::section
+  cust["Customers<br/>What did we promise<br/>each customer, and<br/>is it delivered?"]:::section
+  search["Search<br/>What does the data say,<br/>in one or many Splunks?"]:::section
+  prob["Problems<br/>What is wrong across<br/>the fleet, why, and<br/>is it fixed?"]:::section
+  infra["Infrastructure<br/>What runs in the cloud,<br/>how is it connected,<br/>and can we recover it?"]:::section
+  chg["Changes<br/>What changed, who did it,<br/>and did it work?"]:::section
+  auto["Automation<br/>What runs by itself,<br/>and did it work?"]:::section
+  rep["Reports<br/>What can we prove<br/>for a period?"]:::section
+  set["Settings<br/>Connections, people<br/>and the platform itself"]:::section
+
+  h1["Shift board<br/>/"]
+
+  c1["Customers<br/>/customers"]
+  c2["Servers °<br/>/servers"]
+  c3["Splunk °<br/>/splunk<br/>Environments<br/>Server performance<br/>Scheduled searches<br/>Forwarders"]
+  c4["Telemetry °<br/>/telemetry<br/>Overview · Blind spots<br/>Volume & quality"]
+  c5["Ingestion & licence °<br/>/ingestion<br/>All customers<br/>Capacity warnings"]
+  c6["Baselines °<br/>/connections/baselines"]
+
+  q1["Search studio<br/>/splunk/search<br/>Search · Library · Macros<br/>Runs · Access"]
+
+  p1["Queue<br/>/issues"]
+  p2["Situations & maintenance<br/>/issues/situations"]
+  p3["AWS problems °<br/>/aws/investigate"]
+
+  i1["Cloud<br/>/aws<br/>Overview · Resources<br/>Security · Cost · Accounts"]
+  i2["Fleet map<br/>/topology<br/>Fleet · Architecture<br/>Telemetry flow · Impact<br/>Dependencies · AWS network"]
+  i3["Recovery & Portability<br/>/recovery"]
+
+  g1["Change history<br/>/changes"]
+  g2["Change requests °<br/>/changes/requests<br/>filter: Waiting for a decision<br/>Scheduled · Decided"]
+  g3["Operations queue °<br/>/aws/operations"]
+
+  a1["Workflows<br/>/workflows<br/>Workflows · Runs & approvals"]
+
+  r1["Reports<br/>/reports"]
+
+  s1["Add connection<br/>/connect · not viewers"]
+  s2["Connections<br/>/connections<br/>Onboarding & doctor<br/>Manage · Notifications<br/>Integrations"]
+  s3["Integrations & access<br/>/settings/access"]
+  s4["Automation access<br/>/workflows/servers<br/>Servers & access<br/>Allowed commands<br/>API integrations"]
+  s5["Automatic investigations<br/>/settings/playbooks"]
+  s6["Splunk configuration access °<br/>/splunk/config/access"]
+  s7["Server file access °<br/>/servers/files/access"]
+  s8["Users & roles<br/>/admin/users · admin"]
+  s9["Email sign-in<br/>/admin/email · admin"]
+  s10["Audit log<br/>/admin/audit · leads"]
+  s11["Platform health<br/>/admin/platform · leads"]
+  s12["Lab & scenarios<br/>/lab"]
+  s13["My account °<br/>/account"]
+
+  opsx --> home & cust & search & prob & infra & chg & auto & rep & set
+  home --- h1
+  cust --- c1 --- c2 --- c3 --- c4 --- c5 --- c6
+  search --- q1
+  prob --- p1 --- p2 --- p3
+  infra --- i1 --- i2 --- i3
+  chg --- g1 --- g2 --- g3
+  auto --- a1
+  rep --- r1
+  set --- s1 --- s2 --- s3 --- s4 --- s5 --- s6 --- s7
+  set --- s8 --- s9 --- s10 --- s11 --- s12 --- s13
+
+  classDef root fill:#0b7a75,stroke:#0b7a75,color:#ffffff
+  classDef section fill:#e6f3f2,stroke:#0b7a75
 ```
 
 <sub>Source: [navigation-map.mmd](diagrams/frontend/navigation-map.mmd) · [SVG](diagrams/frontend/navigation-map.svg)</sub>
