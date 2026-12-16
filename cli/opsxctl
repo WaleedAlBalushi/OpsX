@@ -116,7 +116,7 @@ cmd_doctor() {
   health=$(curl -fsS --max-time 5 "$(web_url)/api/health" 2>/dev/null || true)
   case "$health" in
     *'"status":"ok"'*) ok "API healthy ($health)" ;;
-    *'"status":"degraded"'*) warn "API up but degraded — worker heartbeat missing ($health)" ;;
+    *'"status":"degraded"'*) warn "API up but degraded — no worker heartbeat for 90 s: the worker is stopped or stuck (opsxctl logs worker) ($health)" ;;
     *) bad "API health endpoint not reachable at $(web_url)/api/health" ;;
   esac
   free_pct=$(df --output=pcent "$(docker info -f '{{.DockerRootDir}}' 2>/dev/null || echo /)" 2>/dev/null | tail -1 | tr -dc '0-9')

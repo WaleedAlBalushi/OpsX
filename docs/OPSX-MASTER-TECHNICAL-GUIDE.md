@@ -462,11 +462,11 @@ sequenceDiagram
 
 <!-- diagram: backend/worker-cycle -->
 ```mermaid
-%% Purpose: the worker's loop: what runs each round and how often. One failing job never stops the others.
+%% Purpose: the worker's loop: what runs each round and how often. One failing job never stops the others. The heartbeat is not in the round: it runs every 30 s on its own timer (heartbeat.ts).
 flowchart TB
   start(["Round starts<br/>30 s after the last one ended"])
   subgraph every["Every round"]
-    hb["heartbeat, expired sessions"]
+    hb["expired sessions"]
     sit["situations: correlate, notify"]
   end
   subgraph fast["About every minute"]

@@ -17,7 +17,7 @@ A request that fails, or that OpsX refuses because of a role or customer limit, 
 
 | Source | What reaches Change History | Who is named |
 |---|---|---|
-| Background jobs (heartbeat, expire-sessions, assurance-checks, silence-checks, aws-checks, server-status, splunk-health, situations, discovery, blind-recheck, kpi-snapshots, results-retention, change-verification, change-retention, splunk-changes, activity-log, recovery) | Every configuration row they change, one entry per run and kind of change | `system:worker:<job>` |
+| Background jobs (expire-sessions, assurance-checks, silence-checks, aws-checks, server-status, splunk-health, situations, discovery, blind-recheck, kpi-snapshots, results-retention, change-verification, change-retention, splunk-changes, activity-log, recovery) | Every configuration row they change, one entry per run and kind of change | `system:worker:<job>` |
 | Operator (approved operations, connections being set up) | Each operation's steps and result, each row changed for it | The requester, approvals on the operation |
 | Workflow runner | Runs, approvals, commands and changes made by a step | Who started the run |
 | The database itself | A configuration row changed without OpsX (psql, a restore) | Nobody: "Changed directly in the database" |

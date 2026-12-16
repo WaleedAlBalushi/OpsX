@@ -2,6 +2,11 @@
 
 Versions follow [Semantic Versioning](https://semver.org). What a user must do is marked **Do**.
 
+## Unreleased
+
+### Fixed
+- `/api/health` and `opsxctl doctor` no longer call a running worker degraded during a long round (for example discovery right after a start). The worker's heartbeat runs every 30 s on its own timer; degraded now means no heartbeat for 90 s, so the worker is stopped or stuck.
+
 ## 3.2.0 — 14 December 2026
 
 ### New

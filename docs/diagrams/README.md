@@ -27,7 +27,7 @@ Shapes mean the same everywhere: a cylinder stores, a diamond decides, a pill st
 |---|---|---|---|
 | [processes](backend/processes.svg) ([source](backend/processes.mmd)) | Why the backend is five processes: each can stop or be slow without the others noticing. | flow | [OPSX-MASTER-TECHNICAL-GUIDE.md](../OPSX-MASTER-TECHNICAL-GUIDE.md), [architecture](../architecture/README.md) |
 | [request-lifecycle](backend/request-lifecycle.svg) ([source](backend/request-lifecycle.mmd)) | What happens to one request, and where it can be refused. | sequence | [OPSX-MASTER-TECHNICAL-GUIDE.md](../OPSX-MASTER-TECHNICAL-GUIDE.md), [backend](../backend/README.md) |
-| [worker-cycle](backend/worker-cycle.svg) ([source](backend/worker-cycle.mmd)) | The worker's loop: what runs each round and how often. One failing job never stops the others. | flow | [OPSX-MASTER-TECHNICAL-GUIDE.md](../OPSX-MASTER-TECHNICAL-GUIDE.md), [backend](../backend/README.md) |
+| [worker-cycle](backend/worker-cycle.svg) ([source](backend/worker-cycle.mmd)) | The worker's loop: what runs each round and how often. One failing job never stops the others. The heartbeat is not in the round: it runs every 30 s on its own timer (heartbeat.ts). | flow | [OPSX-MASTER-TECHNICAL-GUIDE.md](../OPSX-MASTER-TECHNICAL-GUIDE.md), [backend](../backend/README.md) |
 
 ## Frontend and product structure
 

@@ -58,11 +58,11 @@ sequenceDiagram
 
 <!-- diagram: backend/worker-cycle -->
 ```mermaid
-%% Purpose: the worker's loop: what runs each round and how often. One failing job never stops the others.
+%% Purpose: the worker's loop: what runs each round and how often. One failing job never stops the others. The heartbeat is not in the round: it runs every 30 s on its own timer (heartbeat.ts).
 flowchart TB
   start(["Round starts<br/>30 s after the last one ended"])
   subgraph every["Every round"]
-    hb["heartbeat, expired sessions"]
+    hb["expired sessions"]
     sit["situations: correlate, notify"]
   end
   subgraph fast["About every minute"]
@@ -93,7 +93,6 @@ flowchart TB
 
 | Job | Every | What it does |
 |---|---|---|
-| `heartbeat` | round | Sign of life; `/api/health` reads it |
 | `expire-sessions` | round | Deletes ended sessions |
 | `assurance-checks` | 5 min | Allowance, volume, quality, log types, scheduled searches |
 | `silence-checks` | 1 min | Reporting checks; Critical and High sources each minute, the others every 5 |
@@ -108,6 +107,10 @@ flowchart TB
 | `activity-log` | 1 min | Copies new activity into the hash chain |
 | `recovery` | 10 s | Follows backup jobs, starts due schedules, does upkeep |
 
+- **The heartbeat is not part of the round.** [heartbeat.ts](../../server/src/heartbeat.ts) writes it every 30 seconds on its
+  own timer, so a long round (discovery after a start, a slow Splunk) doesn't make `/api/health` say `degraded`. Degraded
+  means no heartbeat for 90 seconds: the worker is stopped or stuck. A round that falls behind shows in `worker_cycles` and
+  the slow-round log line.
 - **A failing job never stops the others.** Its error goes to the log and is counted in `worker_cycles`, which Platform health shows.
 - **A dead Splunk doesn't stall the round.** After a failed read, its checks are skipped for 10 minutes and its discovery waits.
 - **Slow rounds** log which job took 10 seconds or more.

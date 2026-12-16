@@ -11,13 +11,13 @@ What is documented, drawn and tested, and where. A gap fails the documentation c
 | Capabilities | 75 | 75 | 100% | the tables below |
 | API routes | 433 | 433 | 100% | [api/reference.md](api/reference.md) |
 | Tables and views | 124 | 124 | 100% | [database/schema-reference.md](database/schema-reference.md) |
-| Backend source files | 246 | 246 | 100% | [backend/module-reference.md](backend/module-reference.md) |
+| Backend source files | 247 | 247 | 100% | [backend/module-reference.md](backend/module-reference.md) |
 | Frontend source files | 183 | 183 | 100% | [frontend/component-reference.md](frontend/component-reference.md) |
 | Page addresses | 87 | 87 | 100% | [frontend/route-reference.md](frontend/route-reference.md) |
 | Operational scripts and programs | 33 | 33 | 100% | the README of each folder |
 | Diagrams in use | 94 | 94 | 100% | [diagrams/README.md](diagrams/README.md) |
 
-Tests that cover files directly: 152 of 246 backend files have a unit test of their own; controllers and processes are covered by the smoke test instead.
+Tests that cover files directly: 153 of 247 backend files have a unit test of their own; controllers and processes are covered by the smoke test instead.
 
 ## Capabilities
 

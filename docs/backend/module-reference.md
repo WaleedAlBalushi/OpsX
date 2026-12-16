@@ -8,7 +8,7 @@ Every source file of the server package, with its purpose, exports, database tab
 
 | Folder | What it holds | Files |
 |---|---|---|
-| [`(root)`](#root) | Process entry points and the pieces every process shares: configuration, database, audit, validation, notifications. | 14 |
+| [`(root)`](#root) | Process entry points and the pieces every process shares: configuration, database, audit, validation, notifications. | 15 |
 | [`account`](#account) | Personal mailboxes connected with OAuth, used to send change emails as the engineer. | 2 |
 | [`activity`](#activity) | The hash-chained activity log and Change history (summary, sharing, evidence preview). | 4 |
 | [`admin`](#admin) | Users, roles and the audit log. | 1 |
@@ -78,6 +78,14 @@ The one connection pool to PostgreSQL, with helpers for a query, one row and a t
 - `query(sql, params)`
 - `one(sql, params)`
 - `tx(work)`
+
+### [heartbeat.ts](../../server/src/heartbeat.ts)
+
+The worker's sign of life on its own timer, apart from the round. A long round (discovery, a slow Splunk) used to delay the next beat past the 90 s /api/health allows, so a running worker was reported "degraded". A round that falls behind still shows in worker_cycles (Platform health) and in the worker's "slow round" log line.
+
+*22 lines · tests: [heartbeat.test.ts](../../server/src/heartbeat.test.ts)*
+
+- `keepBeating(beat, everyMs, log)`: Calls `beat` now and every `everyMs`, never two at once; a failed beat is logged and the next one tries again.
 
 ### [main.ts](../../server/src/main.ts)
 
@@ -152,7 +160,7 @@ Reads and checks request fields. A bad value becomes a 400 that names the field.
 
 The worker process: one loop that runs the checks, then every background job in a fixed order.
 
-*236 lines · tables: `assurance_results`, `connections`, `sessions`, `volume_hours`, `worker_cycles`, `worker_heartbeat` · no unit test of its own*
+*239 lines · tables: `assurance_results`, `connections`, `sessions`, `volume_hours`, `worker_cycles`, `worker_heartbeat` · no unit test of its own*
 
 
 ### [workflow-runner.ts](../../server/src/workflow-runner.ts)

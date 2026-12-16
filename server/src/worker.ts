@@ -4,6 +4,7 @@ import { hostname } from "os";
 import { config } from "./config";
 import { pool, query } from "./db";
 import { runAs } from "./request-context";
+import { keepBeating } from "./heartbeat";
 import { checkServers } from "./execution/status";
 import { KEEP_DAYS } from "./assurance/volume-hours";
 import { runDiscovery } from "./assurance/discovery";
@@ -32,21 +33,21 @@ function due(name: string, everyMs: number): boolean {
 let serverRound: Promise<void> | null = null;
 const MINUTE = 60_000;
 
+// Sign of life for /api/health (90 s limit), every 30 s on its own timer (heartbeat.ts), however long a round takes.
+const HEARTBEAT_MS = 30_000;
+async function beat(): Promise<void> {
+  await query(
+    `INSERT INTO worker_heartbeat (worker_id, version, last_beat) VALUES ($1, $2, NOW())
+     ON CONFLICT (worker_id) DO UPDATE SET version = EXCLUDED.version, last_beat = NOW()`,
+    [workerId, config.version],
+  );
+  await query(
+    `DELETE FROM worker_heartbeat WHERE last_beat < NOW() - interval '1 day'`,
+  );
+}
+
 // Each job runs on its own: one failing job never stops the others or the loop.
 const jobs: Array<{ name: string; run: () => Promise<void> }> = [
-  {
-    name: "heartbeat",
-    run: async () => {
-      await query(
-        `INSERT INTO worker_heartbeat (worker_id, version, last_beat) VALUES ($1, $2, NOW())
-         ON CONFLICT (worker_id) DO UPDATE SET version = EXCLUDED.version, last_beat = NOW()`,
-        [workerId, config.version],
-      );
-      await query(
-        `DELETE FROM worker_heartbeat WHERE last_beat < NOW() - interval '1 day'`,
-      );
-    },
-  },
   {
     name: "expire-sessions",
     run: async () => {
@@ -224,10 +225,12 @@ async function loop(): Promise<void> {
   console.log(
     `OpsX worker ${workerId} started (every ${config.workerIntervalMs} ms)`,
   );
+  const stopBeating = keepBeating(() => runAs("worker:heartbeat", null, beat), HEARTBEAT_MS);
   while (!stopping) {
     await cycle();
     await new Promise((r) => setTimeout(r, config.workerIntervalMs));
   }
+  stopBeating();
   await pool.end();
 }
 
