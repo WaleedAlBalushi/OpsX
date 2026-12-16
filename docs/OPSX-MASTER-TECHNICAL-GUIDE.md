@@ -860,7 +860,7 @@ Take one number, "fw01 last sent at 09:41:07", and follow it:
 
 1. The **worker** runs `| tstats max(_time) … where index="network" by host sourcetype` through the Splunk connector. The certificate fingerprint must match, or the token isn't sent.
 2. The connector turns Splunk's fields into OpsX's own: index, host, log type, last event. Vendor names stop here.
-3. **evaluateSilence** compares 09:41:07 with the approved limit of 10 minutes. At 09:52 the answer is *Broken*, evidence *fresh*, "No new events from host fw01 for 10 minutes; expected every 10."
+3. **evaluateSilence** compares 09:41:07 with the approved limit of 10 minutes. Silence counts in whole minutes, rounded down, and up to the limit is allowed: until 09:52:06 (10 min 59 s) fw01 is still within it. From 09:52:07 the answer is *Broken*, evidence *fresh*, "No new events from host fw01 in network for 11 min — more than the 10 min allowed."
 4. The result is a row in `assurance_results`. **trackIssue** opens a problem.
 5. The matching **playbook** asks Splunk more: do other hosts of the index still send? Is Splunk healthy? What did it log around 09:41?
 6. **correlate** puts the problem into a situation with the lost forwarder that started two minutes earlier, and names the forwarder as probable cause.
