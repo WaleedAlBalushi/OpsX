@@ -1,0 +1,41 @@
+%% Purpose: the end-to-end operational workflow of release 3.2.0 for an A4 landscape page, read in three columns: stages 1 to 3, 4 and 5, then 6 to 8. Teal: read-only. Red and thick: changes infrastructure. Amber: a person decides. Full detail: end-to-end-data-flow.
+flowchart TB
+  add["1 · Onboarding: Add connection<br/>an admin runs one command: signed files,<br/>a preview first; it creates roles, agents<br/>and a read-only Splunk user"]
+  read["1 · Collection, read-only<br/>Splunk searches and REST, AWS Describe,<br/>List, Get, agents' inventory;<br/>discovery every 6 h"]
+  approve{"2 · Baseline approval<br/>a proposed expectation:<br/>SOC lead or admin approves?"}
+  base[("Approved baseline<br/>version n, never edited")]
+  ignored["Ignored<br/>proposed again only<br/>if the value changes"]
+  checks["3 · Assurance evaluation, read-only<br/>checks every 1 to 5 min, two answers:<br/>condition and evidence quality;<br/>no data is Unknown, never Healthy"]
+
+  from3(["from 3"])
+  problem["4 · Issue detection: problem<br/>opens at the first result<br/>that isn't Healthy"]
+  situation["4 · Situation<br/>problems with one cause<br/>grouped; email to the leads"]
+  auto["5 · Investigation, read-only<br/>automatic playbook steps:<br/>probable cause, ruled out"]
+  cause["5 · Engineer<br/>confirms the cause;<br/>a hypothesis until then"]
+
+  from5(["from 5"])
+  op["6 · Controlled operation in OpsX<br/>policy and preview; an approver for<br/>stop, reboot, tags, Splunk changes<br/>and high risk, two for critical;<br/>the operator rechecks,<br/>executes once, reads back"]
+  cr["6 · Manual change<br/>people fix it outside OpsX;<br/>a change request, if used, is<br/>approved by a SOC lead or<br/>admin, not the requester"]
+  rec["7 · Recovery verified<br/>3 healthy checks in a row,<br/>12 for platform conditions;<br/>acknowledged is not recovered"]
+  crv["7 · Change verified<br/>the request's conditions met<br/>by fresh evidence, or failed"]
+  log[("8 · Audit and activity log<br/>every step, hash chain")]
+  report["8 · Signed evidence<br/>reports and proofs: cleaned,<br/>SHA-256, Ed25519,<br/>checked with OpenSSL"]
+
+  add ==> read --> approve
+  approve -->|"yes"| base
+  approve -->|"no"| ignored
+  base --> checks
+
+  from3 --> problem --> situation --> auto --> cause
+
+  from5 ==> op & cr
+  op --> rec
+  cr --> rec & crv
+  rec & crv --> log --> report
+
+  classDef change fill:#fdeceb,stroke:#b42318,color:#131c2e
+  classDef trust fill:#fff8e6,stroke:#e0b54a,color:#131c2e
+  classDef brand fill:#e6f3f2,stroke:#0b7a75,color:#131c2e
+  class add,op,cr change
+  class approve,cause trust
+  class read,checks,auto brand

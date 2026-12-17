@@ -64,6 +64,11 @@ flowchart TB
 <sub>Source: [system-overview.mmd](../diagrams/architecture/system-overview.mmd) · [SVG](../diagrams/architecture/system-overview.svg)</sub>
 <!-- /diagram -->
 
+**For a report, each sized for an A4 landscape page.** The detailed diagrams above and in [section 6](#6-from-a-fact-to-a-proof) stay the reference; these two leave out detail, not facts.
+
+- [Comprehensive architecture](../diagrams/architecture/report-system-architecture.svg) ([source](../diagrams/architecture/report-system-architecture.mmd)): roles, web app, API, database and master key, the four background processes, read-only and change adapters, customer environments, AWS and backups. Teal only reads; red and thick can change infrastructure, only through the operator and as an operation policy allows (stop, reboot, tags, Splunk changes and high risk always need an approver, critical two). Routine backups start at once with no second approver; including secrets needs a SOC lead or admin.
+- [End-to-end operational workflow](../diagrams/architecture/report-operational-workflow.svg) ([source](../diagrams/architecture/report-operational-workflow.mmd)): eight stages in three columns, from Add connection and collection to signed evidence. A manual change is done by people outside OpsX; a change request, when used, is verified from fresh evidence.
+
 ## 1. What surrounds OpsX
 
 OpsX reads other systems and compares what it sees with what was promised. It starts every connection itself: no customer system ever connects to OpsX.

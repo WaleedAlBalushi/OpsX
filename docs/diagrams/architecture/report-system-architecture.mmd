@@ -1,0 +1,60 @@
+%% Purpose: the comprehensive architecture of release 3.2.0 for an A4 landscape page. Thin line: reads or records. Thick line and red: can change infrastructure, only through the operator, as an operation policy allows; stop, reboot, tags, Splunk changes and high risk always need an approver, critical two. Teal: read-only. Amber: security and keys; dashed: a key. Full detail: opsx-master-architecture.
+flowchart TB
+  subgraph people["Users' browsers"]
+    %% Listed in this order because the layout puts the third box first: they come out Viewer, Engineer, SOC lead, Admin.
+    engineer["Engineer<br/>investigates, requests<br/>changes, starts<br/>routine backups"]
+    lead["SOC lead<br/>approves baselines,<br/>changes, operations;<br/>authorises backups<br/>with secrets"]
+    viewer["Viewer<br/>reads pages<br/>and reports"]
+    admin["Admin<br/>connects systems,<br/>sets policies,<br/>approves"]
+    web["Web app<br/>React, served by nginx<br/>HTTPS, session cookie"]
+  end
+
+  api["API · NestJS<br/>433 routes, deny by default<br/>guard: session, role,<br/>customer scope, CSRF header<br/>every write audited<br/>reports signed, Ed25519"]
+  key["Master key<br/>deploy/.env, outside the<br/>database: opens secrets,<br/>derives the signing key"]
+  db[("PostgreSQL 17<br/>baselines, results, problems,<br/>situations, operations, approvals,<br/>audit and activity logs,<br/>sealed secrets; work is<br/>queued as rows")]
+
+  subgraph procs["Background processes"]
+    worker["worker<br/>discovery, checks,<br/>situations, investigations,<br/>verification, backups"]
+    collector["aws-collector<br/>inventory, exposure,<br/>cost and budgets"]
+    runner["workflow-runner<br/>diagnostic workflows,<br/>sandbox, never changes"]
+    operator["operator<br/>operations a policy allows,<br/>approved where required:<br/>recheck, execute once,<br/>read back"]
+  end
+
+  subgraph adapters["Adapters"]
+    mail["Email<br/>SMTP, Microsoft 365,<br/>Gmail; never approves"]
+    backup["Backups, recovery agent<br/>routine: at once, no<br/>second approver<br/>secrets: SOC lead<br/>or admin only"]
+    readad["Read-only<br/>Splunk read-only token<br/>SSH or SSM read programs<br/>AWS Describe, List, Get"]
+    changead["Change, operator only<br/>AWS change role<br/>fixed programs, one verb<br/>Splunk control"]
+  end
+
+  inbox["Mailboxes<br/>leads, managers"]
+  subgraph env["Customer environments and AWS"]
+    splunk[("Splunk<br/>REST, 8089")]
+    servers["Linux servers<br/>OpsX programs"]
+    aws["AWS accounts<br/>EC2, IAM,<br/>CloudTrail, cost"]
+  end
+  s3[("S3 bucket<br/>Restic backups, encrypted<br/>on the server")]
+  keyowner["Recovery key owner<br/>private key offline;<br/>opens without OpsX"]
+
+  people --> api
+  db <--> api
+  db <-.- key
+  db <--> procs
+
+  worker --> mail & backup & readad
+  collector & runner --> readad
+  operator ==> changead
+
+  mail --> inbox
+  backup --> env
+  readad -->|"reads"| env
+  changead ==>|"changes"| env
+  env --> s3
+  keyowner -.-> s3
+
+  classDef change fill:#fdeceb,stroke:#b42318,color:#131c2e
+  classDef trust fill:#fff8e6,stroke:#e0b54a,color:#131c2e
+  classDef brand fill:#e6f3f2,stroke:#0b7a75,color:#131c2e
+  class operator,changead change
+  class key,api,keyowner trust
+  class readad,collector,runner brand
