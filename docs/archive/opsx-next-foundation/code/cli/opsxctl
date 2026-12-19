@@ -1,0 +1,107 @@
+#!/usr/bin/env bash
+# opsxctl: run OpsX Next on one host with Docker Compose.
+#   init      create deploy/.env (secrets, mode 600) and print the one-time setup token
+#   start     build and start everything; wait until the API answers
+#   stop      stop all services (data volumes are kept)
+#   status    services and OpsX's own health
+#   logs SVC  follow one service's logs (db, temporal, migrate, api, worker)
+#   url       print the address
+#   backup    dump the OpsX and Temporal databases to deploy/backups/ (mode 600)
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+ENV="$ROOT/deploy/.env"
+COMPOSE=(docker compose --env-file "$ENV" -f "$ROOT/deploy/docker-compose.yml")
+
+die() { echo "opsxctl: $*" >&2; exit 1; }
+need_env() { [[ -f "$ENV" ]] || die "deploy/.env is missing: run 'cli/opsxctl init' first."; }
+port() { grep -E '^OPSX_WEB_PORT=' "$ENV" 2>/dev/null | cut -d= -f2 || true; }
+url() { echo "http://127.0.0.1:$(port || true)"; }
+
+cmd_init() {
+  [[ -f "$ENV" ]] && die "deploy/.env already exists. It holds the master key: keep it. Remove it yourself only for a brand-new install."
+  command -v openssl >/dev/null || die "openssl is required."
+  umask 077
+  local token kid
+  token="$(openssl rand -hex 24)"
+  kid="k$(date +%Y%m%d)"
+  cat > "$ENV" <<EOF
+# OpsX Next secrets. Mode 600. Without OPSX_MASTER_KEYS, sealed secrets (MFA keys, later credentials) can't be
+# opened: keep a copy of this file somewhere safe, outside this server.
+OPSX_VERSION=0.1.0-dev
+OPSX_WEB_PORT=5280
+OPSX_DB_PORT=5441
+OPSX_DB_ADMIN_PASSWORD=$(openssl rand -hex 24)
+OPSX_DB_APP_PASSWORD=$(openssl rand -hex 24)
+TEMPORAL_DB_PASSWORD=$(openssl rand -hex 24)
+OPSX_MASTER_KEYS=${kid}:$(openssl rand -base64 32)
+OPSX_SETUP_TOKEN=${token}
+OPSX_COOKIE_SECURE=false
+# AWS discovery (docs/runbooks/aws-connect.md): your AWS config directory and SSO profile, read-only.
+# OPSX_AWS_DIR=$HOME/.aws
+# OPSX_AWS_PROFILE=opsx-lab
+EOF
+  chmod 600 "$ENV"
+  echo "Created deploy/.env (mode 600)."
+  echo
+  echo "  One-time setup token: ${token}"
+  echo
+  echo "Next: cli/opsxctl start, open $(url), and create the first admin with this token."
+}
+
+cmd_start() {
+  need_env
+  "${COMPOSE[@]}" up -d --build
+  echo -n "Waiting for the API"
+  for _ in $(seq 1 90); do
+    if curl -fsS "$(url)/api/v1/health" >/dev/null 2>&1; then
+      echo " ready."
+      cmd_status
+      echo "OpsX Next: $(url)"
+      return 0
+    fi
+    echo -n "."
+    sleep 2
+  done
+  echo
+  die "The API didn't answer within 3 minutes. See: cli/opsxctl logs api"
+}
+
+cmd_stop() { need_env; "${COMPOSE[@]}" stop; }
+
+cmd_status() {
+  need_env
+  "${COMPOSE[@]}" ps --format 'table {{.Service}}\t{{.State}}\t{{.Status}}'
+  echo
+  curl -fsS "$(url)/api/v1/health" 2>/dev/null | node -e '
+    let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const h=JSON.parse(s);
+    console.log(`OpsX ${h.version}: ${h.status}`);for(const c of h.checks)console.log(`  ${c.ok?"ok     ":"PROBLEM"} ${c.name}: ${c.detail}`)})' \
+    || echo "API not reachable at $(url)"
+}
+
+cmd_logs() { need_env; "${COMPOSE[@]}" logs -f --tail 200 "${1:?which service? db | temporal | migrate | api | worker | worker-discovery}"; }
+
+cmd_backup() {
+  need_env
+  local dir="$ROOT/deploy/backups" ts
+  ts="$(date +%Y%m%d-%H%M%S)"
+  umask 077
+  mkdir -p "$dir"
+  for db in opsx temporal temporal_visibility; do
+    "${COMPOSE[@]}" exec -T db pg_dump -U opsx_admin -Fc "$db" > "$dir/$ts-$db.dump"
+    echo "  $dir/$ts-$db.dump ($(du -h "$dir/$ts-$db.dump" | cut -f1))"
+  done
+  chmod 600 "$dir"/*.dump
+  echo "Backup done. The master key is NOT in the dumps: it is in deploy/.env; store both, separately."
+}
+
+case "${1:-}" in
+  init) cmd_init ;;
+  start) cmd_start ;;
+  stop) cmd_stop ;;
+  status) cmd_status ;;
+  logs) shift; cmd_logs "${1:-}" ;;
+  url) need_env; url ;;
+  backup) cmd_backup ;;
+  *) sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+esac

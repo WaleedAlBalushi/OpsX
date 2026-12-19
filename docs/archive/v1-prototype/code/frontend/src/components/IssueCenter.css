@@ -1,0 +1,191 @@
+.issue-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.issue-summary span {
+  border: 1px solid currentColor;
+  border-radius: 20px;
+  padding: 6px 10px;
+  font-size: 11px;
+}
+
+.issue-list {
+  display: grid;
+  gap: 12px;
+}
+
+.issue-row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 20px;
+  align-items: center;
+
+  padding: 20px 22px;
+
+  background: #121d2b;
+  border: 1px solid #29384d;
+  border-left: 4px solid currentColor;
+  border-radius: 10px;
+}
+
+.issue-row.critical {
+  color: #ff949e;
+}
+
+.issue-row.warning {
+  color: #f3ca7c;
+}
+
+.issue-row.unknown {
+  color: #bbc5d9;
+}
+
+.issue-main {
+  color: #dce5f2;
+  min-width: 0;
+}
+
+.issue-heading {
+  display: flex;
+  justify-content: space-between;
+  gap: 20px;
+}
+
+.issue-heading h3 {
+  color: #edf3fb;
+}
+
+.issue-tags {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.issue-stage {
+  border: 1px solid #34445a;
+  border-radius: 5px;
+  padding: 5px 8px;
+
+  color: #8da0b9;
+
+  font-size: 9px;
+  letter-spacing: 1px;
+}
+
+.issue-reason {
+  color: #bbc8d8;
+  font-size: 13px;
+}
+
+.issue-evidence {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  gap: 8px;
+}
+
+.issue-evidence div {
+  padding: 10px 12px;
+
+  background: #172335;
+  border: 1px solid #304158;
+  border-radius: 7px;
+}
+
+.issue-evidence span {
+  display: block;
+
+  margin-bottom: 4px;
+
+  color: #7489a3;
+
+  font-size: 9px;
+  text-transform: uppercase;
+  letter-spacing: 1px;
+}
+
+.issue-evidence strong {
+  color: #b8c7d9;
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.issue-event {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 15px;
+
+  margin-top: 10px;
+  padding: 11px 13px;
+
+  background: #151f2e;
+  border: 1px solid #34445a;
+  border-radius: 7px;
+}
+
+.issue-event div {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.issue-event strong {
+  color: #edf3fb;
+  font-size: 12px;
+}
+
+.issue-event div span {
+  color: #91a3ba;
+  font-size: 11px;
+}
+
+.issue-impact {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+
+  margin-top: 10px;
+  padding: 10px 12px;
+
+  background: #101a27;
+  border-left: 2px solid #72dfc0;
+}
+
+.issue-impact strong {
+  color: #72dfc0;
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 1px;
+}
+
+.issue-impact span {
+  color: #a8b7c9;
+  font-size: 11px;
+}
+
+.issue-context {
+  margin-top: 12px;
+
+  color: #7387a0;
+  font-size: 10px;
+}
+
+.investigate-button {
+  white-space: nowrap;
+}
+
+@media (max-width: 750px) {
+  .issue-row {
+    grid-template-columns: 1fr;
+  }
+
+  .investigate-button {
+    width: 100%;
+  }
+
+  .issue-heading {
+    flex-direction: column;
+  }
+}

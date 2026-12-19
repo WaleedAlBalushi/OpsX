@@ -1,0 +1,10 @@
+# Code only. Docs keep their hand-wrapped tables; the prototype is a static design reference, not product code.
+node_modules/
+dist/
+coverage/
+.pipeline/
+deploy/backups/
+package-lock.json
+docs/
+prototype/
+**/*.md

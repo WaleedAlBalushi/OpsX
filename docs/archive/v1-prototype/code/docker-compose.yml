@@ -1,0 +1,79 @@
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: opsx
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: opsx
+    ports:
+      - "5433:5432"
+    volumes:
+      - opsx_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U opsx -d opsx"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  migrate:
+    build:
+      context: ./backend
+    command:
+      - node
+      - dist/persistence/migrations/run-migrations.js
+    environment:
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_USER: opsx
+      DB_PASSWORD: ${POSTGRES_PASSWORD}
+      DB_NAME: opsx
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
+  api:
+    build:
+      context: ./backend
+    command:
+      - node
+      - dist/main.js
+    environment:
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_USER: opsx
+      DB_PASSWORD: ${POSTGRES_PASSWORD}
+      DB_NAME: opsx
+    ports:
+      - "3000:3000"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+  worker:
+    secrets:
+      - opsx-splunk-password
+    build:
+      context: ./backend
+    command:
+      - node
+      - dist/worker/main.js
+    environment:
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_USER: opsx
+      DB_PASSWORD: ${POSTGRES_PASSWORD}
+      DB_NAME: opsx
+      WORKER_INTERVAL_MS: 60000
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+volumes:
+  opsx_postgres_data:
+
+secrets:
+  opsx-splunk-password:
+    file: ./secrets/opsx-splunk-password

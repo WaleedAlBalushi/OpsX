@@ -4,9 +4,9 @@ Applies to every human and AI contributor. **Start with [`docs/CODE_MAP.md`](doc
 files and which single doc belong to your task. Read only those, plus the code you change. Don't read the whole
 repo or every doc.
 
-> The code of earlier generations is only in archive tags (`docs/HISTORY.md`). Their documents are also on `main`, as
-> byte-for-byte copies in `docs/archive/`: never edit them, and when something leaves the tree, copy its documents
-> there first. Every other document describes the current product. Generated ones say so at the top and are never
+> Earlier generations are kept in archive tags (`docs/HISTORY.md`), and all of their files, documents and code, are
+> also on `main` as byte-for-byte copies in `docs/archive/`: never edit them, never build or run them, and when
+> something leaves the tree, copy it there first. Every other document describes the current product. Generated ones say so at the top and are never
 > edited by hand.
 
 ## Product invariant

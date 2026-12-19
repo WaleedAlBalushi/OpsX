@@ -1,0 +1,402 @@
+.dashboard-diagram-grid {
+  display: grid;
+  grid-template-columns: 0.8fr 1.7fr;
+  gap: 16px;
+}
+
+.diagram-panel {
+  background: #121d2b;
+  border: 1px solid #29384d;
+  border-radius: 12px;
+  padding: 22px;
+  min-width: 0;
+}
+
+.diagram-panel-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 22px;
+}
+
+.diagram-panel-heading h3 {
+  margin-top: 5px;
+}
+
+.diagram-kicker {
+  color: #72dfc0;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 1.5px;
+}
+
+.donut-layout {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 28px;
+  min-height: 190px;
+}
+
+.health-donut {
+  width: 145px;
+  height: 145px;
+  flex: 0 0 145px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  box-shadow: inset 0 0 20px rgba(0, 0, 0, .2);
+}
+
+.health-donut-center {
+  width: 92px;
+  height: 92px;
+  border-radius: 50%;
+  background: #121d2b;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+}
+
+.health-donut-center strong {
+  font-size: 27px;
+  color: #edf3fb;
+}
+
+.health-donut-center span {
+  color: #93a5bc;
+  font-size: 11px;
+}
+
+.donut-legend {
+  display: grid;
+  gap: 11px;
+  width: 100%;
+}
+
+.donut-legend > div {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 9px;
+  font-size: 12px;
+  color: #aab9cd;
+}
+
+.donut-legend strong {
+  color: #edf3fb;
+}
+
+.diagram-status-dot {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  flex: 0 0 9px;
+  background: currentColor;
+  box-shadow: 0 0 10px currentColor;
+}
+
+.operational-path-panel {
+  overflow: hidden;
+}
+
+.mini-pipeline {
+  display: flex;
+  align-items: stretch;
+  overflow-x: auto;
+  padding: 8px 0 16px;
+}
+
+.mini-pipeline-group {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  flex: 1;
+}
+
+.mini-stage {
+  min-width: 145px;
+  flex: 1;
+  min-height: 125px;
+  padding: 16px;
+  background: #172335;
+  border: 1px solid #34455d;
+  border-top: 3px solid currentColor;
+  border-radius: 9px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.mini-stage strong {
+  color: #e8eff8;
+  font-size: 14px;
+}
+
+.mini-stage > span:not(.diagram-status-dot) {
+  color: #9eafc4;
+  font-size: 11px;
+}
+
+.mini-stage small {
+  margin-top: auto;
+  color: #73869f;
+  font-size: 10px;
+}
+
+.pipeline-arrow,
+.integration-arrow {
+  color: #657b96;
+  font-size: 22px;
+  padding: 0 9px;
+}
+
+.pipeline-service-strip {
+  border-top: 1px solid #29384d;
+  padding-top: 15px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 9px;
+  font-size: 11px;
+  color: #8fa1b8;
+}
+
+.service-check-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid #33465e;
+  border-radius: 20px;
+  padding: 6px 10px;
+  color: #c4d0df;
+}
+
+.integration-panel {
+  grid-column: 1 / -1;
+}
+
+.integration-flow {
+  display: grid;
+  gap: 12px;
+}
+
+.integration-flow-row {
+  display: grid;
+  grid-template-columns: 1fr auto 1.2fr auto 0.8fr;
+  align-items: stretch;
+}
+
+.integration-node,
+.integration-result {
+  padding: 15px 17px;
+  background: #172335;
+  border: 1px solid #33465e;
+  border-radius: 9px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 5px;
+}
+
+.integration-node small,
+.integration-result small {
+  color: #8295ad;
+  font-size: 10px;
+}
+
+.integration-node strong,
+.integration-result strong {
+  color: #e4ecf7;
+  font-size: 13px;
+}
+
+.integration-result {
+  border-top: 3px solid currentColor;
+}
+
+.integration-result .diagram-status-dot {
+  margin-bottom: 2px;
+}
+
+.integration-error {
+  color: #ff949e;
+  font-size: 13px;
+}
+
+@media (max-width: 950px) {
+  .dashboard-diagram-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .integration-panel {
+    grid-column: auto;
+  }
+
+  .mini-pipeline {
+    align-items: center;
+  }
+
+  .mini-pipeline-group {
+    flex: 0 0 auto;
+  }
+
+  .integration-flow-row {
+    grid-template-columns: 1fr;
+    gap: 8px;
+  }
+
+  .integration-arrow {
+    transform: rotate(90deg);
+    text-align: center;
+    height: 25px;
+  }
+}
+
+@media (max-width: 550px) {
+  .donut-layout {
+    flex-direction: column;
+  }
+}
+
+.ingestion-panel {
+  grid-column: 1 / -1;
+}
+
+.ingestion-summary {
+  display: flex;
+  justify-content: space-between;
+  gap: 28px;
+  align-items: flex-end;
+}
+
+.ingestion-summary > div:first-child {
+  display: flex;
+  flex-direction: column;
+}
+
+.ingestion-summary > div:first-child strong {
+  font-size: 42px;
+  color: #edf3fb;
+}
+
+.ingestion-summary > div:first-child span {
+  color: #8fa2bb;
+  font-size: 11px;
+}
+
+.ingestion-values {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.ingestion-values > span {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+
+  min-width: 110px;
+  padding: 10px 12px;
+
+  background: #172335;
+  border: 1px solid #304158;
+  border-radius: 7px;
+
+  color: #7f92aa;
+  font-size: 9px;
+  text-transform: uppercase;
+  letter-spacing: 1px;
+}
+
+.ingestion-values strong {
+  color: #dce5f2;
+  font-size: 12px;
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+.ingestion-track {
+  height: 18px;
+  margin-top: 24px;
+
+  overflow: hidden;
+
+  background: #0d1622;
+  border: 1px solid #31445d;
+  border-radius: 20px;
+}
+
+.ingestion-fill {
+  height: 100%;
+  transition: width .4s ease;
+}
+
+.ingestion-fill.healthy {
+  background: #72dfb5;
+}
+
+.ingestion-fill.warning {
+  background: #f3ca7c;
+}
+
+.ingestion-fill.critical {
+  background: #ff949e;
+}
+
+.ingestion-fill.unknown {
+  background: #8c9bb0;
+}
+
+.ingestion-scale {
+  display: flex;
+  justify-content: space-between;
+
+  margin-top: 7px;
+
+  color: #71859f;
+  font-size: 9px;
+}
+
+.ingestion-reason {
+  color: #bac7d8;
+  font-size: 12px;
+  margin-bottom: 4px;
+}
+
+@media (max-width: 650px) {
+  .ingestion-summary {
+    flex-direction: column;
+    align-items: stretch;
+  }
+}
+
+/* ==========================================================
+   INSIGHTS GRID UPGRADE
+   ========================================================== */
+
+.dashboard-diagram-grid {
+  grid-template-columns: minmax(320px, 0.95fr) minmax(420px, 1.45fr);
+}
+
+.diagram-panel {
+  height: 100%;
+}
+
+.ingestion-panel {
+  grid-column: 1 / 2;
+}
+
+.integration-panel {
+  grid-column: 2 / 3;
+}
+
+@media (max-width: 950px) {
+  .ingestion-panel,
+  .integration-panel {
+    grid-column: auto;
+  }
+}

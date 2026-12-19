@@ -1,0 +1,1045 @@
+#!/usr/bin/env python3
+# opsx-restore: restore an OpsX recovery package (format opsx-recovery/1, ADR-0016) on any compatible Linux server,
+# with or without OpsX. Python 3.6+, standard library only; it calls age, tar and zstd (and the application's own
+# tools: psql/pg_restore, docker, splunk). It never overwrites: an existing, non-empty target stops that part unless
+# --move-aside renames it first. Every step is journaled, so running apply again resumes and never repeats a done step.
+#
+#   opsx-restore verify  PKG [--pubkey opsx-signing.pem]   signature + every file's size and SHA-256; no key needed
+#   opsx-restore unlock  PKG -i KEY                        decrypt the manifest (root-only work folder)
+#   opsx-restore inspect PKG -i KEY                        what is inside: components, sizes, consistency, secrets
+#   opsx-restore plan    PKG -i KEY [--only a,b] [--root DIR] [--move-aside]   dry run against this server
+#   opsx-restore apply   PKG -i KEY [--only a,b] [--root DIR] [--move-aside] [--start] [--yes]
+#   opsx-restore check   PKG -i KEY [--only a,b] [--root DIR]                  application checks only (repeatable)
+#   opsx-restore report  PKG [--json]                                          the recovery report
+#
+# PKG is the package folder. KEY is an age identity file (age-keygen); give -i more than once to try several keys.
+# Exit: 0 ok, 1 failed or refused, 2 usage.
+import argparse
+import base64
+import grp
+import hashlib
+import json
+import os
+import pwd
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+
+VERSION = "1.0.0"
+FORMAT = "opsx-recovery/1"
+WORK = os.environ.get("OPSX_RESTORE_WORK", "/var/lib/opsx-restore")
+ENV = {"PATH": "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin", "LANG": "C.UTF-8", "LC_ALL": "C"}
+CHUNK = 1 << 20
+
+
+class Stop(Exception):
+    pass
+
+
+def say(msg=""):
+    print(msg, flush=True)
+
+
+def now():
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+
+
+def need(tool):
+    if not shutil.which(tool, path=ENV["PATH"]):
+        raise Stop("%s isn't installed. Install it with the system package manager (apt install %s / dnf install %s)." % (tool, tool, tool))
+
+
+def run(argv, **kw):
+    kw.setdefault("stdout", subprocess.PIPE)
+    kw.setdefault("stderr", subprocess.PIPE)
+    kw.setdefault("env", dict(ENV, HOME=os.environ.get("HOME", "/root")))
+    p = subprocess.run(argv, **kw)
+    out = p.stdout.decode("utf-8", "replace") if isinstance(p.stdout, bytes) else (p.stdout or "")
+    err = p.stderr.decode("utf-8", "replace") if isinstance(p.stderr, bytes) else (p.stderr or "")
+    return p.returncode, out, err
+
+
+def as_user(user):
+    """argv prefix to run a command as a local user (root only)."""
+    if os.geteuid() != 0 or not user or user == "root":
+        return []
+    if shutil.which("runuser", path=ENV["PATH"]):
+        return ["runuser", "-u", user, "--"]
+    if shutil.which("setpriv", path=ENV["PATH"]):
+        return ["setpriv", "--reuid", user, "--regid", user, "--init-groups"]
+    raise Stop("neither runuser nor setpriv is installed, so commands can't run as %s" % user)
+
+
+def sha256_file(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for b in iter(lambda: f.read(CHUNK), b""):
+            h.update(b)
+    return h.hexdigest()
+
+
+def human(n):
+    n = float(n or 0)
+    for u in ("B", "KiB", "MiB", "GiB", "TiB"):
+        if n < 1024 or u == "TiB":
+            return "%d B" % n if u == "B" else "%.1f %s" % (n, u)
+        n /= 1024.0
+
+
+# ---- The package -----------------------------------------------------------------------------------------------------
+
+def load_index(pkg):
+    p = os.path.join(pkg, "PACKAGE.json")
+    try:
+        with open(p, "rb") as f:
+            raw = f.read()
+        idx = json.loads(raw.decode("utf-8"))
+    except (OSError, ValueError) as e:
+        raise Stop("%s isn't a readable recovery package index: %s" % (p, e))
+    fmt = str(idx.get("format", ""))
+    if not fmt.startswith("opsx-recovery/"):
+        raise Stop("%s isn't an OpsX recovery package (format %r)." % (p, fmt))
+    if fmt.split("/")[1].split(".")[0] != FORMAT.split("/")[1]:
+        raise Stop("This package is format %s; this opsx-restore (%s) reads %s. Use the opsx-restore inside the package (restore/opsx-restore)." % (fmt, VERSION, FORMAT))
+    return idx, raw
+
+
+def verify(pkg, pubkey=None, quiet=False):
+    """Every listed file present with its size and SHA-256; the signature when a public key is given. No key needed."""
+    idx, _ = load_index(pkg)
+    bad = []
+    for f in idx.get("files", []):
+        name = f.get("name", "")
+        if name.startswith("/") or ".." in name.split("/"):
+            bad.append("%s: unsafe name" % name)
+            continue
+        path = os.path.join(pkg, name)
+        try:
+            size = os.path.getsize(path)
+        except OSError:
+            bad.append("%s: missing" % name)
+            continue
+        if size != f.get("bytes"):
+            bad.append("%s: %d bytes, expected %s" % (name, size, f.get("bytes")))
+        elif sha256_file(path) != f.get("sha256"):
+            bad.append("%s: SHA-256 differs (damaged or altered)" % name)
+    sig = os.path.join(pkg, "PACKAGE.json.sig")
+    signature = "not checked"
+    if pubkey:
+        need("openssl")
+        if not os.path.exists(sig):
+            bad.append("PACKAGE.json.sig: missing, so the package can't be proven to come from OpsX")
+        else:
+            with tempfile.NamedTemporaryFile() as s:
+                s.write(base64.b64decode(open(sig, "rb").read().strip()))
+                s.flush()
+                rc, _, _ = run(["openssl", "pkeyutl", "-verify", "-pubin", "-inkey", pubkey, "-rawin", "-in", os.path.join(pkg, "PACKAGE.json"), "-sigfile", s.name])
+            signature = "valid" if rc == 0 else "INVALID"
+            if rc != 0:
+                bad.append("PACKAGE.json: the signature doesn't match (the index was changed, or another OpsX made it)")
+    elif os.path.exists(sig):
+        signature = "present (give --pubkey with the OpsX signing key from your recovery kit to check it)"
+    if not quiet:
+        say("Package %s from %s, created %s, %s." % (idx.get("package"), idx.get("server"), idx.get("createdAt"), idx.get("state")))
+        say("Files: %d listed, %d problem(s). Signature: %s." % (len(idx.get("files", [])), len(bad), signature))
+        for b in bad:
+            say("  ✗ " + b)
+        if idx.get("state") != "complete":
+            say("  ! The package is marked %s: %s" % (idx.get("state"), ", ".join(idx.get("failed") or []) or "see the manifest"))
+    return idx, bad
+
+
+def identities(args):
+    ids = [os.path.abspath(i) for i in (getattr(args, "identity", None) or [])]
+    if not ids:
+        raise Stop("Give the recovery key with -i KEY (an age identity file). OpsX never has it: it is with your engineers.")
+    for i in ids:
+        if not os.path.isfile(i):
+            raise Stop("Key file %s not found." % i)
+    return ids
+
+
+def decrypt_to(part, ids, sink):
+    """Decrypts one part into the writable `sink`; returns bytes written. Raises Stop on a wrong key or damage."""
+    argv = ["age", "-d"]
+    for i in ids:
+        argv += ["-i", i]
+    p = subprocess.Popen(argv + [part], stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=ENV)
+    n = 0
+    for b in iter(lambda: p.stdout.read(CHUNK), b""):
+        sink.write(b)
+        n += len(b)
+    err = p.stderr.read().decode("utf-8", "replace").strip()
+    if p.wait() != 0:
+        if "no identity matched" in err or "incorrect identity" in err or "no identities" in err:
+            raise Stop("None of the given keys opens %s: use a recovery key this package was made for." % os.path.basename(part))
+        raise Stop("Couldn't decrypt %s (damaged or altered): %s" % (os.path.basename(part), err[-200:]))
+    return n
+
+
+class Buf:
+    def __init__(self):
+        self.b = bytearray()
+
+    def write(self, x):
+        self.b += x
+
+
+def work_dir(idx):
+    d = os.path.join(WORK, re.sub(r"[^A-Za-z0-9_.-]", "_", str(idx.get("id") or idx.get("package"))))
+    os.makedirs(d, mode=0o700, exist_ok=True)
+    os.chmod(d, 0o700)
+    return d
+
+
+def unlock(pkg, args, quiet=False):
+    need("age")
+    idx, bad = verify(pkg, getattr(args, "pubkey", None), quiet=True)
+    broken = [b for b in bad if b.startswith("manifest.age")]
+    if broken:
+        raise Stop("The manifest is damaged: %s" % broken[0])
+    ids = identities(args)
+    buf = Buf()
+    decrypt_to(os.path.join(pkg, "manifest.age"), ids, buf)
+    try:
+        man = json.loads(bytes(buf.b).decode("utf-8"))
+    except ValueError:
+        raise Stop("The manifest decrypted but isn't readable JSON.")
+    d = work_dir(idx)
+    p = os.path.join(d, "manifest.json")
+    with open(p, "w") as f:
+        json.dump(man, f, indent=1)
+    os.chmod(p, 0o600)
+    if not quiet:
+        say("Unlocked: %d component(s). The manifest is in %s (root only)." % (len(man.get("components", [])), d))
+    return idx, man, ids, bad
+
+
+# ---- Destination facts ------------------------------------------------------------------------------------------------
+
+def os_release():
+    d = {}
+    try:
+        for line in open("/etc/os-release"):
+            if "=" in line:
+                k, v = line.strip().split("=", 1)
+                d[k] = v.strip('"')
+    except OSError:
+        pass
+    like = (d.get("ID", "") + " " + d.get("ID_LIKE", "")).lower()
+    family = "debian" if re.search(r"debian|ubuntu", like) else "rhel" if re.search(r"rhel|fedora|centos", like) else "suse" if "suse" in like else "other"
+    return {"name": d.get("PRETTY_NAME"), "id": d.get("ID"), "version": d.get("VERSION_ID"), "family": family}
+
+
+def dest_facts(root):
+    u = os.uname()
+    probe = root
+    while not os.path.isdir(probe) and probe != "/":
+        probe = os.path.dirname(probe)
+    sv = os.statvfs(probe)
+    return {"hostname": u.nodename, "arch": u.machine, "kernel": u.release, "os": os_release(), "root": root,
+            "freeBytes": sv.f_bavail * sv.f_frsize, "tools": {t: bool(shutil.which(t, path=ENV["PATH"])) for t in ("age", "zstd", "tar", "psql", "pg_restore", "docker")}}
+
+
+def target(root, path):
+    return os.path.normpath(root + "/" + path) if root != "/" else os.path.normpath(path)
+
+
+def nonempty(path):
+    if os.path.isdir(path) and not os.path.islink(path):
+        try:
+            return any(True for _ in os.scandir(path))
+        except OSError:
+            return True
+    return os.path.lexists(path)
+
+
+# ---- Streams: decrypt parts in order, check the stream's SHA-256, feed a consumer ------------------------------------
+
+class Feed:
+    def __init__(self, proc, h):
+        self.proc, self.h = proc, h
+
+    def write(self, b):
+        self.h.update(b)
+        self.proc.stdin.write(b)
+
+
+def feed_stream(pkg, stream, ids, consumer_argv, cwd=None):
+    """Decrypts the stream's parts into consumer_argv (through zstd -d when compressed). Checks the stream's SHA-256."""
+    h = hashlib.sha256()
+    if stream.get("compression") == "zstd":
+        need("zstd")
+        cons = subprocess.Popen(consumer_argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, cwd=cwd, env=ENV)
+        dec = subprocess.Popen(["zstd", "-d", "-q", "-c"], stdin=subprocess.PIPE, stdout=cons.stdin, stderr=subprocess.PIPE, env=ENV)
+        cons.stdin.close()
+        feed = Feed(dec, h)
+    else:
+        dec = None
+        cons = subprocess.Popen(consumer_argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, cwd=cwd, env=ENV)
+        feed = Feed(cons, h)
+    head = dec or cons
+    try:
+        for part in stream.get("parts", []):
+            decrypt_to(os.path.join(pkg, part), ids, feed)
+    except BrokenPipeError:
+        pass
+    except Stop:
+        head.kill()
+        cons.kill()
+        raise
+    try:
+        head.stdin.close()
+    except BrokenPipeError:
+        pass
+    head.stdin = None
+    cons.stdin = None
+    if dec:
+        derr = dec.stderr.read().decode("utf-8", "replace")
+        if dec.wait() != 0:
+            cons.kill()
+            raise Stop("zstd couldn't read stream %s: %s" % (stream.get("name"), derr[-200:]))
+    out, err = cons.communicate()
+    if stream.get("sha256") and h.hexdigest() != stream["sha256"]:
+        raise Stop("Stream %s decrypted but its SHA-256 doesn't match the manifest: the package is damaged." % stream.get("name"))
+    if cons.returncode != 0:
+        raise Stop("%s failed on stream %s: %s" % (os.path.basename(consumer_argv[0]), stream.get("name"), err.decode("utf-8", "replace")[-300:]))
+    return out.decode("utf-8", "replace")
+
+
+def tar_x(dest):
+    rc, out, _ = run(["tar", "--help"])
+    meta = ["--xattrs", "--xattrs-include=*", "--acls"] if "--acls" in out else []
+    return ["tar", "-x", "-p", "--same-owner"] + meta + ["-f", "-", "-C", dest]
+
+
+def write_stream_file(pkg, stream, ids, path):
+    """A stream decrypted (still in its own format) into one file, e.g. a pg_dump for the user to load."""
+    with open(path, "wb") as f:
+        for part in stream.get("parts", []):
+            decrypt_to(os.path.join(pkg, part), ids, f)
+    os.chmod(path, 0o600)
+
+
+# ---- Journal and report ------------------------------------------------------------------------------------------------
+
+def journal_path(idx):
+    return os.path.join(work_dir(idx), "journal.json")
+
+
+def load_journal(idx):
+    try:
+        with open(journal_path(idx)) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {"package": idx.get("package"), "id": idx.get("id"), "components": {}, "checks": {}}
+
+
+def save_journal(idx, j):
+    p = journal_path(idx)
+    tmp = p + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(j, f, indent=1)
+    os.chmod(tmp, 0o600)
+    os.replace(tmp, p)
+
+
+# ---- Adapters: plan (dry run), apply, check ------------------------------------------------------------------------------
+# plan() returns {"actions": [...], "blocked": [...], "warnings": [...]}; apply() records what it did in `step`.
+
+def top_paths(comp):
+    return [p for p in comp.get("paths", []) if p]
+
+
+def plan_paths(comp, root, move_aside):
+    actions, blocked = [], []
+    for p in top_paths(comp):
+        t = target(root, p)
+        if nonempty(t):
+            if move_aside:
+                actions.append("move the existing %s aside to %s.pre-restore-<time>, then restore it" % (t, t))
+            else:
+                blocked.append("%s exists and isn't empty: nothing is overwritten (use --move-aside to keep it under another name)" % t)
+        else:
+            actions.append("restore %s" % t)
+    return actions, blocked
+
+
+def move_aside_paths(comp, root, step):
+    stamp = time.strftime("%Y%m%d%H%M%S")
+    for p in top_paths(comp):
+        t = target(root, p)
+        if nonempty(t):
+            dst = "%s.pre-restore-%s" % (t, stamp)
+            os.rename(t, dst)
+            step.setdefault("movedAside", []).append({"from": t, "to": dst})
+
+
+def extract_tar_streams(pkg, comp, ids, root):
+    os.makedirs(root, exist_ok=True)
+    for s in comp.get("streams", []):
+        if s.get("kind") == "tar":
+            feed_stream(pkg, s, ids, tar_x(root))
+
+
+class Files:
+    name = "files"
+
+    def plan(self, comp, ctx):
+        a, b = plan_paths(comp, ctx["root"], ctx["moveAside"])
+        return {"actions": a, "blocked": b, "warnings": []}
+
+    def apply(self, pkg, comp, ids, ctx, step):
+        if ctx["moveAside"]:
+            move_aside_paths(comp, ctx["root"], step)
+        extract_tar_streams(pkg, comp, ids, ctx["root"])
+
+    def checks(self, comp, ctx):
+        res = []
+        for p in top_paths(comp):
+            t = target(ctx["root"], p)
+            exp = (comp.get("counts") or {}).get(p)
+            if not os.path.lexists(t):
+                res.append({"name": "%s restored" % p, "ok": False, "detail": "missing"})
+                continue
+            n = sum(len(fs) + len(ds) for _, ds, fs in os.walk(t)) if os.path.isdir(t) else 1
+            ok = exp is None or n >= exp
+            res.append({"name": "%s restored" % p, "ok": ok, "detail": "%d entries%s" % (n, "" if exp is None else " (export had %d)" % exp)})
+        return res
+
+
+class Linux(Files):
+    """System settings are MERGED: only files missing here are written; differences are listed for a person."""
+    name = "linux"
+
+    def plan(self, comp, ctx):
+        r = comp.get("restore") or {}
+        users = ", ".join(u["name"] for u in r.get("users", []))
+        actions = ["create missing users and groups: %s" % users if users else "no users to create",
+                   "merge system settings: write files that don't exist here, list the ones that differ (never overwritten)"]
+        return {"actions": actions, "blocked": [], "warnings": []}
+
+    def apply(self, pkg, comp, ids, ctx, step):
+        r = comp.get("restore") or {}
+        if ctx["root"] == "/" and os.geteuid() == 0:
+            for g in r.get("groups", []):
+                try:
+                    grp.getgrnam(g["name"])
+                except KeyError:
+                    gid = g.get("gid")
+                    free = gid is not None and not any(x.gr_gid == gid for x in grp.getgrall())
+                    run(["groupadd"] + (["-g", str(gid)] if free else []) + [g["name"]])
+                    step.setdefault("created", []).append("group " + g["name"])
+            for u in r.get("users", []):
+                try:
+                    pwd.getpwnam(u["name"])
+                except KeyError:
+                    uid = u.get("uid")
+                    free = uid is not None and not any(x.pw_uid == uid for x in pwd.getpwall())
+                    argv = ["useradd", "-M", "-s", u.get("shell") or "/bin/sh", "-d", u.get("home") or "/nonexistent"]
+                    if free:
+                        argv += ["-u", str(uid)]
+                    if u.get("group"):
+                        try:
+                            grp.getgrnam(u["group"])
+                            argv += ["-g", u["group"]]
+                        except KeyError:
+                            pass
+                    rc, _, err = run(argv + [u["name"]])
+                    step.setdefault("created", []).append("user %s%s" % (u["name"], "" if rc == 0 else " (failed: %s)" % err.strip()[-120:]))
+        tmp = tempfile.mkdtemp(prefix="opsx-linux-", dir=work_dir({"id": ctx["pkgId"]}))
+        try:
+            extract_tar_streams(pkg, comp, ids, tmp)
+            written, differ = [], []
+            for base, _, files in os.walk(tmp):
+                for fn in files:
+                    src = os.path.join(base, fn)
+                    rel = os.path.relpath(src, tmp)
+                    dst = target(ctx["root"], "/" + rel)
+                    if not os.path.lexists(dst):
+                        os.makedirs(os.path.dirname(dst), exist_ok=True)
+                        shutil.copy2(src, dst, follow_symlinks=False)
+                        st = os.lstat(src)
+                        try:
+                            os.lchown(dst, st.st_uid, st.st_gid)
+                        except OSError:
+                            pass
+                        written.append("/" + rel)
+                    elif os.path.isfile(dst) and os.path.isfile(src) and not os.path.islink(src) and sha256_file(src) != sha256_file(dst):
+                        differ.append("/" + rel)
+            step["written"] = written[:500]
+            step["differ"] = differ[:500]
+            if differ:
+                step["warnings"] = ["%d system file(s) differ from the old server and were NOT changed: review them (listed under 'differ')" % len(differ)]
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+    def checks(self, comp, ctx):
+        res = []
+        for u in (comp.get("restore") or {}).get("users", []):
+            try:
+                pwd.getpwnam(u["name"])
+                res.append({"name": "user %s exists" % u["name"], "ok": True, "detail": ""})
+            except KeyError:
+                alt = ctx["root"] != "/"
+                res.append({"name": "user %s exists" % u["name"], "ok": alt, "detail": "skipped (restoring under %s)" % ctx["root"] if alt else "not created"})
+        return res
+
+
+class Postgres:
+    name = "postgresql"
+
+    def _pre(self, comp):
+        r = comp.get("restore") or {}
+        port = r.get("port")
+        return as_user(r.get("owner") or "postgres"), (["-p", str(port)] if port else [])
+
+    def plan(self, comp, ctx):
+        r = comp.get("restore") or {}
+        if ctx["root"] != "/":
+            return {"actions": ["write the dumps under %s/opsx-restore/postgresql (no database server is touched)" % ctx["root"]], "blocked": [], "warnings": []}
+        if r.get("container"):
+            return {"actions": ["write the dump for container %s under /var/lib/opsx-restore; load it after the Docker component starts the container" % r["container"]], "blocked": [], "warnings": []}
+        if not shutil.which("psql", path=ENV["PATH"]) or not shutil.which("pg_restore", path=ENV["PATH"]):
+            return {"actions": [], "blocked": ["PostgreSQL isn't installed here: install PostgreSQL %s or newer, start it, then plan again" % (r.get("version") or "")], "warnings": []}
+        pre, port = self._pre(comp)
+        rc, out, err = run(pre + ["psql", "-X", "-A", "-t"] + port + ["-c", "select datname from pg_database"])
+        if rc != 0:
+            return {"actions": [], "blocked": ["PostgreSQL doesn't answer here: %s" % err.strip()[-200:]], "warnings": []}
+        have = set(out.split())
+        actions, blocked = ["create the roles from the old server where missing (existing roles are kept)"], []
+        for db in r.get("databases", []):
+            if db["name"] in have:
+                blocked.append("database %s already exists here: restore only creates new databases (drop or rename it first)" % db["name"])
+            else:
+                actions.append("create database %s from its dump" % db["name"])
+        return {"actions": actions, "blocked": blocked, "warnings": []}
+
+    def apply(self, pkg, comp, ids, ctx, step):
+        r = comp.get("restore") or {}
+        if ctx["root"] != "/" or r.get("container"):
+            d = target(ctx["root"], "/opsx-restore/postgresql") if ctx["root"] != "/" else os.path.join(work_dir({"id": ctx["pkgId"]}), "postgresql")
+            os.makedirs(d, mode=0o700, exist_ok=True)
+            for s in comp.get("streams", []):
+                f = os.path.join(d, s["name"] + (".dump" if s["kind"] == "pg_dump" else ".sql.zst"))
+                write_stream_file(pkg, s, ids, f)
+                step.setdefault("files", []).append(f)
+            step["warnings"] = ["dumps written to %s: load them with psql / pg_restore (for a container: docker exec -i <container> psql -U <user> < file)" % d]
+            return
+        pre, port = self._pre(comp)
+        for s in comp.get("streams", []):
+            if s["kind"] in ("pg_globals", "pg_dumpall"):
+                feed_stream(pkg, s, ids, pre + ["psql", "-X", "-q", "-d", "postgres"] + port)
+                step.setdefault("notes", []).append("roles loaded (a role that already existed is kept)")
+        for s in comp.get("streams", []):
+            if s["kind"] == "pg_dump":
+                feed_stream(pkg, s, ids, pre + ["pg_restore", "-C", "-d", "postgres", "--no-password"] + port)
+                step.setdefault("databases", []).append(s["meta"]["database"])
+
+    def checks(self, comp, ctx):
+        r = comp.get("restore") or {}
+        if ctx["root"] != "/" or r.get("container"):
+            return [{"name": "dumps written", "ok": True, "detail": "not loaded automatically"}]
+        pre, port = self._pre(comp)
+        res = []
+        for db in r.get("databases", []):
+            rc, out, err = run(pre + ["psql", "-X", "-A", "-t", "-d", db["name"]] + port +
+                               ["-c", "select count(*) from information_schema.tables where table_schema not in ('pg_catalog','information_schema')"])
+            n = int(out.strip()) if rc == 0 and out.strip().isdigit() else None
+            exp = db.get("tables")
+            ok = n is not None and (exp is None or n == exp)
+            res.append({"name": "database %s" % db["name"], "ok": ok,
+                        "detail": err.strip()[-150:] if n is None else "%d tables%s" % (n, "" if exp is None else " (export had %d)" % exp)})
+        return res
+
+
+class Docker:
+    name = "docker"
+
+    def plan(self, comp, ctx):
+        r = comp.get("restore") or {}
+        a, b = plan_paths(comp, ctx["root"], ctx["moveAside"])
+        w = []
+        if ctx["root"] == "/":
+            if not shutil.which("docker", path=ENV["PATH"]):
+                b.append("Docker isn't installed here: install Docker Engine (and the compose plugin), then plan again")
+                return {"actions": a, "blocked": b, "warnings": w}
+            rc, out, _ = run(["docker", "volume", "ls", "-q"])
+            have = set(out.split()) if rc == 0 else set()
+            for v in r.get("volumes", []):
+                if v in have:
+                    b.append("Docker volume %s already exists here: restore only fills new volumes" % v)
+                else:
+                    a.append("create volume %s and fill it" % v)
+            for im in r.get("localImages", []):
+                a.append("load image %s (a local build saved in the package)" % ", ".join(im.get("tags") or [str(im.get("id", ""))[:19]]))
+            pulls = r.get("registryImages", [])
+            if pulls:
+                if ctx.get("pull"):
+                    a.append("pull %d image(s) by digest" % len(pulls))
+                else:
+                    w.append("%d image(s) come from a registry: add --pull to fetch them by digest, or pull them yourself" % len(pulls))
+            if r.get("projects"):
+                if ctx["start"]:
+                    a.append("start compose project(s) %s" % ", ".join(p["name"] for p in r["projects"]))
+                else:
+                    w.append("compose projects are NOT started (add --start once you have checked them)")
+        return {"actions": a, "blocked": b, "warnings": w}
+
+    def apply(self, pkg, comp, ids, ctx, step):
+        if ctx["moveAside"]:
+            move_aside_paths(comp, ctx["root"], step)
+        r = comp.get("restore") or {}
+        for s in comp.get("streams", []):
+            if s["kind"] == "tar":
+                feed_stream(pkg, s, ids, tar_x(ctx["root"]))
+        if ctx["root"] != "/":
+            step["warnings"] = ["volumes and images aren't loaded when restoring under another root"]
+            return
+        for s in comp.get("streams", []):
+            if s["kind"] == "docker_volume":
+                v = s["meta"]["volume"]
+                rc, _, err = run(["docker", "volume", "create", v])
+                if rc != 0:
+                    raise Stop("couldn't create volume %s: %s" % (v, err.strip()[-200:]))
+                rc, out, _ = run(["docker", "volume", "inspect", "-f", "{{.Mountpoint}}", v])
+                mp = out.strip()
+                if rc != 0 or not mp:
+                    raise Stop("volume %s has no mountpoint" % v)
+                if nonempty(mp):
+                    raise Stop("volume %s isn't empty: nothing is overwritten" % v)
+                feed_stream(pkg, s, ids, tar_x(mp))
+                step.setdefault("volumes", []).append(v)
+            elif s["kind"] == "docker_image":
+                feed_stream(pkg, s, ids, ["docker", "load"])
+                step.setdefault("images", []).append(s["meta"].get("ref"))
+        if ctx.get("pull"):
+            for im in r.get("registryImages", []):
+                ref = (im.get("digests") or [None])[0]
+                if ref:
+                    rc, _, err = run(["docker", "pull", ref])
+                    step.setdefault("pulled", []).append("%s%s" % (ref, "" if rc == 0 else " (failed: %s)" % err.strip()[-100:]))
+        if ctx["start"]:
+            for p in r.get("projects", []):
+                files = [f for f in (p.get("configFiles") or "").split(",") if f]
+                argv = ["docker", "compose"] + sum((["-f", f] for f in files), []) + ["-p", p["name"], "up", "-d"]
+                rc, _, err = run(argv, cwd=p.get("workingDir") or "/")
+                step.setdefault("started", []).append("%s%s" % (p["name"], "" if rc == 0 else " (failed: %s)" % err.strip()[-150:]))
+
+    def checks(self, comp, ctx):
+        res = Files().checks(comp, ctx)
+        if ctx["root"] != "/":
+            return res
+        r = comp.get("restore") or {}
+        rc, out, _ = run(["docker", "volume", "ls", "-q"])
+        have = set(out.split()) if rc == 0 else set()
+        for v in r.get("volumes", []):
+            res.append({"name": "volume %s" % v, "ok": v in have, "detail": "present" if v in have else "missing"})
+        if ctx["start"]:
+            for p in r.get("projects", []):
+                rc, out, _ = run(["docker", "compose", "-p", p["name"], "ps", "--format", "{{.Service}} {{.State}}"])
+                running = [l for l in out.splitlines() if l.endswith("running")]
+                want = len(p.get("services") or [])
+                res.append({"name": "project %s running" % p["name"], "ok": rc == 0 and len(running) >= want, "detail": "%d of %d services running" % (len(running), want)})
+        return res
+
+
+class Splunk(Files):
+    name = "splunk"
+
+    def plan(self, comp, ctx):
+        r = comp.get("restore") or {}
+        a, b = plan_paths(comp, ctx["root"], ctx["moveAside"])
+        w = []
+        if r.get("arch") and r["arch"] != os.uname().machine:
+            b.append("Splunk was %s; this server is %s: Splunk's binaries don't run on another architecture" % (r["arch"], os.uname().machine))
+        if ctx["root"] == "/" and r.get("owner") and r["owner"] != "root":
+            try:
+                pwd.getpwnam(r["owner"])
+            except KeyError:
+                a.insert(0, "create the user %s (Splunk's owner) first" % r["owner"])
+        if r.get("hotBucketsExcluded"):
+            w.append("hot buckets weren't captured (live export without a stop): events since the last bucket roll on the old server are missing")
+        if not ctx["start"]:
+            w.append("Splunk is NOT started (add --start once the files are in place); check your Splunk licence terms for the new server")
+        return {"actions": a, "blocked": b, "warnings": w}
+
+    def apply(self, pkg, comp, ids, ctx, step):
+        r = comp.get("restore") or {}
+        owner = r.get("owner")
+        if ctx["root"] == "/" and owner and owner != "root" and os.geteuid() == 0:
+            try:
+                pwd.getpwnam(owner)
+            except KeyError:
+                run(["useradd", "-r", "-M", "-s", "/bin/bash", "-d", r.get("home") or "/opt/splunk", owner])
+                step.setdefault("created", []).append("user " + owner)
+        if ctx["moveAside"]:
+            move_aside_paths(comp, ctx["root"], step)
+        # Pass 1 (live data) first, then pass 2 (taken during the short stop): the later stream wins where both have a file.
+        extract_tar_streams(pkg, comp, ids, ctx["root"])
+        if ctx["root"] == "/" and owner and owner != "root":
+            for p in top_paths(comp):
+                run(["chown", "-R", "%s:" % owner, p])
+        if ctx["start"] and ctx["root"] == "/":
+            home = r.get("home") or "/opt/splunk"
+            rc, _, err = run(as_user(owner) + [home + "/bin/splunk", "start", "--accept-license", "--answer-yes", "--no-prompt"])
+            step["started"] = rc == 0
+            if rc != 0:
+                step["warnings"] = ["Splunk didn't start: %s" % err.strip()[-200:]]
+
+    def checks(self, comp, ctx):
+        r = comp.get("restore") or {}
+        home = target(ctx["root"], r.get("home") or "/opt/splunk")
+        res = [{"name": "SPLUNK_HOME restored", "ok": os.path.isfile(os.path.join(home, "etc", "splunk.version")), "detail": home}]
+        for i in r.get("indexes", []):
+            hp = target(ctx["root"], i["homePath"])
+            got = len([e for e in os.scandir(hp) if e.name.startswith(("db_", "rb_"))]) if os.path.isdir(hp) else None
+            exp = (i.get("home") or {}).get("warm")
+            ok = got is not None and (exp is None or got >= exp)
+            res.append({"name": "index %s" % i["name"], "ok": ok, "detail": "missing" if got is None else "%d warm buckets%s" % (got, "" if exp is None else " (export had %d)" % exp)})
+        if ctx["root"] == "/" and os.path.isfile(os.path.join(home, "bin", "splunk")):
+            owner = r.get("owner")
+            rc, out, err = run(as_user(owner) + [home + "/bin/splunk", "btool", "check", "--no-log"])
+            res.append({"name": "Splunk configuration (btool check)", "ok": rc == 0, "detail": (err or out).strip()[-200:] or "no errors"})
+            if ctx["start"]:
+                rc, out, _ = run(as_user(owner) + [home + "/bin/splunk", "status"])
+                res.append({"name": "splunkd running", "ok": rc == 0 and "is running" in out, "detail": out.strip()[-120:]})
+        return res
+
+
+class OpsX(Files):
+    """OpsX: its deploy folder, then its database dump, which is loaded into the new OpsX after it starts."""
+    name = "opsx"
+
+    def plan(self, comp, ctx):
+        p = super().plan(comp, ctx)
+        r = comp.get("restore") or {}
+        if not r.get("envIncluded"):
+            p["warnings"].append("deploy/.env (with OPSX_MASTER_KEY) isn't in the package: put the old master key back into deploy/.env, or stored secrets can't be read")
+        p["warnings"].append("after the files: cli/opsxctl start, then load the database with the command in the report")
+        return p
+
+    def apply(self, pkg, comp, ids, ctx, step):
+        super().apply(pkg, comp, ids, ctx, step)
+        d = target(ctx["root"], (comp.get("restore") or {}).get("deployDir") or "/opt/opsx/deploy")
+        for s in comp.get("streams", []):
+            if s["kind"] == "pg_dump":
+                os.makedirs(os.path.join(d, "backups"), exist_ok=True)
+                out = os.path.join(d, "backups", "opsx-restored.dump")
+                write_stream_file(pkg, s, ids, out)
+                step["dump"] = out
+                step["next"] = ("cd %s/.. && cli/opsxctl start && docker compose -f deploy/docker-compose.yml exec -T db "
+                                "pg_restore -U opsx -d opsx --clean --if-exists < %s" % (d, out))
+                step["warnings"] = ["OpsX's database is in %s: load it with the command under 'next' once OpsX runs (it replaces the new, empty database)" % out]
+
+    def checks(self, comp, ctx):
+        res = super().checks(comp, ctx)
+        d = target(ctx["root"], (comp.get("restore") or {}).get("deployDir") or "/opt/opsx/deploy")
+        res.append({"name": "OpsX database dump written", "ok": os.path.isfile(os.path.join(d, "backups", "opsx-restored.dump")), "detail": ""})
+        return res
+
+
+class Wazuh:
+    """Wazuh: install the same Wazuh version first; this then overlays its saved configuration, rules and agent keys.
+    Every file it replaces is kept as <file>.pre-restore-<time>. The indexer's data isn't in the package."""
+    name = "wazuh"
+
+    def plan(self, comp, ctx):
+        r = comp.get("restore") or {}
+        b, w = [], ["the Wazuh indexer's data (alert history in the indexer) isn't in the package: restore it from an indexer snapshot"]
+        if ctx["root"] == "/" and not os.path.exists("/var/ossec/bin/wazuh-control"):
+            b.append("Wazuh isn't installed here: install Wazuh %s (the same version), stop it, then plan again" % (r.get("version") or ""))
+        return {"actions": ["overlay the saved Wazuh files (each replaced file is kept as a .pre-restore copy)"], "blocked": b, "warnings": w}
+
+    def apply(self, pkg, comp, ids, ctx, step):
+        tmp = tempfile.mkdtemp(prefix="opsx-wazuh-", dir=work_dir({"id": ctx["pkgId"]}))
+        stamp = time.strftime("%Y%m%d%H%M%S")
+        try:
+            extract_tar_streams(pkg, comp, ids, tmp)
+            n, kept = 0, 0
+            for base, _, files in os.walk(tmp):
+                for fn in files:
+                    src = os.path.join(base, fn)
+                    dst = target(ctx["root"], "/" + os.path.relpath(src, tmp))
+                    os.makedirs(os.path.dirname(dst), exist_ok=True)
+                    if os.path.lexists(dst):
+                        if os.path.isfile(dst) and not os.path.islink(src) and sha256_file(dst) == sha256_file(src):
+                            continue
+                        os.rename(dst, "%s.pre-restore-%s" % (dst, stamp))
+                        kept += 1
+                    shutil.copy2(src, dst, follow_symlinks=False)
+                    st = os.lstat(src)
+                    try:
+                        os.lchown(dst, st.st_uid, st.st_gid)
+                    except OSError:
+                        pass
+                    n += 1
+            step["notes"] = ["%d file(s) written, %d replaced file(s) kept as .pre-restore-%s" % (n, kept, stamp)]
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+    def checks(self, comp, ctx):
+        r = comp.get("restore") or {}
+        res = [{"name": "ossec.conf present", "ok": os.path.isfile(target(ctx["root"], "/var/ossec/etc/ossec.conf")), "detail": ""}]
+        if ctx["root"] == "/" and os.path.exists("/var/ossec/bin/wazuh-control"):
+            rc, out, _ = run(["/var/ossec/bin/wazuh-control", "info", "-v"])
+            v = out.strip()
+            res.append({"name": "same Wazuh version", "ok": not r.get("version") or v == r["version"], "detail": "%s here, %s exported" % (v or "?", r.get("version") or "?")})
+        return res
+
+
+ADAPTERS = {a.name: a() for a in (Files, Linux, Postgres, Docker, Splunk, OpsX, Wazuh)}
+
+
+# ---- Commands -----------------------------------------------------------------------------------------------------------
+
+def selected(man, only):
+    comps = man.get("components", [])
+    if only:
+        want = set(only.split(","))
+        unknown = want - {c["name"] for c in comps}
+        if unknown:
+            raise Stop("Not in this package: %s. It has: %s" % (", ".join(sorted(unknown)), ", ".join(c["name"] for c in comps)))
+        comps = [c for c in comps if c["name"] in want]
+    # Users and system settings first, so restored files get their owners.
+    return sorted(comps, key=lambda c: 0 if c.get("adapter") == "linux" else 1)
+
+
+def ctx_of(args, idx):
+    return {"root": os.path.abspath(getattr(args, "root", None) or "/"), "moveAside": bool(getattr(args, "move_aside", False)),
+            "start": bool(getattr(args, "start", False)), "pull": bool(getattr(args, "pull", False)), "pkgId": idx.get("id") or idx.get("package")}
+
+
+def compat(man, facts):
+    src = man.get("source") or {}
+    warnings = []
+    if src.get("arch") and src["arch"] != facts["arch"]:
+        warnings.append("the old server was %s, this one is %s: application binaries (Splunk, Docker images) may not run" % (src["arch"], facts["arch"]))
+    so, do = (src.get("os") or {}), facts["os"]
+    if so.get("family") and so["family"] != do["family"]:
+        warnings.append("different Linux family (%s → %s): package names, paths and tools differ; system settings are only merged" % (so.get("name"), do.get("name")))
+    elif so.get("version") and do.get("version") and so["version"] != do["version"]:
+        warnings.append("different OS version (%s → %s)" % (so.get("name"), do.get("name")))
+    return warnings
+
+
+def cmd_plan(pkg, args, write=True, quiet=False):
+    idx, man, ids, bad = unlock(pkg, args, quiet=True)
+    if bad:
+        raise Stop("The package failed its integrity check: %s. Nothing was planned." % "; ".join(bad[:5]))
+    ctx = ctx_of(args, idx)
+    facts = dest_facts(ctx["root"])
+    warnings = compat(man, facts)
+    blocked = []
+    comps = selected(man, getattr(args, "only", None))
+    need_bytes = sum(c.get("bytes") or 0 for c in comps)
+    if need_bytes and facts["freeBytes"] < need_bytes * 1.1:
+        blocked.append("not enough space: about %s needed, %s free under %s" % (human(need_bytes), human(facts["freeBytes"]), ctx["root"]))
+    plan = {"package": idx.get("package"), "id": idx.get("id"), "createdAt": now(), "utility": VERSION, "destination": facts, "options": ctx,
+            "blocked": blocked, "warnings": warnings, "components": []}
+    for c in comps:
+        p = ADAPTERS.get(c.get("adapter"), ADAPTERS["files"]).plan(c, ctx)
+        item = {"name": c["name"], "adapter": c.get("adapter"), "support": c.get("support"), "bytes": c.get("bytes"), "consistency": c.get("consistency")}
+        item.update(p)
+        plan["components"].append(item)
+    if not quiet:
+        say("Plan for %s on %s (%s, %s) — DRY RUN, nothing was changed." % (idx.get("package"), facts["hostname"], facts["os"].get("name"), facts["arch"]))
+        for w in warnings:
+            say("  ! " + w)
+        for b in blocked:
+            say("  ✗ " + b)
+        for c in plan["components"]:
+            say("\n%s (%s, %s, %s)%s" % (c["name"], c["adapter"], c.get("support") or "?", human(c.get("bytes") or 0), " — BLOCKED" if c["blocked"] else ""))
+            for a in c["actions"]:
+                say("  · " + a)
+            for b in c["blocked"]:
+                say("  ✗ " + b)
+            for w in c["warnings"]:
+                say("  ! " + w)
+    if write:
+        p = os.path.join(work_dir(idx), "plan.json")
+        with open(p, "w") as f:
+            json.dump(plan, f, indent=1)
+        os.chmod(p, 0o600)
+        if not quiet:
+            say("\nSaved as %s." % p)
+    return idx, man, ids, plan
+
+
+def cmd_apply(pkg, args):
+    if os.geteuid() != 0 and (getattr(args, "root", None) or "/") == "/":
+        raise Stop("apply restores owners and system files: run it as root (sudo), or restore under --root DIR.")
+    idx, man, ids, plan = cmd_plan(pkg, args)
+    j = load_journal(idx)
+    todo = [c for c in plan["components"] if (j["components"].get(c["name"]) or {}).get("state") != "done"]
+    if plan["blocked"] and todo:
+        raise Stop("Stopped before changing anything: %s" % "; ".join(plan["blocked"]))
+    j.update({"destination": plan["destination"], "options": plan["options"], "utility": VERSION})
+    ctx = ctx_of(args, idx)
+    comps = {c["name"]: c for c in man["components"]}
+    for pc in plan["components"]:
+        name = pc["name"]
+        st = j["components"].setdefault(name, {"state": "planned"})
+        if st["state"] == "done":
+            say("%s: already restored (journal), skipped." % name)
+            continue
+        if pc["blocked"]:
+            st.update(state="skipped", why="; ".join(pc["blocked"]))
+            save_journal(idx, j)
+            say("%s: skipped — %s" % (name, st["why"]))
+            continue
+        if not args.yes and sys.stdin.isatty():
+            if input("Restore %s now? [y/N] " % name).strip().lower() not in ("y", "yes"):
+                st.update(state="skipped", why="declined")
+                save_journal(idx, j)
+                continue
+        st.update(state="started", startedAt=now())
+        st.pop("error", None)
+        save_journal(idx, j)
+        say("%s: restoring…" % name)
+        try:
+            ADAPTERS.get(comps[name].get("adapter"), ADAPTERS["files"]).apply(pkg, comps[name], ids, ctx, st)
+            st.update(state="done", finishedAt=now())
+            say("%s: done." % name)
+        except (Stop, OSError, subprocess.SubprocessError) as e:
+            st.update(state="failed", error=str(e)[:500], finishedAt=now())
+            say("%s: FAILED — %s" % (name, e))
+        save_journal(idx, j)
+    return cmd_check(pkg, args, idx=idx, man=man)
+
+
+def cmd_check(pkg, args, idx=None, man=None):
+    if man is None:
+        idx, man, _, _ = unlock(pkg, args, quiet=True)
+    ctx = ctx_of(args, idx)
+    j = load_journal(idx)
+    for c in selected(man, getattr(args, "only", None)):
+        res = ADAPTERS.get(c.get("adapter"), ADAPTERS["files"]).checks(c, ctx)
+        j["checks"][c["name"]] = {"at": now(), "results": res}
+        for r in res:
+            say("  %s %s: %s %s" % ("✓" if r["ok"] else "✗", c["name"], r["name"], r.get("detail") or ""))
+    save_journal(idx, j)
+    rep = report_of(idx, man, j)
+    p = os.path.join(work_dir(idx), "report.json")
+    with open(p, "w") as f:
+        json.dump(rep, f, indent=1)
+    os.chmod(p, 0o600)
+    say("\nResult: %s. Report: %s" % (rep["summary"].replace("_", " "), p))
+    return 0 if rep["summary"] == "recovered" else 1
+
+
+def report_of(idx, man, j):
+    comps = []
+    for c in man.get("components", []):
+        st = j["components"].get(c["name"])
+        if not st:
+            continue
+        checks = (j["checks"].get(c["name"]) or {}).get("results", [])
+        failed = [x for x in checks if not x["ok"]]
+        if st["state"] == "failed":
+            result = "failed"
+        elif st["state"] != "done":
+            result = "skipped"
+        elif failed or st.get("warnings") or st.get("differ"):
+            result = "restored_with_warnings"
+        else:
+            result = "restored"
+        comps.append({"name": c["name"], "adapter": c.get("adapter"), "support": c.get("support"), "result": result, "step": st, "checks": checks})
+    ok = bool(comps) and all(c["result"] == "restored" for c in comps)
+    some = any(c["result"] in ("restored", "restored_with_warnings") for c in comps)
+    return {"format": "opsx-restore-report/1", "package": idx.get("package"), "id": idx.get("id"), "utility": VERSION, "at": now(),
+            "destination": j.get("destination"), "options": j.get("options"), "components": comps,
+            "summary": "recovered" if ok else "partially_recovered" if some else "failed"}
+
+
+def cmd_report(pkg, args):
+    idx, _ = load_index(pkg)
+    p = os.path.join(work_dir(idx), "report.json")
+    try:
+        rep = json.load(open(p))
+    except (OSError, ValueError):
+        raise Stop("No report yet: run apply (or check) first.")
+    if args.json:
+        print(json.dumps(rep, indent=1))
+        return 0
+    say("Recovery report — %s on %s, %s" % (rep["package"], (rep.get("destination") or {}).get("hostname"), rep["at"]))
+    say("Result: %s" % rep["summary"].replace("_", " ").upper())
+    for c in rep["components"]:
+        say("  %-12s %s" % (c["name"], c["result"].replace("_", " ")))
+        for x in c["checks"]:
+            say("      %s %s %s" % ("✓" if x["ok"] else "✗", x["name"], x.get("detail") or ""))
+        for w in c["step"].get("warnings", []):
+            say("      ! " + w)
+    return 0
+
+
+def cmd_inspect(pkg, args):
+    idx, man, _, bad = unlock(pkg, args, quiet=True)
+    src = man.get("source") or {}
+    say("%s — from %s (%s, %s), created %s, %s" % (idx.get("package"), src.get("hostname"), (src.get("os") or {}).get("name"), src.get("arch"), idx.get("createdAt"), idx.get("state")))
+    if bad:
+        say("  ✗ integrity: %s" % "; ".join(bad[:5]))
+    for c in man.get("components", []):
+        say("  %-12s %-10s %-9s %-14s %s" % (c["name"], c.get("adapter"), c.get("support") or "?", c.get("consistency") or "?", human(c.get("bytes") or 0)))
+        for w in c.get("warnings", []):
+            say("      ! " + w)
+    for s in man.get("secrets", []):
+        say("  secret %-12s %s: %s" % (s.get("class"), "INCLUDED" if s.get("included") else "not included", s.get("path")))
+    ex = man.get("exclusions", [])
+    if ex:
+        say("  %d path(s) excluded on purpose (listed in the manifest with reasons)" % len(ex))
+    return 0
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(prog="opsx-restore", description="Restore an OpsX recovery package (opsx-recovery/1).")
+    ap.add_argument("--version", action="version", version=VERSION)
+    sub = ap.add_subparsers(dest="cmd")
+    for name in ("verify", "unlock", "inspect", "plan", "apply", "check", "report"):
+        p = sub.add_parser(name)
+        p.add_argument("package")
+        p.add_argument("--pubkey", help="OpsX's signing public key (PEM) from your recovery kit")
+        if name in ("unlock", "inspect", "plan", "apply", "check"):
+            p.add_argument("-i", "--identity", action="append", help="age identity (recovery key) file; repeatable")
+        if name in ("plan", "apply", "check"):
+            p.add_argument("--only", help="comma-separated component names")
+            p.add_argument("--root", help="restore under this folder instead of / (files only; services aren't touched)")
+            p.add_argument("--move-aside", action="store_true", help="rename existing targets to <path>.pre-restore-<time> instead of stopping")
+            p.add_argument("--start", action="store_true", help="start the restored services (Splunk, compose projects) after the files")
+            p.add_argument("--pull", action="store_true", help="pull registry images by digest")
+        if name == "apply":
+            p.add_argument("--yes", action="store_true", help="don't ask before each component")
+        if name == "report":
+            p.add_argument("--json", action="store_true")
+    args = ap.parse_args(argv)
+    if not args.cmd:
+        ap.print_help()
+        return 2
+    pkg = os.path.abspath(args.package)
+    try:
+        if args.cmd == "verify":
+            _, bad = verify(pkg, args.pubkey)
+            return 1 if bad else 0
+        if args.cmd == "unlock":
+            unlock(pkg, args)
+            return 0
+        if args.cmd == "inspect":
+            return cmd_inspect(pkg, args)
+        if args.cmd == "plan":
+            _, _, _, plan = cmd_plan(pkg, args)
+            return 1 if plan["blocked"] or any(c["blocked"] for c in plan["components"]) else 0
+        if args.cmd == "apply":
+            return cmd_apply(pkg, args)
+        if args.cmd == "check":
+            return cmd_check(pkg, args)
+        return cmd_report(pkg, args)
+    except Stop as e:
+        say("Stopped: %s" % e)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

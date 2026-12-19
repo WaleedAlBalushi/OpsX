@@ -1,0 +1,1 @@
+{"entry":[{"name":"opsx_aster","content":{"frozenTimePeriodInSecs":"188697600","maxTotalDataSizeMB":"500000","currentDBSizeMB":"412","minTime":"2026-10-20T08:00:00+00:00","maxTime":"2026-10-28T06:58:00+00:00","disabled":false}},{"name":"_internal","content":{"frozenTimePeriodInSecs":"2592000"}},{"name":"old_idx","content":{"frozenTimePeriodInSecs":"86400","disabled":true}}]}

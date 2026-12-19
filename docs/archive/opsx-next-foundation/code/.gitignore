@@ -1,0 +1,10 @@
+node_modules/
+dist/
+*.tsbuildinfo
+coverage/
+deploy/.env
+deploy/.smoke.env
+deploy/backups/
+.env
+*.log
+.pipeline/

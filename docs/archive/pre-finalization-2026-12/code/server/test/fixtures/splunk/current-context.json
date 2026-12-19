@@ -1,0 +1,1 @@
+{"entry":[{"name":"opsx_reader","content":{"username":"opsx_reader","roles":["opsx_license_reader","user"],"capabilities":["get_metadata","list_health","rest_properties_get","search"]}}]}

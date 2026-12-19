@@ -1,0 +1,11 @@
+{
+  "preview": false,
+  "init_offset": 0,
+  "messages": [],
+  "fields": [{ "name": "index" }, { "name": "count" }, { "name": "last_time" }],
+  "results": [
+    { "index": "small_idx", "count": "12", "last_time": "1793088000" },
+    { "index": "big_idx", "count": "45210", "last_time": "1793091540" }
+  ],
+  "highlighted": {}
+}

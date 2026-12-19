@@ -1,0 +1,43 @@
+# Dependencies
+node_modules/
+**/node_modules/
+
+# Environment / secrets
+.env
+**/.env
+
+# Build output
+dist/
+**/dist/
+
+# Logs
+*.log
+
+# OpsX local development artifacts
+.opsx-local-backups/
+**/__pycache__/
+*.pyc
+*.sqlite3
+*.sqlite3-*
+*.db
+*.jsonl
+*.tgz
+*.tar.gz
+*.p12
+*.pfx
+*.pem
+**/secrets/
+**/checkpoint.json
+**/full_checkpoint.json
+**/hec-token
+
+.opsx-local-backups/
+**/__pycache__/
+*.pyc
+*.sqlite3*
+*.jsonl
+*.tgz
+*.tar.gz
+**/secrets/
+**/checkpoint.json
+**/full_checkpoint.json

@@ -4,6 +4,9 @@ Versions follow [Semantic Versioning](https://semver.org). What a user must do i
 
 ## Unreleased
 
+### Changed
+- Everything in the archive tags, code included, is now also on `main` in `docs/archive/<tag>/` (documents) and `docs/archive/<tag>/code/` (everything else), byte for byte, so earlier work can be browsed without choosing a tag. Nothing builds or runs from there.
+
 ### Fixed
 - `/api/health` and `opsxctl doctor` no longer call a running worker degraded during a long round (for example discovery right after a start). The worker's heartbeat runs every 30 s on its own timer; degraded now means no heartbeat for 90 s, so the worker is stopped or stuck.
 
@@ -77,4 +80,5 @@ See [limitations](docs/product/limitations.md).
 
 ## Before 3.0.0
 
-Development without release numbers; milestones are in [docs/HISTORY.md](docs/HISTORY.md), the code in the archive tags.
+Development without release numbers; milestones are in [docs/HISTORY.md](docs/HISTORY.md), the code in the archive tags
+and, copied byte for byte, in [docs/archive](docs/archive/README.md).
