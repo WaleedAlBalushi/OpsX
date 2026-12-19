@@ -33,7 +33,7 @@
 | Operations | [Guides for daily work](operations/README.md) | |
 | Testing | [What is tested and how](testing/README.md) | [Results of the release](testing/results.md) |
 | Diagrams | [Index](diagrams/README.md) | |
-| Project | [History and archive](HISTORY.md), [coverage](COVERAGE.md), [code map](CODE_MAP.md) | [How the documents are made](tools/README.md) |
+| Project | [History and archive](HISTORY.md), [coverage](COVERAGE.md), [code map](CODE_MAP.md) | [How the documents are made](tools/README.md), [earlier documents](archive/README.md) |
 
 ## Conventions
 

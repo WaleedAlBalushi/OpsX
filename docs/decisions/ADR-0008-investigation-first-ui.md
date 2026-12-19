@@ -38,7 +38,8 @@ Added in a documentation review. It records what the repository shows; it is not
 
 - **Implemented.** The rules named here live on in [`docs/frontend/design-language.md`](../frontend/design-language.md)
   and the UI rules of `AGENTS.md`. The `docs/DESIGN_PRINCIPLES.md` named in the decision left the tree on 13 December
-  2026 (`9d0a196`) and is kept in the tag `archive/pre-finalization-2026-12`.
+  2026 (`9d0a196`); its last version is kept as
+  [archive/pre-finalization-2026-12/DESIGN_PRINCIPLES.md](../archive/pre-finalization-2026-12/DESIGN_PRINCIPLES.md).
 - **Known exceptions.** The first-generation web parts `web/src/pages` and `web/src/console` still follow older
   patterns ([limitations](../product/limitations.md#6-technical-debt)).
 - **Not recorded:** an acceptance of this record by a named person.

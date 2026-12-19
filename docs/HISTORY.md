@@ -36,7 +36,13 @@ Nothing was thrown away. These tags keep what left the tree:
 | Tag | Holds |
 |---|---|
 | `v1-prototype`, `v1-botsv3-historical` | The prototypes |
-| `archive/pre-finalization-2026-12` | The last state before the finalization: earlier pages, design plans, 60 progress notes, phase documents, design prototype |
+| `archive/pre-finalization-2026-12` | The last state before the finalization: earlier pages, design plans, 58 dated progress notes, phase documents, design prototype |
 | `archive/opsx-next-foundation` | The second foundation and its documents |
 
-To read an old file: `git show archive/pre-finalization-2026-12:docs/rebuild/V3_PROGRESS.md`.
+**Every document of these tags is also on `main`**, copied byte for byte into [archive/](archive/README.md) with a
+manifest to check each copy against its source. Read them there; the tags remain the origin. For example,
+`v1-prototype:docs/project/CHANGE_APPROVAL.md` is
+[archive/v1-prototype/project/CHANGE_APPROVAL.md](archive/v1-prototype/project/CHANGE_APPROVAL.md), and
+`archive/pre-finalization-2026-12:docs/rebuild/V3_PROGRESS.md` is
+[archive/pre-finalization-2026-12/rebuild/V3_PROGRESS.md](archive/pre-finalization-2026-12/rebuild/V3_PROGRESS.md).
+Only code stays in the tags alone: `git show archive/pre-finalization-2026-12:web/src/...`.

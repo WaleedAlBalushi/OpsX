@@ -18,7 +18,8 @@ delivering what we promised — and what evidence proves it?"**
 - No AI decides health. AI may draft, never decide.
 
 ## Build rules
-- One branch: `main`. Earlier generations live only in archive tags (`docs/HISTORY.md`).
+- One branch: `main`. Earlier code lives only in archive tags (`docs/HISTORY.md`); every earlier document is also on
+  `main`, byte for byte, in `docs/archive/` (never edit it). Anything leaving the tree: copy its documents there first.
 - **No fake data in the product.** Fake data lives only in tests (`test/fixtures/`).
 - Every page needs: empty, loading, error, stale and "not connected" states.
 - Production-ready from day 1: auth + roles + audit log (no MFA for now, owner's decision: ADR-0017), encrypted secrets.

@@ -19,7 +19,8 @@ const stamp = (svg) => /data-source="([0-9a-f]+)"/.exec(svg)?.[1];
 
 // ---- documents ----
 const used = new Map(sources.map((f) => [id(f), []]));
-for (const f of tracked("'*.md'").filter((x) => x !== "docs/diagrams/README.md" && x !== "docs/COVERAGE.md")) {
+// Never rewrite docs/archive/: its files are byte-for-byte copies of earlier documents.
+for (const f of tracked("'*.md'").filter((x) => x !== "docs/diagrams/README.md" && x !== "docs/COVERAGE.md" && !x.startsWith("docs/archive/"))) {
   const t = read(f);
   const next = t.replace(/<!-- diagram: ([\w/-]+) -->[\s\S]*?<!-- \/diagram -->/g, (m, name) => {
     const src = `docs/diagrams/${name}.mmd`;

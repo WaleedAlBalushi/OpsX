@@ -37,7 +37,8 @@ Added in a documentation review. The decision above stays as written; this says 
 **What still holds**
 - Reading stays read-only: connectors use least-privilege, read-only credentials (`AGENTS.md`, Security rules).
 - Mock and real integrations shared one contract. The mock data left the product on 28 October 2026
-  (`archive/pre-finalization-2026-12:docs/progress/HISTORY.md`). Since then test data lives only in fixtures
+  ([decision log](../archive/pre-finalization-2026-12/progress/HISTORY.md), a copy from the tag
+  `archive/pre-finalization-2026-12`). Since then test data lives only in fixtures
   (`test/fixtures/`, `server/test/fixtures/`).
 
 **What changed:** writes were introduced, each through one controlled path named in its record, and audited. A change

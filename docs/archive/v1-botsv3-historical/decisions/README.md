@@ -1,0 +1,26 @@
+# Architecture Decision Records (ADRs)
+
+This directory records significant OpsX technical/product architecture decisions and their rationale.
+
+## Why ADRs Exist
+
+- `CURRENT_STATE.md` explains where the project is now.
+- Progress files explain what happened.
+- ADRs explain why durable design choices were made.
+
+## Status Values
+
+- `Proposed`
+- `Accepted`
+- `Superseded`
+- `Rejected`
+
+## Current ADRs
+
+- `ADR-0001-initial-application-architecture.md`
+- `ADR-0002-postgresql-primary-datastore.md`
+- `ADR-0003-deterministic-assurance.md`
+- `ADR-0004-mock-first-read-only-integrations.md`
+- `ADR-0005-universal-integration-layer.md`
+- `ADR-0006-self-hosted-organization-neutral-platform.md`
+- `ADR-0007-log-pipeline-assurance-first-reference-domain.md`

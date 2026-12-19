@@ -43,7 +43,8 @@ Added in a documentation review. It records what the repository shows; it is not
 - **Implemented.** `deploy/docker-compose.yml` runs `postgres:17-alpine` as OpsX's only database. `server/migrations/`
   holds 82 migrations; the first, `202610261200_foundation.sql`, came with commit `79b2f60` on 27 October 2026.
 - **No second datastore in the product.** Temporal was tried only in the second foundation, which never ran against a
-  real system and is kept in the tag `archive/opsx-next-foundation` ([history](../HISTORY.md)).
+  real system and is kept in the tag `archive/opsx-next-foundation` ([history](../HISTORY.md); its design:
+  [archive copy](../archive/opsx-next-foundation/02-architecture.md)).
 - **Not recorded:** an acceptance of this record by a named person. The decision holds in practice; the original
   "Proposed" is kept above as history.
 - **Not measured:** the "Revisit when" condition. No pilot or production workload exists yet

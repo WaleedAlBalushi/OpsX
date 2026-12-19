@@ -7,7 +7,8 @@ import path from "node:path";
 import { read, ROOT, tracked } from "./lib.mjs";
 
 const problems = [];
-const docs = tracked("'*.md'").filter((f) => !f.startsWith("deploy/recovery/README-RESTORE") && !f.startsWith("web/public/"));
+// docs/archive/ holds byte-for-byte copies of earlier documents; only its README is checked.
+const docs = tracked("'*.md'").filter((f) => !f.startsWith("deploy/recovery/README-RESTORE") && !f.startsWith("web/public/") && (!f.startsWith("docs/archive/") || f === "docs/archive/README.md"));
 const slug = (h) => h.toLowerCase().replace(/<[^>]*>/g, "").replace(/\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/[`*_]/g, (c) => (c === "_" ? "_" : "")).replace(/[^\p{L}\p{N}\p{M}_\- ]/gu, "").trim().replace(/ /g, "-");
 const anchors = new Map();
 const anchorsOf = (f) => {

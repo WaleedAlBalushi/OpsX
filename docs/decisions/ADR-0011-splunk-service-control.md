@@ -68,8 +68,8 @@ Added in a documentation review. It records what the repository shows; it is not
 - **Implemented** with commit `2a1befc` (28 Nov 2026): `server/src/operations/splunk-control.ts`,
   `splunk-control.controller.ts` and `deploy/splunk-control/`. Stop and restart always need an approver
   (`server/src/operations/policy.ts:61-62`).
-- **Recorded elsewhere, not in this record:** ADR-0012 (28 Nov 2026) builds on it, and the decision index of the archive
-  tag `archive/pre-finalization-2026-12` (`docs/decisions/README.md:30`) listed it as Accepted. No note by the owner
+- **Recorded elsewhere, not in this record:** ADR-0012 (28 Nov 2026) builds on it, and the earlier decision index
+  ([archive copy](../archive/pre-finalization-2026-12/decisions/README.md), line 30) listed it as Accepted. No note by the owner
   accepting it was found.
 - **Changed since:** [ADR-0017](ADR-0017-username-sign-in.md) removed the second factor named above;
   [ADR-0021](ADR-0021-one-connection-command.md) lets the SSH wrapper call sudo itself (`300c4bd`). The runbooks named

@@ -171,6 +171,6 @@ Built and used in a lab with simulated customers. Not yet proven in production. 
 
 ## Maintenance
 
-`main` is the one branch and always the latest verified state. Releases are tags: [CHANGELOG.md](CHANGELOG.md). How to contribute: [CONTRIBUTING.md](CONTRIBUTING.md). Earlier generations are kept in [archive tags](docs/HISTORY.md#archive).
+`main` is the one branch and always the latest verified state. Releases are tags: [CHANGELOG.md](CHANGELOG.md). How to contribute: [CONTRIBUTING.md](CONTRIBUTING.md). Earlier generations are kept in [archive tags](docs/HISTORY.md#archive); their documents are also on `main` in [docs/archive](docs/archive/README.md).
 
 This repository is private. No licence to use or distribute it is granted.
