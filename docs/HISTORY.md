@@ -27,7 +27,7 @@ How OpsX came to be. The state of today is described everywhere else; this page 
 | Email only, no chat channel | One channel that everyone has |
 | Username sign-in without a second factor | The owner's choice for the lab; [to be revisited](decisions/ADR-0017-username-sign-in.md) |
 
-All 26 records: [decisions](decisions/README.md).
+All 27 records: [decisions](decisions/README.md).
 
 ## Archive
 

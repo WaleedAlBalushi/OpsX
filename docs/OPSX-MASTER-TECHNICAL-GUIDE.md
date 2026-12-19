@@ -418,7 +418,7 @@ flowchart TB
 | `workflows` | Graph, engine, nodes, approvals | `engine.ts`, `graph.ts`, `nodes/` |
 | `activity` | Activity log, change history | `ingest.ts` |
 
-**The pattern in every module:** a pure file decides, another file does the input and output. `checks.ts` gets numbers and returns an answer; `runner.ts` reads Splunk and stores it. So 885 tests run in seconds without a database, and a rule can be read without the plumbing.
+**The pattern in every module:** a pure file decides, another file does the input and output. `checks.ts` gets numbers and returns an answer; `runner.ts` reads Splunk and stores it. So the 917 server unit tests run without a database, and a rule can be read without the plumbing.
 
 ### 7.2 A request
 
@@ -2558,7 +2558,7 @@ flowchart TB
 
 | Layer | Proves |
 |---|---|
-| 913 server and 132 web unit tests | The rules, at their edges |
+| 917 server and 132 web unit tests | The rules, at their edges |
 | Agent tests | The programs on servers refuse what they should |
 | Smoke test, 414 checks | A fresh installation works, with roles, isolation and every main feature |
 | EC2 operations and audit, 68 checks | Enabling management, start, stop, reboot, the audit trail, filter counts, health reasons, against a stand-in for AWS |

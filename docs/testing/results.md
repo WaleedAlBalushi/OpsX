@@ -1,5 +1,27 @@
 # Test results
 
+## `main` after 3.2.0, 19 December 2026
+
+Not a release. Run on 19 December 2026 on commit `a16ffe5`, which is 3.2.0 plus one fix: the worker's heartbeat on its own timer (`eabd9dd`, *Unreleased* in the [changelog](../../CHANGELOG.md)). Same machine as 3.2.0 (WSL 2, 8 logical processors, Node 22.22.1, Docker 29.6.1). Every suite ran on its own throwaway stack, which it removed. The results of 3.2.0 below stay as they were.
+
+| Check | Result |
+|---|---|
+| Types and unused code, `server` and `web` | Clean |
+| Server unit tests | 917 passed, 85 files (3.2.0: 913 in 84; the new file tests the heartbeat) |
+| Web unit tests | 132 passed, 19 files |
+| Smoke test: a whole installation from empty | 414 passed, 0 failed |
+| Enabling AWS management, EC2 operations, audit, counts, against a stand-in for AWS | 68 passed, 0 failed |
+| Recovery through OpsX to an S3 gateway | 117 passed, 0 failed |
+| Diagnostic commands: the list, and the installation in a container | 49 and 10 passed, 0 failed |
+| Splunk control wrapper | 29 passed, 0 failed |
+| Splunk configuration reader | 105 passed, 0 failed |
+| File reader | 64 passed, 0 failed |
+| `npm audit`, `server` | 0 known vulnerabilities |
+| `npm audit`, `web` | **1 critical**: `vite` 8.3.6, advisory GHSA-p4f5-76q4-ffq7, about a development server exposed to the network. `vite` only builds the web app; the production image serves the built files with nginx (`web/Dockerfile`) and runs no `vite`. Reported after 3.2.0, where the audit found 0. Not fixed here: upgrading changes a dependency |
+| Documentation check | 0 problems (113 documents, 5,690 links); 97 diagrams |
+
+**Not run again:** the scale test, the pages at three widths, the recovery agent's own tests, the connection update and the secret scan. Their last result is in the sections below. Nothing here ran against a real Splunk or AWS account; what was only ever tested against a stand-in is listed under 3.2.0.
+
 ## Release 3.2.0
 
 Run on 13 and 14 December 2026 on the same machine, on the code of 3.2.0. Recovery, the file reader and the Splunk programs on servers are unchanged and keep their result from 3.0.0 below.

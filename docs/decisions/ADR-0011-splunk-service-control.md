@@ -1,6 +1,7 @@
 # ADR-0011: Splunk service control through the operations engine and a fixed server-side wrapper
 
-- **Status:** Proposed (Phase 2, 28 Nov 2026). The owner accepts it with Phase 2.
+- **Status:** Implemented. Proposed on 28 Nov 2026 with Phase 2 ("The owner accepts it with Phase 2"); no separate
+  acceptance note was recorded ([status note](#status-note-19-december-2026)).
 - **Context:** Phase 2 of the owner's "New Development Goals": start, stop, restart, status, version and recent logs
   of self-hosted Splunk instances from OpsX, without a terminal. The brief forbids a second execution system and any
   unrestricted remote command.
@@ -59,3 +60,21 @@
   the Splunk environment page.
 - Not covered: Splunk Cloud (no service control by design), Windows Splunk, clustered rolling restarts (later; a
   restart here is one instance).
+
+## Status note, 19 December 2026
+
+Added in a documentation review. It records what the repository shows; it is not an approval.
+
+- **Implemented** with commit `2a1befc` (28 Nov 2026): `server/src/operations/splunk-control.ts`,
+  `splunk-control.controller.ts` and `deploy/splunk-control/`. Stop and restart always need an approver
+  (`server/src/operations/policy.ts:61-62`).
+- **Recorded elsewhere, not in this record:** ADR-0012 (28 Nov 2026) builds on it, and the decision index of the archive
+  tag `archive/pre-finalization-2026-12` (`docs/decisions/README.md:30`) listed it as Accepted. No note by the owner
+  accepting it was found.
+- **Changed since:** [ADR-0017](ADR-0017-username-sign-in.md) removed the second factor named above;
+  [ADR-0021](ADR-0021-one-connection-command.md) lets the SSH wrapper call sudo itself (`300c4bd`). The runbooks named
+  above are now [`docs/operations/splunk-control.md`](../operations/splunk-control.md) and
+  [`docs/operations/remote-commands.md`](../operations/remote-commands.md).
+- **Tested:** the wrapper's own test (29 passed in 3.0.0) and the unit tests of `splunk-control.test.ts`
+  ([results](../testing/results.md)). [Coverage](../COVERAGE.md#splunk) records it as "Accepted in the lab"; no dated
+  lab result for it is in `docs/testing/`.

@@ -1,6 +1,8 @@
 # ADR-0008 — Investigation-first UI and Evidence-bound Visualizations
 
-- **Status:** Proposed for acceptance with this documentation update; implementation patterns already present in October prototype.
+- **Status:** Implemented, with known exceptions. Proposed on 2026-10-14 ("Proposed for acceptance with this
+  documentation update; implementation patterns already present in October prototype"); no acceptance was recorded
+  ([status note](#status-note-19-december-2026)).
 - **Date:** 2026-10-14
 - **Scope:** All new OpsX frontend additions/refactors.
 
@@ -29,3 +31,16 @@ Adopt `docs/DESIGN_PRINCIPLES.md` as the default implementation/review standard.
 ## Review
 
 Revisit if field SOC Engineering usability evidence supports a different hierarchy. Document exceptions, don't silently drift.
+
+## Status note, 19 December 2026
+
+Added in a documentation review. It records what the repository shows; it is not an approval.
+
+- **Implemented.** The rules named here live on in [`docs/frontend/design-language.md`](../frontend/design-language.md)
+  and the UI rules of `AGENTS.md`. The `docs/DESIGN_PRINCIPLES.md` named in the decision left the tree on 13 December
+  2026 (`9d0a196`) and is kept in the tag `archive/pre-finalization-2026-12`.
+- **Known exceptions.** The first-generation web parts `web/src/pages` and `web/src/console` still follow older
+  patterns ([limitations](../product/limitations.md#6-technical-debt)).
+- **Not recorded:** an acceptance of this record by a named person.
+- **Not validated:** the review condition. No usability test with SOC staff has been done
+  ([testing](../testing/README.md#5-what-isnt-tested)).

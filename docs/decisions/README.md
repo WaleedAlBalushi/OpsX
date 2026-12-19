@@ -5,16 +5,16 @@ Why OpsX is built the way it is. One record per lasting decision; a record isn't
 | Record | Decision | In one sentence | Status |
 |---|---|---|---|
 | [ADR-0001](ADR-0001-initial-application-architecture.md) | Initial Application Architecture | One TypeScript code base with a separate worker, so checks never wait for a page | Accepted |
-| [ADR-0002](ADR-0002-postgresql-primary-datastore.md) | PostgreSQL as Primary Persistent Datastore | One database for data and queues; transactions and triggers enforce the rules | Proposed |
+| [ADR-0002](ADR-0002-postgresql-primary-datastore.md) | PostgreSQL as Primary Persistent Datastore | One database for data and queues; transactions and triggers enforce the rules | Implemented; acceptance not recorded |
 | [ADR-0003](ADR-0003-deterministic-assurance.md) | Deterministic and Explainable MVP Assurance | Rules decide health, never a model: an answer must be explainable and repeatable | Accepted |
-| [ADR-0004](ADR-0004-mock-first-read-only-integrations.md) | Mock-First and Read-Only MVP Integrations | Start with read-only access. History: the mock adapters it mentions are gone | Accepted |
+| [ADR-0004](ADR-0004-mock-first-read-only-integrations.md) | Mock-First and Read-Only MVP Integrations | Start with read-only access. History: the mock adapters it mentions are gone; controlled writes came later ([amendment](ADR-0004-mock-first-read-only-integrations.md#amendment-19-december-2026-controlled-write-operations)) | Accepted, amended |
 | [ADR-0005](ADR-0005-universal-integration-layer.md) | Universal Integration Layer | A vendor is a connector plus a mapping; the rest of OpsX speaks its own words | Accepted |
 | [ADR-0006](ADR-0006-self-hosted-organization-neutral-platform.md) | Self-Hosted, Organization-Neutral Platform | Runs in your own network and knows no particular organisation | Accepted |
 | [ADR-0007](ADR-0007-log-pipeline-assurance-first-reference-domain.md) | Log Pipeline Assurance as the First Reference Domain | Log delivery is the first promise to prove, because every detection depends on it | Accepted |
-| [ADR-0008](ADR-0008-investigation-first-ui.md) | Investigation-first UI and Evidence-bound Visualizations | Pages start from the problem, not from the data | Proposed |
+| [ADR-0008](ADR-0008-investigation-first-ui.md) | Investigation-first UI and Evidence-bound Visualizations | Pages start from the problem, not from the data | Implemented with known exceptions; acceptance not recorded |
 | [ADR-0009](ADR-0009-operational-control-capability-classes.md) | Operational Control with Three Capability Classes | Workflows may read and note, never change; a change needs an operation | Accepted |
 | [ADR-0010](ADR-0010-external-change-operations.md) | External Change Operations | One catalogued, approved and verified way to change AWS | Accepted |
-| [ADR-0011](ADR-0011-splunk-service-control.md) | Splunk service control through the operations engine and a fixed server-side wrapper | Splunk service control through one fixed program | Proposed |
+| [ADR-0011](ADR-0011-splunk-service-control.md) | Splunk service control through the operations engine and a fixed server-side wrapper | Splunk service control through one fixed program | Implemented; no separate acceptance note |
 | [ADR-0012](ADR-0012-splunk-search-studio.md) | Splunk Search Studio and macros (Phase 3) | Searches are checked by an allow-list and macros expanded by OpsX itself | Accepted |
 | [ADR-0013](ADR-0013-admin-override.md) | Admin Override for an admin's own operations in permitted environments | An admin alone in a lab may authorize their own request, visibly, never in production | Accepted |
 | [ADR-0014](ADR-0014-splunk-config-explorer.md) | Splunk Configuration Explorer (Phase 4) | Configuration is read as the Splunk user, with secrets hidden on the server | Accepted |
