@@ -1,6 +1,6 @@
 # OpsX — Contributor and Coding-Agent Instructions
 
-Applies to every human and AI contributor. **Start with [`docs/CODE_MAP.md`](docs/CODE_MAP.md)**: it says which
+Applies to every human and AI contributor. **Start with [`docs/CODE_MAP.md`](../CODE_MAP.md)**: it says which
 files and which single doc belong to your task. Read only those, plus the code you change. Don't read the whole
 repo or every doc.
 

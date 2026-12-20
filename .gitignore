@@ -30,3 +30,8 @@ deploy/backups/
 .screenshots/
 opsx-review/
 .claude/settings.local.json
+
+# Local development tooling
+/.claude/
+/CLAUDE.md
+/AGENTS.md

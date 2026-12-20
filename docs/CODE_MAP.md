@@ -57,11 +57,11 @@ Server paths are under `server/src/`, web paths under `web/src/`.
 5. CloudTrail mapping: `BY_NAME` / `BY_ID` in `aws/cloudtrail.ts`.
 6. Test with a fake client in `aws/discovery.test.ts` (the registry test checks actions are read-only).
 7. The policy, doctor and coverage pick it up automatically.
-Skills: `opsx-connector`, `anti-hallucination` (check the SDK types in `node_modules/@aws-sdk/client-*/dist-types`).
+Skills: [opsx-connector](development/opsx-connector.md), `anti-hallucination` (check the SDK types in `node_modules/@aws-sdk/client-*/dist-types`).
 
 ### 5.2 Add or change an assurance check
 1. Rule in `assurance/checks.ts` (pure) + test in `checks.test.ts`. 2. Run order in `runner.ts` if new.
-3. Meaning in `docs/engineering/assurance-checks.md`. Skill: `opsx-assurance-check`.
+3. Meaning in `docs/engineering/assurance-checks.md`. Skill: [opsx-assurance-check](development/opsx-assurance-check.md).
 
 ### 5.3 Add an API route
 1. Method on the owning controller (or a new `*.controller.ts`, then add it to `main.ts`).
@@ -75,11 +75,11 @@ Skills: `opsx-connector`, `anti-hallucination` (check the SDK types in `node_mod
    Update `docs/frontend/navigation.md`; `nav.test.ts` fails on a page without a home or a tab that repeats the
    sidebar.
 2. Build from the design system (`app/page.tsx`, `app/workspace.tsx`, `app/status.tsx`, `app/table.tsx`); states: empty, loading, error, stale, not connected.
-3. One question per page (`docs/frontend/design-language.md`). Skill: `opsx-ui-page`, then
+3. One question per page (`docs/frontend/design-language.md`). Skill: [opsx-ui-page](development/opsx-ui-page.md), then
    `break-ui` once the page exists.
 
 ### 5.5 Database change
-New file `server/migrations/<latest + 1>_name.sql` (never edit an applied one). Skill: `opsx-migration`.
+New file `server/migrations/<latest + 1>_name.sql` (never edit an applied one). Skill: [opsx-migration](development/opsx-migration.md).
 A table that holds **configuration** gets its `record_change` trigger in the same file and its name in `RECORDED_TABLES`
 (`server/src/request-context.ts`); a table of measurements gets a reason in `docs/tools/audit-decisions.json`. `node docs/tools/audit.mjs` checks it.
 
